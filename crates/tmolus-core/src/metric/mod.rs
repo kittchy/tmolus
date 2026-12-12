@@ -8,7 +8,7 @@ mod tcp;
 pub use cp::CpErrorRate;
 pub use der::{Der, DerOverlap};
 pub use error_rate::ErrorRate;
-pub use tcp::TcpErrorRate;
+pub use tcp::{TcpErrorRate, check_collar_is_used};
 
 use crate::align::{AlignedOp, AlignedToken, SessionAlignment, TokenAt};
 use crate::assign::Assignment;

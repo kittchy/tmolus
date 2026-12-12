@@ -11,7 +11,9 @@ use pyo3::exceptions::{PyException, PyTypeError};
 use pyo3::prelude::*;
 use tmolus::io::validate::{Side, validate};
 use tmolus::io::{self, Format};
-use tmolus::metric::{CpErrorRate, Der, DerOverlap, ErrorRate, Metric, TcpErrorRate};
+use tmolus::metric::{
+    CpErrorRate, Der, DerOverlap, ErrorRate, Metric, TcpErrorRate, check_collar_is_used,
+};
 use tmolus::model::Segment;
 use tmolus::report;
 use tmolus::text::{CerSpace, Normalizer};
@@ -138,6 +140,7 @@ fn evaluate(
         }
         selected.push(metric);
     }
+    check_collar_is_used(collar, selected.iter().map(|m| m.name())).map_err(to_py_err)?;
     let mut reference = convert::to_segments(py, reference)?;
     let mut hypothesis = convert::to_segments(py, hypothesis)?;
     if let Some(func) = custom {
@@ -169,6 +172,7 @@ fn align(
     let metric = parse_metric(metric, norm, parse_cer_space(cer_space)?, collar, || {
         Ok(Der::default())
     })?;
+    check_collar_is_used(collar, [metric.name()]).map_err(to_py_err)?;
     let mut reference = convert::to_segments(py, reference)?;
     let mut hypothesis = convert::to_segments(py, hypothesis)?;
     if let Some(func) = custom {

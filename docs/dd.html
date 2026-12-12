@@ -500,7 +500,7 @@ def evaluate(ref, hyp, *, metrics, normalizer="none", collar=None, cer_space="ig
 def align(ref, hyp, *, metric, normalizer="none", cer_space="ignore", collar=None) -&gt; Alignments
 def wer(ref, hyp, *, normalizer="none") -&gt; Score      # 文字列か文字列の list
 def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></pre>
-  <p><code>collar</code> は tcp 系の指標を選んだときだけ必須です（U1）。指定がなければ <code>ConfigError</code> にします。<code>der_collar_width</code> は全幅の秒数です（U3）。</p>
+  <p><code>collar</code> は tcp 系の指標を選んだときだけ必須です（U1）。指定がなければ <code>ConfigError</code> にします。tcp 系を選ばずに <code>collar</code> を渡したときも、DER の <code>der_collar_width</code> との取り違えを防ぐため <code>ConfigError</code> にします（CLI は終了 code 2）。<code>der_collar_width</code> は全幅の秒数です（U3）。</p>
   <h3>4 つの使い方</h3>
   <div class="scroll">
   <table>

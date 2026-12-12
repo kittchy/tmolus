@@ -384,6 +384,10 @@ fn tcp_metrics_need_collar() {
     let output = score(&["--metrics", "tcpwer", "--collar", "-1"]);
     assert_eq!(output.status.code(), Some(2), "{output:?}");
 
+    // tcp 系を選ばずに --collar を渡すと、DER の collar との取り違えとして 2 で終了する
+    let output = score(&["--metrics", "wer", "--collar", "5"]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+
     let output = score(&[
         "--metrics",
         "cpwer,tcpwer",

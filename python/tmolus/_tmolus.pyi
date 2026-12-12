@@ -120,7 +120,7 @@ def evaluate(
     `dict` を渡せる。計算中は GIL を手放す。
 
     `collar` は tcp 系で hyp の token の時刻を前後に広げる秒数。tcp 系を選んだときは必須。
-    DER には効かない。
+    DER には効かず、tcp 系を選ばずに渡すと `ConfigError` になる。
 
     `der_collar_width` は DER の collar の全幅の秒数。ref の発話の境界の前後に半分ずつを
     採点から外す。pyannote.metrics の `collar` と同じ意味で、md-eval の `-c 0.25` は 0.5 に当たる。

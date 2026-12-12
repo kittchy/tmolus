@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use tmolus::io::{self};
 use tmolus::metric::{
     CpErrorRate, Der, DerOverlap, DerScore, ErrorRate, Metric, SessionScore, TcpErrorRate,
+    check_collar_is_used,
 };
 use tmolus::model::Counts;
 use tmolus::report::{self, Report, Total, session_score_json, total_json};
@@ -136,6 +137,15 @@ pub(crate) fn tcp_metric(
     }
 }
 
+/// `--collar` を渡したのに tcp 系の指標が無ければ、引数の誤りとして 2 で終了する。
+pub(crate) fn check_collar(collar: Option<f64>, metrics: &[&dyn Metric]) {
+    if let Err(e) = check_collar_is_used(collar, metrics.iter().map(|m| m.name())) {
+        Cli::command()
+            .error(ErrorKind::ArgumentConflict, format!("--collar: {e}"))
+            .exit()
+    }
+}
+
 /// file を読んで採点し、結果を標準出力に出す。
 ///
 /// 警告は、表では標準 error に、JSON では `warnings` に出す。
@@ -185,6 +195,7 @@ pub fn run(args: &ScoreArgs) -> Result<(), Box<dyn std::error::Error>> {
         })
         .collect();
     let metrics: Vec<&dyn Metric> = metrics.iter().map(Box::as_ref).collect();
+    check_collar(args.collar, &metrics);
 
     let report = report::evaluate(&reference, &hypothesis, &metrics)?;
     let output = match args.format {

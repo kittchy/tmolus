@@ -127,6 +127,8 @@ fn unknown_session_is_argument_error() {
 fn tcp_metric_with_collar() {
     let output = align(&["--metric", "tcpcer"]);
     assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let output = align(&["--metric", "cpcer", "--collar", "5"]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
 
     // PRD 9 章の例は時刻がずれていないので、collar が広ければ cpCER と同じ行になる
     let cp = stdout(&align(&["--metric", "cpcer", "--color", "never"]));

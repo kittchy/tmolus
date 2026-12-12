@@ -134,6 +134,8 @@ def test_errors() -> None:
     with pytest.raises(tmolus.ConfigError):
         tmolus.evaluate(REF, HYP, metrics=["tcpwer"], collar=-1.0)
     with pytest.raises(tmolus.ConfigError):
+        tmolus.evaluate(REF, HYP, metrics=["wer"], collar=5)
+    with pytest.raises(tmolus.ConfigError):
         tmolus.evaluate(REF, HYP, metrics=["bleu"])  # type: ignore[list-item]
     with pytest.raises(tmolus.ConfigError):
         tmolus.evaluate(REF, HYP, metrics=["wer", "wer"])

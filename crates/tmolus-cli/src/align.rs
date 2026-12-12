@@ -13,7 +13,7 @@ use tmolus::model::Counts;
 use tmolus::report::{self, AlignReport, alignment_json};
 use tmolus::text::CerSpace;
 
-use crate::score::{CerSpaceArg, NormalizerArg, parse_normalizer, tcp_metric};
+use crate::score::{CerSpaceArg, NormalizerArg, check_collar, parse_normalizer, tcp_metric};
 use crate::{Cli, ReadFormatArg, read_format, warning_message};
 
 #[derive(Debug, clap::Args)]
@@ -110,6 +110,7 @@ pub fn run(args: &AlignArgs) -> Result<(), Box<dyn std::error::Error>> {
         AlignMetricArg::Tcpwer => (tcp_metric(true, normalizer, cer_space, args.collar), true),
         AlignMetricArg::Tcpcer => (tcp_metric(false, normalizer, cer_space, args.collar), false),
     };
+    check_collar(args.collar, &[metric.as_ref()]);
     let report = report::align(
         &reference,
         &hypothesis,

@@ -239,6 +239,25 @@ fn estimate(
         .collect()
 }
 
+/// collar が渡されたのに、選んだ指標に tcp 系が無ければ error を返す。
+///
+/// DER の collar（`der_collar_width`）との取り違えに気づけるようにする。
+///
+/// # Errors
+///
+/// `collar` が `Some` で、`metrics` に `tcpwer` も `tcpcer` も無いときは [`Error::Config`] を返す。
+pub fn check_collar_is_used<'a>(
+    collar: Option<f64>,
+    metrics: impl IntoIterator<Item = &'a str>,
+) -> Result<()> {
+    if collar.is_none() || metrics.into_iter().any(|m| m == "tcpwer" || m == "tcpcer") {
+        return Ok(());
+    }
+    Err(Error::Config(
+        "collar is used only by tcpwer and tcpcer; use der_collar_width for der".into(),
+    ))
+}
+
 /// 1 話者ぶんの、時刻を推定した token の列。
 #[derive(Debug, Clone)]
 struct TimedStream {
@@ -412,6 +431,16 @@ mod tests {
             Err(Error::Config(_))
         ));
         assert!(TcpErrorRate::tcpwer(Normalizer::NONE, Some(0.0)).is_ok());
+    }
+
+    #[test]
+    fn collar_without_tcp_metric_is_an_error() {
+        assert!(check_collar_is_used(None, ["der"]).is_ok());
+        assert!(check_collar_is_used(Some(5.0), ["cpwer", "tcpwer"]).is_ok());
+        assert!(matches!(
+            check_collar_is_used(Some(0.25), ["der"]),
+            Err(Error::Config(_))
+        ));
     }
 
     #[test]
