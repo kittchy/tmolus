@@ -1,5 +1,9 @@
 //! Levenshtein と、時刻の制約つき Levenshtein の alignment。
 
+mod levenshtein;
+
+pub use levenshtein::{align, counts};
+
 use crate::model::{Counts, Op};
 
 /// 1 組の token 列の alignment。

@@ -1,5 +1,7 @@
 //! ref の話者と hyp の話者の対応づけ。
 
+pub mod hungarian;
+
 /// 誤りの総数が最小になる、ref の話者と hyp の話者の 1 対 1 の対応。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Assignment {
