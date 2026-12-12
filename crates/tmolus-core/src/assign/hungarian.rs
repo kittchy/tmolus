@@ -25,20 +25,26 @@ pub struct Matching {
 ///
 /// 空の相手は、行と列のうち数が少ない側にだけ、差の数だけ補う。
 /// そのため、行と列の両方が空の相手と組むことはない。
-/// 費用はどれも有限の値でなければならない。
+/// 費用はどれも有限の値でなければならない。形が合わないときと、有限でない値があるときは panic する。
 ///
 /// 合計が同じ対応が複数あるときに、どれを選ぶかは決めていない。
 pub fn solve(cost: &[Vec<f64>], row_alone: &[f64], col_alone: &[f64]) -> Matching {
     let rows = row_alone.len();
     let cols = col_alone.len();
-    debug_assert_eq!(cost.len(), rows);
-    debug_assert!(cost.iter().all(|row| row.len() == cols));
-    debug_assert!(
+    // 形が合わないと結果が黙って誤り、有限でない費用があると増加路の探索が終わらないので、
+    // release build でも確かめる。どちらも O(行 × 列) で、解く手間より小さい
+    assert_eq!(cost.len(), rows, "cost の行の数が row_alone の長さと違う");
+    assert!(
+        cost.iter().all(|row| row.len() == cols),
+        "cost の列の数が col_alone の長さと違う"
+    );
+    assert!(
         cost.iter()
             .flatten()
             .chain(row_alone)
             .chain(col_alone)
-            .all(|c| c.is_finite())
+            .all(|c| c.is_finite()),
+        "費用に有限でない値がある"
     );
 
     let n = rows.max(cols);
@@ -266,6 +272,18 @@ mod tests {
         let m = solve(&cost, &[0.0, 0.0], &[0.0, 0.0]);
         assert_eq!(m.pairs, vec![(0, 1), (1, 0)]);
         assert_eq!(m.total, -9.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "有限でない")]
+    fn rejects_nan_cost() {
+        solve(&[vec![f64::NAN]], &[0.0], &[0.0]);
+    }
+
+    #[test]
+    #[should_panic(expected = "行の数")]
+    fn rejects_mismatched_shape() {
+        solve(&[vec![1.0], vec![2.0]], &[0.0], &[0.0]);
     }
 
     #[test]
