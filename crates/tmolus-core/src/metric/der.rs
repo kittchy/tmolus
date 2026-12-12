@@ -182,7 +182,8 @@ impl Metric for Der {
     }
 }
 
-/// segment を（話者, 区間）の列にする。
+/// segment を（話者, 区間）の列にする。長さ 0 の発話は、collar も評価区間の範囲も作らないよう
+/// 列に入れない（pyannote.metrics と同じ）。
 fn spans<'a>(segments: &'a [Segment], metric: &str) -> Result<Vec<(&'a str, Span)>> {
     segments
         .iter()
@@ -196,6 +197,7 @@ fn spans<'a>(segments: &'a [Segment], metric: &str) -> Result<Vec<(&'a str, Span
             let end = seg.end_time.ok_or_else(|| missing("end_time"))?;
             Ok((speaker, Span { start, end }))
         })
+        .filter(|r| !matches!(r, Ok((_, span)) if span.end <= span.start))
         .collect()
 }
 
@@ -272,6 +274,15 @@ mod tests {
         assert_eq!(format!("{:.1}", d.rate().unwrap() * 100.0), "18.4");
     }
 
+    #[test]
+    fn zero_length_reference_makes_no_collar() {
+        // 7 秒の長さ 0 の発話が collar を作ると、X の 6.75〜7 秒が false alarm から外れる
+        let r = [seg("A", 0.0, 5.0), seg("A", 7.0, 7.0), seg("B", 8.0, 12.0)];
+        let h = [seg("X", 0.0, 7.2), seg("Y", 8.0, 12.0)];
+        let d = score(Der::new(0.5, DerOverlap::Include).unwrap(), &r, &h);
+        assert_eq!(secs(d.false_alarm), 1.95);
+        assert_eq!(secs(d.total), 8.0);
+    }
     #[test]
     fn empty_hypothesis_is_all_miss() {
         let (r, _) = dd_example();

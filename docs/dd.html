@@ -426,6 +426,7 @@ ES2004a 1 12.30 0.41 okay 0.93</code></pre>
     <li>既定は collar 0、重なった発話も採点する、です。MeetEval の wrapper と pyannote.metrics の既定と同じです。</li>
     <li><code>uem</code> に評価区間を渡すと、その区間だけを採点します（U10）。形式は下の「評価区間（UEM）」に書きます。</li>
     <li><code>der_overlap="exclude"</code> で、ref の発話が 2 つ以上同時にある区間を採点から外します。同じ話者の発話どうしの重なりも外します。pyannote.metrics の <code>skip_overlap=True</code> と同じです（md-eval の <code>-1</code> も発話の数で数えるので、同じ区間を外します）。</li>
+    <li>長さ 0 の発話（RTTM の tdur が 0 など）は DER では無いものとして扱います。collar を作らず、UEM が無いときの採点範囲にも入れません。pyannote.metrics と同じです（<code>Annotation</code> は長さ 0 の区間を入れません）。</li>
     <li>同じ話者の発話どうしの重なり（読み込み時に警告）は、<code>include</code> では発話の数だけ数えます。pyannote.metrics と同じで、md-eval は 1 回と数えます。R、H も話者の数ではなく、その時点で開いている発話の数です。</li>
   </ul>
   <h3 id="uem">評価区間（UEM）</h3>

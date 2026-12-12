@@ -12,13 +12,16 @@ CI は JSON と比べるだけで、相手のツールは入れません。
 | `jiwer/` | jiwer 4.0.0 | `cases.json` | `expected.json` | 自作。repo と同じ MIT OR Apache-2.0 |
 | `meeteval/` | MeetEval 0.4.3 | `ref.*`、`hyp.*`（STM、SegLST、RTTM ほか） | `meeteval-cpwer/expected.json`（cpWER） | MeetEval v0.4.3 の `example_files`。MIT（`meeteval/LICENSE`） |
 | `meeteval-cpwer/` | MeetEval 0.4.3 | `cases.json`（`meeteval/` と `ami/` の SegLST を指す） | `expected.json` | 自作。repo と同じ MIT OR Apache-2.0 |
-| `ami/` | MeetEval 0.4.3 | `<会議>/ref.*`、`<会議>/vibevoice.*`（SegLST、RTTM、UEM） | `meeteval-cpwer/expected.json`（cpWER） | AMI Meeting Corpus から変換（CC BY 4.0）と、pyannote/AMI-diarization-setup（Apache-2.0）。詳細は `ami/README.md` |
+| `der/` | pyannote.metrics 4.3.0、md-eval-22.pl | `cases.json`（`der/`、`meeteval/`、`ami/` の RTTM と UEM を指す）、`*.rttm`、`*.uem` | `expected.pyannote.json`、`expected.md-eval.json` | 自作。repo と同じ MIT OR Apache-2.0 |
+| `ami/` | MeetEval 0.4.3、pyannote.metrics 4.3.0、md-eval-22.pl | `<会議>/ref.*`、`<会議>/vibevoice.*`（SegLST、RTTM、UEM） | `meeteval-cpwer/expected.json`（cpWER） | AMI Meeting Corpus から変換（CC BY 4.0）と、pyannote/AMI-diarization-setup（Apache-2.0）。詳細は `ami/README.md` |
 
 ## 期待値の作り方
 
 ```sh
 uv run tools/gen_parity.py jiwer
 uv run tools/gen_parity.py meeteval-cpwer
+uv run tools/gen_parity.py pyannote-der
+uv run tools/gen_parity.py md-eval   # perl が要る
 ```
 
 相手の版は script の中で固定しています。
@@ -67,3 +70,36 @@ S / D / I の内訳は、総数が同じでも実装の規則で変わるため�
 今ある case では、内訳と話者の対応も MeetEval と一致するので、test はすべてを比べます。
 MeetEval の SegLST は時刻を `"1.25"` のような文字列で書くので、tmolus は数値の文字列も秒として読みます（SegLST と JSONL の両方）。
 tmolus は時刻をマイクロ秒に丸めるので、1 マイクロ秒未満しか違わない時刻は同じとみなします。MeetEval は Decimal のまま比べるので、そうした入力では発話の並びが変わることがあります。
+
+## DER（pyannote.metrics・md-eval）
+
+`der/cases.json` は次の key を持つ case の list です。
+
+| key | 意味 |
+| --- | --- |
+| `id` | case の名前（`入力/uem=…/collar=…/重なりの扱い`） |
+| `ref`、`hyp` | `tests/parity/` からの相対 path の RTTM |
+| `uem` | UEM の path。`null` なら UEM を渡さない |
+| `collar_width` | collar の全幅（秒）。tmolus の `der_collar_width`、pyannote.metrics の `collar` にそのまま渡し、md-eval の `-c` には半分を渡す（DD U3） |
+| `overlap` | `include` か `exclude`。pyannote.metrics は `skip_overlap`、md-eval は `-1` |
+| `md_eval` | md-eval とも比べるか |
+
+期待値は session ごとに `miss`、`false_alarm`、`confusion`、`total`（ref の発話時間の合計）を秒で持ちます。
+test はこの 4 つを比べます。許容差は pyannote.metrics が 1 マイクロ秒、md-eval が 10 マイクロ秒（md-eval は小数 6 桁で出力する）です。
+
+入力は次の 5 組です。それぞれ UEM の有無 × collar 0・0.5 秒 × include・exclude を採点します。
+
+| 入力 | 確かめること |
+| --- | --- |
+| `der/u3.*` | DD 5.6 の計算例。collar の全幅と md-eval の片側の対応（U3） |
+| `der/zero.*` | 長さ 0 の発話が collar を作らないこと |
+| `meeteval/*.rttm` | session が 2 つ。長さ 0 の発話を含む |
+| `ami/ES2004a/` | 実際の会議。UEM は `ref.uem` と 2 区間の `der/ami-two-spans.uem` |
+| `der/random.*` | 乱数で作った 3 session。同じ話者の発話どうしの重なりを含む |
+
+pyannote.metrics には全 case を渡します。RTTM の 1 行を 1 つの track にするので、同じ話者の発話どうしの重なりも残ります。
+
+md-eval は次の理由で一部の case だけと比べます（`md_eval` が `true` の case）。
+
+- UEM が無いと ref の発話の範囲だけを採点する（DD 5.6）。UEM のある case だけを比べる
+- 同じ話者の発話どうしの重なりを 1 回と数える（DD 5.6）。`der/random.*` は比べない

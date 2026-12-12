@@ -6,15 +6,22 @@
 #     "meeteval==0.4.3",
 #     "kaldialign==0.12.0",
 #     "simplejson==4.3.0",
+#     "pyannote.metrics==4.3.0",
 # ]
 # ///
 """既存ツールの出力を、突き合わせ test の期待値 JSON にする。
 
-使い方: uv run tools/gen_parity.py {jiwer,meeteval-cpwer}
+使い方: uv run tools/gen_parity.py {jiwer,meeteval-cpwer,pyannote-der,md-eval}
 """
 
 import argparse
+import hashlib
 import json
+import re
+import subprocess
+import tempfile
+import urllib.request
+from collections import defaultdict
 from importlib.metadata import version
 from pathlib import Path
 
@@ -23,6 +30,11 @@ DEFAULT_PARITY_DIR = REPO_ROOT / "tests" / "parity"
 
 JIWER_VERSION = "4.0.0"
 MEETEVAL_VERSION = "0.4.3"
+PYANNOTE_METRICS_VERSION = "4.3.0"
+
+# MeetEval 0.4.3 が取りに行くのと同じ file。中身は sha256 で固定する
+MD_EVAL_URL = "https://raw.githubusercontent.com/nryant/dscore/master/scorelib/md-eval-22.pl"
+MD_EVAL_SHA256 = "872aa955cbc3d57e6d4fd6fe2e699791739c1cb716cc89105bb4717415b9400d"
 
 
 def counts(output) -> dict[str, int]:
@@ -105,6 +117,162 @@ def gen_meeteval_cpwer(parity_dir: Path) -> None:
     write_expected(case_dir, expected)
 
 
+def read_rttm(path: Path) -> dict[str, list[tuple[str, float, float]]]:
+    """RTTM の SPEAKER 行を session ごとに、話者・始まり・終わりの組の list にする。"""
+    sessions = defaultdict(list)
+    for line in path.read_text(encoding="utf-8").splitlines():
+        fields = line.split()
+        if not fields or fields[0].upper() != "SPEAKER":
+            continue
+        start, duration = float(fields[3]), float(fields[4])
+        sessions[fields[1]].append((fields[7], start, start + duration))
+    return dict(sessions)
+
+
+def read_uem(path: Path) -> dict[str, list[tuple[float, float]]]:
+    """UEM を session ごとに、始まりと終わりの組の list にする。"""
+    sessions = defaultdict(list)
+    for line in path.read_text(encoding="utf-8").splitlines():
+        fields = line.split()
+        if fields:
+            sessions[fields[0]].append((float(fields[2]), float(fields[3])))
+    return dict(sessions)
+
+
+def gen_pyannote_der(parity_dir: Path) -> None:
+    """parity_dir/der/cases.json の各 case を pyannote.metrics の DER で採点する。
+
+    結果は session ごとに expected.pyannote.json に書く。
+    同じ話者の発話どうしの重なりを残すため、発話ごとに別の track にする。
+    UEM が無い case は uem を渡さず、pyannote.metrics の既定の範囲で採点する。
+    既定の範囲は、ref と hyp の発話がある範囲の全体。
+    """
+    from pyannote.core import Annotation, Segment, Timeline
+    from pyannote.metrics.diarization import DiarizationErrorRate
+
+    check_version("pyannote.metrics", PYANNOTE_METRICS_VERSION)
+    case_dir = parity_dir / "der"
+    cases = read_cases(case_dir)
+
+    def annotation(utterances: list[tuple[str, float, float]]) -> Annotation:
+        ann = Annotation()
+        for track, (speaker, start, end) in enumerate(utterances):
+            ann[Segment(start, end), track] = speaker
+        return ann
+
+    results = []
+    for case in cases:
+        reference = read_rttm(parity_dir / case["ref"])
+        hypothesis = read_rttm(parity_dir / case["hyp"])
+        uem = read_uem(parity_dir / case["uem"]) if case["uem"] else {}
+        metric = DiarizationErrorRate(
+            collar=case["collar_width"], skip_overlap=case["overlap"] == "exclude"
+        )
+        sessions = []
+        for session_id in sorted(reference):
+            spans = uem.get(session_id)
+            detail = metric(
+                annotation(reference[session_id]),
+                annotation(hypothesis.get(session_id, [])),
+                uem=Timeline([Segment(b, e) for b, e in spans]) if spans else None,
+                detailed=True,
+            )
+            sessions.append(
+                {
+                    "session_id": session_id,
+                    "miss": detail["missed detection"],
+                    "false_alarm": detail["false alarm"],
+                    "confusion": detail["confusion"],
+                    "total": detail["total"],
+                }
+            )
+        results.append({"id": case["id"], "sessions": sessions})
+
+    expected = {"tool": "pyannote.metrics", "version": PYANNOTE_METRICS_VERSION, "cases": results}
+    write_expected(case_dir, expected, "expected.pyannote.json")
+
+
+def gen_md_eval(parity_dir: Path) -> None:
+    """parity_dir/der/cases.json の md_eval が true の case を md-eval-22.pl で採点する。
+
+    結果は session ごとに expected.md-eval.json に書く。
+    md-eval の `-c` は collar の片側の秒数なので、case の全幅の半分を渡す。
+    exclude は `-1` を付ける。
+    md-eval は UEM が無いと ref の範囲だけを採点するので、UEM のある case だけを対象にする。
+    session ごとに RTTM と UEM を切り出して 1 回ずつ実行する。
+    """
+    case_dir = parity_dir / "der"
+    cases = [case for case in read_cases(case_dir) if case["md_eval"]]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_dir = Path(tmp)
+        script = fetch_md_eval(tmp_dir)
+        results = []
+        for case in cases:
+            if not case["uem"]:
+                raise SystemExit(f"{case['id']}: md_eval の case には uem が要ります")
+            uem_lines = lines_by_session(parity_dir / case["uem"], 0)
+            ref_lines = lines_by_session(parity_dir / case["ref"], 1)
+            hyp_lines = lines_by_session(parity_dir / case["hyp"], 1)
+            sessions = []
+            for session_id in sorted(ref_lines):
+                files = {}
+                inputs = {"ref": ref_lines, "hyp": hyp_lines, "uem": uem_lines}
+                for name, by_session in inputs.items():
+                    files[name] = tmp_dir / f"{name}.txt"
+                    text = "".join(by_session.get(session_id, []))
+                    files[name].write_text(text, encoding="utf-8")
+                command = ["perl", str(script), "-c", str(case["collar_width"] / 2)]
+                command += ["-r", str(files["ref"]), "-s", str(files["hyp"])]
+                if uem_lines.get(session_id):
+                    command += ["-u", str(files["uem"])]
+                if case["overlap"] == "exclude":
+                    command.append("-1")
+                out = subprocess.run(command, capture_output=True, text=True, check=True).stdout
+                sessions.append({"session_id": session_id, **parse_md_eval(out)})
+            results.append({"id": case["id"], "sessions": sessions})
+
+    expected = {"tool": "md-eval-22.pl", "sha256": MD_EVAL_SHA256, "cases": results}
+    write_expected(case_dir, expected, "expected.md-eval.json")
+
+
+def fetch_md_eval(dest: Path) -> Path:
+    """md-eval-22.pl を dest に取り、sha256 が MD_EVAL_SHA256 と同じことを確かめる。"""
+    with urllib.request.urlopen(MD_EVAL_URL) as response:
+        body = response.read()
+    digest = hashlib.sha256(body).hexdigest()
+    if digest != MD_EVAL_SHA256:
+        raise SystemExit(f"md-eval-22.pl の sha256 が違います: {digest}")
+    path = dest / "md-eval-22.pl"
+    path.write_bytes(body)
+    return path
+
+
+def lines_by_session(path: Path, column: int) -> dict[str, list[str]]:
+    """file の行を、0 から数えて column 列目の session の id ごとに分ける。空行は捨てる。"""
+    sessions = defaultdict(list)
+    for line in path.read_text(encoding="utf-8").splitlines():
+        fields = line.split()
+        if fields:
+            sessions[fields[column]].append(line + "\n")
+    return dict(sessions)
+
+
+def parse_md_eval(out: str) -> dict[str, float]:
+    """md-eval の出力から全体の秒数を取り出す。"""
+
+    def secs(label: str) -> float:
+        (value,) = re.findall(rf"{label} =\s*([\d.]+) secs", out)
+        return float(value)
+
+    return {
+        "miss": secs("MISSED SPEAKER TIME"),
+        "false_alarm": secs("FALARM SPEAKER TIME"),
+        "confusion": secs("SPEAKER ERROR TIME"),
+        "total": secs("SCORED SPEAKER TIME"),
+    }
+
+
 def check_version(package: str, required: str) -> None:
     """入っている package の版が required でなければ止める。"""
     actual = version(package)
@@ -121,13 +289,18 @@ def read_cases(case_dir: Path) -> list[dict]:
     return cases
 
 
-def write_expected(case_dir: Path, expected: dict) -> None:
-    """期待値を case_dir/expected.json に書く。"""
+def write_expected(case_dir: Path, expected: dict, name: str = "expected.json") -> None:
+    """期待値を case_dir/name に書く。"""
     text = json.dumps(expected, ensure_ascii=False, indent=2) + "\n"
-    (case_dir / "expected.json").write_text(text, encoding="utf-8")
+    (case_dir / name).write_text(text, encoding="utf-8")
 
 
-GENERATORS = {"jiwer": gen_jiwer, "meeteval-cpwer": gen_meeteval_cpwer}
+GENERATORS = {
+    "jiwer": gen_jiwer,
+    "meeteval-cpwer": gen_meeteval_cpwer,
+    "pyannote-der": gen_pyannote_der,
+    "md-eval": gen_md_eval,
+}
 
 
 def main() -> None:
