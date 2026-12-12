@@ -272,20 +272,17 @@ fn parse_normalizer<'a, 'py>(
     let Some(obj) = normalizer else {
         return Ok((Normalizer::NONE, None));
     };
-    if let Ok(name) = obj.extract::<String>() {
-        return match name.as_str() {
-            "none" => Ok((Normalizer::NONE, None)),
-            "nfkc" => Ok((Normalizer::NFKC, None)),
-            _ => Err(ConfigError::new_err(format!(
-                "unknown normalizer `{name}`: expected none, nfkc or a function"
-            ))),
-        };
+    if let Ok(names) = obj.extract::<String>() {
+        return Ok((
+            Normalizer::from_names(names.split(',')).map_err(to_py_err)?,
+            None,
+        ));
     }
     if obj.is_callable() {
         return Ok((Normalizer::CUSTOM, Some(obj)));
     }
     Err(ConfigError::new_err(
-        "normalizer must be none, nfkc or a function",
+        "normalizer must be a str such as \"nfkc,lower,punct\" or a function",
     ))
 }
 

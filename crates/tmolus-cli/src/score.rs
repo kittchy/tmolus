@@ -72,26 +72,19 @@ enum OutputFormat {
     Json,
 }
 
-/// `--normalizer` の値を組み合わせる。`none` を他と一緒に選ぶと、引数の誤りとして 2 で終了する。
+/// `--normalizer` の値を組み合わせる。組み合わせが不正なら、引数の誤りとして 2 で終了する。
 pub(crate) fn parse_normalizer(args: &[NormalizerArg]) -> Normalizer {
-    if args.len() > 1 && args.contains(&NormalizerArg::None) {
+    let names = args.iter().map(|arg| match arg {
+        NormalizerArg::None => "none",
+        NormalizerArg::Nfkc => "nfkc",
+        NormalizerArg::Lower => "lower",
+        NormalizerArg::Punct => "punct",
+    });
+    Normalizer::from_names(names).unwrap_or_else(|e| {
         Cli::command()
-            .error(
-                ErrorKind::ArgumentConflict,
-                "--normalizer: `none` cannot be combined with other normalizers",
-            )
+            .error(ErrorKind::ArgumentConflict, format!("--normalizer: {e}"))
             .exit()
-    }
-    let mut normalizer = Normalizer::NONE;
-    for arg in args {
-        match arg {
-            NormalizerArg::None => {}
-            NormalizerArg::Nfkc => normalizer = normalizer.with_nfkc(),
-            NormalizerArg::Lower => normalizer = normalizer.with_lower(),
-            NormalizerArg::Punct => normalizer = normalizer.with_punct(),
-        }
-    }
-    normalizer
+    })
 }
 
 /// file を読んで採点し、結果を標準出力に出す。
