@@ -4,6 +4,9 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
+use serde_json::{Map, Value};
+
+use crate::assign::Assignment;
 use crate::io::validate::{self, Side, Warning};
 use crate::metric::{DerScore, Metric, SessionContext, SessionScore};
 use crate::model::{Counts, Segment, Time};
@@ -104,6 +107,33 @@ pub fn evaluate(
         metrics: reports,
         warnings,
     })
+}
+
+/// 件数を JSON の object にする。CLI と Python の結果で同じ形にするために共有する。
+pub fn counts_json(c: &Counts) -> Map<String, Value> {
+    let mut map = Map::new();
+    map.insert("rate".into(), c.rate().into());
+    map.insert("errors".into(), c.errors().into());
+    map.insert("n".into(), c.n.into());
+    map.insert("substitutions".into(), c.sub.into());
+    map.insert("deletions".into(), c.del.into());
+    map.insert("insertions".into(), c.ins.into());
+    map
+}
+
+/// 話者の対応を JSON の object にする。`assignment`（ref の話者 → hyp の話者）、
+/// `unmatched_ref`、`unmatched_hyp` の 3 つの key を持つ。
+pub fn assignment_json(a: &Assignment) -> Map<String, Value> {
+    let pairs: Map<String, Value> = a
+        .pairs
+        .iter()
+        .map(|(r, h)| (r.clone(), h.clone().into()))
+        .collect();
+    let mut map = Map::new();
+    map.insert("assignment".into(), pairs.into());
+    map.insert("unmatched_ref".into(), a.unmatched_ref.clone().into());
+    map.insert("unmatched_hyp".into(), a.unmatched_hyp.clone().into());
+    map
 }
 
 /// segment を session の id ごとに分ける。入力の順は保つ。
@@ -222,6 +252,25 @@ mod tests {
             Total::Text(c) => c,
             Total::Der(_) => unreachable!(),
         }
+    }
+
+    #[test]
+    fn assignment_and_counts_to_json() {
+        let a = Assignment {
+            pairs: vec![("A".into(), "y".into())],
+            unmatched_ref: vec!["C".into()],
+            unmatched_hyp: vec![],
+        };
+        assert_eq!(
+            Value::Object(assignment_json(&a)),
+            serde_json::json!({"assignment": {"A": "y"}, "unmatched_ref": ["C"], "unmatched_hyp": []})
+        );
+        let empty = counts_json(&Counts {
+            ins: 2,
+            ..Counts::default()
+        });
+        assert_eq!(empty["rate"], Value::Null);
+        assert_eq!(empty["errors"], 2);
     }
 
     #[test]

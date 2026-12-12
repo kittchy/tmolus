@@ -7,7 +7,7 @@ use pyo3::prelude::*;
 use serde_json::{Map, Value, json};
 use tmolus_core::metric::SessionScore;
 use tmolus_core::model::Counts;
-use tmolus_core::report::{MetricReport, Report, Total};
+use tmolus_core::report::{MetricReport, Report, Total, assignment_json, counts_json};
 
 use crate::TmolusError;
 use crate::convert::json_to_py;
@@ -121,16 +121,8 @@ impl EvalResult {
                 }
                 if let SessionScore::Text(text) = score {
                     let mut detail = counts_json(&text.counts);
-                    // cp 系の話者の対応。CLI の `--per-session` の JSON と同じ形にする
                     if let Some(a) = &text.assignment {
-                        let pairs: Map<String, Value> = a
-                            .pairs
-                            .iter()
-                            .map(|(r, h)| (r.clone(), h.clone().into()))
-                            .collect();
-                        detail.insert("assignment".into(), pairs.into());
-                        detail.insert("unmatched_ref".into(), a.unmatched_ref.clone().into());
-                        detail.insert("unmatched_hyp".into(), a.unmatched_hyp.clone().into());
+                        detail.extend(assignment_json(a));
                     }
                     sessions[i].insert(m.name.clone(), Value::Object(detail));
                 }
@@ -222,18 +214,4 @@ impl EvalResult {
     fn to_json(&self) -> String {
         self.value.to_string()
     }
-}
-
-fn counts_json(c: &Counts) -> Map<String, Value> {
-    let Value::Object(map) = json!({
-        "rate": c.rate(),
-        "errors": c.errors(),
-        "n": c.n,
-        "substitutions": c.sub,
-        "deletions": c.del,
-        "insertions": c.ins,
-    }) else {
-        unreachable!("json! of an object literal is an object")
-    };
-    map
 }
