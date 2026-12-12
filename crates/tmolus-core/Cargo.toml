@@ -1,5 +1,5 @@
 [package]
-name = "tmolus-core"
+name = "tmolus"
 description = "Meeting 音声の書き起こしと話者分離を評価する計算の本体"
 version.workspace = true
 edition.workspace = true

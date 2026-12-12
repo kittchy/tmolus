@@ -1,7 +1,7 @@
 name: Release
 
 # v で始まる tag（例: v0.0.1）を push すると、wheel と sdist を build し、install を確かめてから PyPI に公開する。
-# 同じ tag で、tmolus-core と tmolus（CLI）を crates.io に公開する。
+# 同じ tag で、tmolus（計算の library）と tmolus-cli を crates.io に公開する。
 # PR でこの file を変えたときは、build と install の確認までを行い、公開はしない。
 on:
   push:
@@ -220,7 +220,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
-      # 依存の順（tmolus-core → tmolus）に公開する
+      # 依存の順（tmolus → tmolus-cli）に公開する
       - run: cargo publish --workspace --locked
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}

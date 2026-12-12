@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use clap::ValueEnum;
-use tmolus_core::io::{self, Format};
+use tmolus::io::{self, Format};
 
 use crate::format_from_path;
 
@@ -38,7 +38,7 @@ impl From<FormatArg> for Format {
 }
 
 /// 形式を決めてから変換する。形式は option の指定を拡張子より優先する。
-pub fn run(args: &ConvertArgs) -> tmolus_core::Result<()> {
+pub fn run(args: &ConvertArgs) -> tmolus::Result<()> {
     let from = args.from.map_or_else(
         || format_from_path(&args.input, Some("--from")),
         Format::from,

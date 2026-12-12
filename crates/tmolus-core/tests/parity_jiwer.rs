@@ -7,10 +7,10 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde_json::Value;
-use tmolus_core::metric::{ErrorRate, Metric, SessionScore};
-use tmolus_core::model::{Counts, Segment};
-use tmolus_core::report::{self, Total};
-use tmolus_core::text::{CerSpace, Normalizer};
+use tmolus::metric::{ErrorRate, Metric, SessionScore};
+use tmolus::model::{Counts, Segment};
+use tmolus::report::{self, Total};
+use tmolus::text::{CerSpace, Normalizer};
 
 /// 期待値を作った jiwer の版。`tools/gen_parity.py` の `JIWER_VERSION` と揃える
 const JIWER_VERSION: &str = "4.0.0";

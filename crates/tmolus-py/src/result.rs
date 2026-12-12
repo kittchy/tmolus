@@ -5,9 +5,9 @@ use std::fmt::Write as _;
 use pyo3::exceptions::PyKeyError;
 use pyo3::prelude::*;
 use serde_json::{Map, Value, json};
-use tmolus_core::metric::SessionScore;
-use tmolus_core::model::Counts;
-use tmolus_core::report::{MetricReport, Report, Total};
+use tmolus::metric::SessionScore;
+use tmolus::model::Counts;
+use tmolus::report::{MetricReport, Report, Total};
 
 use crate::TmolusError;
 use crate::convert::json_to_py;

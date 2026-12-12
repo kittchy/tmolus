@@ -92,7 +92,7 @@ header h1{font-size:1.9rem}
 <pre><code>tmolus/
 ├── Cargo.toml                 # workspace
 ├── crates/
-│   ├── tmolus-core/           # 計算のすべて。Python にも CLI にも依存しない
+│   ├── tmolus-core/           # crate 名は tmolus。計算のすべて。Python にも CLI にも依存しない
 │   │   └── src/
 │   │       ├── model.rs       # Segment、Token、Time
 │   │       ├── io/            # seglst、jsonl、stm、rttm、ctm、lhotse
@@ -101,12 +101,12 @@ header h1{font-size:1.9rem}
 │   │       ├── assign/        # 話者の対応（Hungarian 法）
 │   │       ├── metric/        # wer、cp、tcp、der、Metric trait
 │   │       └── report/        # 集計、signature、alignment の出力
-│   ├── tmolus-cli/            # command line（crate 名と binary 名は tmolus）
+│   ├── tmolus-cli/            # command line（binary 名は tmolus）
 │   └── tmolus-py/             # PyO3 の binding
 ├── python/tmolus/             # __init__.py、型 stub（.pyi）、py.typed
 ├── tests/parity/              # 既存ツールの出力と突き合わせる data
 └── tools/gen_parity.py        # 突き合わせ用の期待値を作る script</code></pre>
-  <p>依存の向きは一方向です。CLI の crate（<code>tmolus</code>）と <code>tmolus-py</code> が <code>tmolus-core</code> を使い、逆はありません。計算の実装は core に 1 つだけなので、Python と CLI で数値がずれません。</p>
+  <p>依存の向きは一方向です。<code>tmolus-cli</code> と <code>tmolus-py</code> が計算の crate <code>tmolus</code>（<code>crates/tmolus-core</code>）を使い、逆はありません。計算の実装は core に 1 つだけなので、Python と CLI で数値がずれません。</p>
   <figure>
     <div class="scroll">
     <svg viewBox="0 0 700 150" role="img" aria-label="入力から結果までの 6 段の処理の流れ" style="min-width:620px;color:var(--ink)">
@@ -484,7 +484,7 @@ tmolus convert &lt;in&gt; &lt;out&gt;  [--from FORMAT] [--to FORMAT]</code></pre
       <tr><td>platform</td><td>Linux（x86_64、aarch64。glibc と musl）、macOS（arm64、x86_64）、Windows（x86_64）</td></tr>
       <tr><td>必須依存</td><td>0 個</td></tr>
       <tr><td>任意依存</td><td><code>tmolus[pandas]</code>、<code>tmolus[polars]</code>。結果を表に変換する機能だけが使う</td></tr>
-      <tr><td>Rust</td><td>core（<code>tmolus-core</code>）と CLI（<code>tmolus</code>）を crates.io に出す。CLI の binary は GitHub Releases にも置く</td></tr>
+      <tr><td>Rust</td><td>計算の crate（<code>tmolus</code>）と CLI（<code>tmolus-cli</code>）を crates.io に出す。CLI の binary は GitHub Releases にも置く</td></tr>
       <tr><td>CI</td><td>GitHub Actions。push ごとに test、tag で wheel を build して公開する</td></tr>
       <tr><td>license</td><td>MIT と Apache-2.0 の併記（U15）</td></tr>
       <tr><td>公開</td><td>repo は最初のリリースで公開する。WER/CER が動いた時点で 0.0.1 を出して名前を確保する</td></tr>

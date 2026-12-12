@@ -9,12 +9,12 @@ use std::path::PathBuf;
 use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyTypeError};
 use pyo3::prelude::*;
-use tmolus_core::io::validate::{Side, validate};
-use tmolus_core::io::{self, Format};
-use tmolus_core::metric::{ErrorRate, Metric};
-use tmolus_core::model::Segment;
-use tmolus_core::report;
-use tmolus_core::text::{CerSpace, Normalizer};
+use tmolus::io::validate::{Side, validate};
+use tmolus::io::{self, Format};
+use tmolus::metric::{ErrorRate, Metric};
+use tmolus::model::Segment;
+use tmolus::report;
+use tmolus::text::{CerSpace, Normalizer};
 
 use crate::result::{EvalResult, Score};
 
@@ -34,12 +34,12 @@ create_exception!(
 create_exception!(tmolus, ConfigError, TmolusError, "引数の組み合わせが不正。");
 
 /// core の error を、対応する Python の例外に変える。
-pub fn to_py_err(err: tmolus_core::Error) -> PyErr {
+pub fn to_py_err(err: tmolus::Error) -> PyErr {
     let msg = err.to_string();
     match err {
-        tmolus_core::Error::Format(_) => FormatError::new_err(msg),
-        tmolus_core::Error::MissingKey { .. } => MissingKeyError::new_err(msg),
-        tmolus_core::Error::Config(_) => ConfigError::new_err(msg),
+        tmolus::Error::Format(_) => FormatError::new_err(msg),
+        tmolus::Error::MissingKey { .. } => MissingKeyError::new_err(msg),
+        tmolus::Error::Config(_) => ConfigError::new_err(msg),
     }
 }
 

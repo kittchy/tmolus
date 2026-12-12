@@ -101,17 +101,17 @@ DER    | collar=0.50s(±0.25s) | overlap=include | tmolus 0.1.0
 ```mermaid
 flowchart LR
     py["tmolus（Python）<br/>python/tmolus"] --> bind["tmolus-py<br/>PyO3 binding"]
-    cli["tmolus（crate）<br/>crates/tmolus-cli<br/>binary: tmolus"] --> core
-    bind --> core["tmolus-core<br/>計算のすべて"]
+    cli["tmolus-cli<br/>binary: tmolus"] --> core
+    bind --> core["tmolus（crate）<br/>crates/tmolus-core<br/>計算のすべて"]
 ```
 
-計算は `tmolus-core` に 1 つだけあります。Python と CLI で数値がずれません。
+計算は `tmolus` crate（`crates/tmolus-core`）に 1 つだけあります。Python と CLI で数値がずれません。
 
 ```text
 tmolus/
 ├── crates/
-│   ├── tmolus-core/   # model、io、text、align、assign、metric、report
-│   ├── tmolus-cli/    # command line（crate 名と binary 名は tmolus）
+│   ├── tmolus-core/   # crate 名は tmolus。model、io、text、align、assign、metric、report
+│   ├── tmolus-cli/    # command line（binary 名は tmolus）
 │   └── tmolus-py/     # Python binding
 ├── python/tmolus/     # Python package と型 stub
 ├── tests/python/      # Python の test

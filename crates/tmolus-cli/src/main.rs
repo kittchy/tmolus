@@ -11,7 +11,7 @@ use std::process::ExitCode;
 
 use clap::error::ErrorKind;
 use clap::{CommandFactory, Parser, Subcommand};
-use tmolus_core::io::Format;
+use tmolus::io::Format;
 
 /// Meeting 音声の書き起こしと話者分離を評価する。
 #[derive(Debug, Parser)]

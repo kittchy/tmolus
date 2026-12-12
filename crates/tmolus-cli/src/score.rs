@@ -5,12 +5,12 @@ use std::path::PathBuf;
 
 use clap::ValueEnum;
 use serde_json::{Value, json};
-use tmolus_core::io::validate::{Side, Warning};
-use tmolus_core::io::{self};
-use tmolus_core::metric::{CpErrorRate, ErrorRate, Metric, SessionScore};
-use tmolus_core::model::Counts;
-use tmolus_core::report::{self, MetricReport, Report, Total};
-use tmolus_core::text::{CerSpace, Normalizer};
+use tmolus::io::validate::{Side, Warning};
+use tmolus::io::{self};
+use tmolus::metric::{CpErrorRate, ErrorRate, Metric, SessionScore};
+use tmolus::model::Counts;
+use tmolus::report::{self, MetricReport, Report, Total};
+use tmolus::text::{CerSpace, Normalizer};
 
 use crate::format_from_path;
 

@@ -1,5 +1,5 @@
 [package]
-name = "tmolus"
+name = "tmolus-cli"
 description = "tmolus の command line"
 version.workspace = true
 edition.workspace = true
@@ -12,7 +12,7 @@ name = "tmolus"
 path = "src/main.rs"
 
 [dependencies]
-tmolus-core.workspace = true
+tmolus.workspace = true
 clap.workspace = true
 serde_json.workspace = true
 
