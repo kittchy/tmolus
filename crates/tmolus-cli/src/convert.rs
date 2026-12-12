@@ -43,9 +43,10 @@ impl From<WriteFormatArg> for Format {
 /// 検証の error では出力 file を書かない。警告は標準 error に出し、変換は続ける。
 pub fn run(args: &ConvertArgs) -> tmolus::Result<()> {
     let from = read_format(&args.input, args.from, "--from");
-    let to = args
-        .to
-        .map_or_else(|| format_from_path(&args.output, "--to"), Format::from);
+    let to = args.to.map_or_else(
+        || format_from_path::<WriteFormatArg>(&args.output, "--to"),
+        Format::from,
+    );
     let segments = io::read_as(&args.input, from)?;
     // ref か hyp かは convert では決まらない。Side は警告の文面にしか効かないので Reference を渡す
     for w in validate::validate(&segments, Side::Reference)? {

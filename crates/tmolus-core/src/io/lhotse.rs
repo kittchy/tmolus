@@ -3,10 +3,12 @@
 use serde_json::Value;
 
 use super::segment::{err, take_string, take_time};
+use super::{jsonl, seglst};
+use crate::Result;
 use crate::model::{Segment, Time};
-use crate::{Error, Result};
 
-/// SegLST の key と同じ名前の key。extra に入れると書き出しで本来の値を上書きするので受け付けない
+/// SegLST の key と同じ名前の key。extra に入れると書き出しで本来の値を上書きするので受け付けない。
+/// Lhotse の `SupervisionSegment.from_dict` は field 名の引数で作るので、正しい manifest には現れない
 const SEGLST_KEYS: [&str; 5] = ["session_id", "start_time", "end_time", "words", "labels"];
 
 /// Lhotse の manifest の文字列を読む。
@@ -15,27 +17,10 @@ const SEGLST_KEYS: [&str; 5] = ["session_id", "start_time", "end_time", "words",
 /// そうでなければ 1 行 1 object（error の位置は 1 から数えた `line N`、空行は飛ばす）として読む。
 pub(super) fn parse(text: &str) -> Result<Vec<Segment>> {
     if text.trim_start().starts_with('[') {
-        let value: Value =
-            serde_json::from_str(text).map_err(|e| Error::Format(format!("invalid JSON: {e}")))?;
-        let Value::Array(items) = value else {
-            return Err(Error::Format("Lhotse manifest must be a JSON array".into()));
-        };
-        return items
-            .into_iter()
-            .enumerate()
-            .map(|(i, v)| from_value(v, &format!("segment {i}")))
-            .collect();
+        seglst::parse_with(text, from_value)
+    } else {
+        jsonl::parse_with(text, from_value)
     }
-    text.lines()
-        .enumerate()
-        .filter(|(_, line)| !line.trim().is_empty())
-        .map(|(i, line)| {
-            let at = format!("line {}", i + 1);
-            let value = serde_json::from_str(line)
-                .map_err(|e| Error::Format(format!("{at}: invalid JSON: {e}")))?;
-            from_value(value, &at)
-        })
-        .collect()
 }
 
 /// SupervisionSegment の 1 つを segment にする。`at` は error の文面に出す位置。
@@ -91,6 +76,8 @@ fn take_nullable_string(
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+
+    use crate::Error;
 
     use super::*;
 

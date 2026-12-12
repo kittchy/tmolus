@@ -8,20 +8,37 @@ use crate::{Error, Result};
 
 /// SegLST の文字列を読む。error の `segment N` は 0 から数えた配列の番号。
 pub(super) fn parse(text: &str) -> Result<Vec<Segment>> {
+    parse_with(text, segment::from_value)
+}
+
+/// JSON の配列の文字列を、要素ごとに `to_segment` で segment にして読む。
+pub(super) fn parse_with(
+    text: &str,
+    to_segment: fn(Value, &str) -> Result<Segment>,
+) -> Result<Vec<Segment>> {
     let value: Value =
         serde_json::from_str(text).map_err(|e| Error::Format(format!("invalid JSON: {e}")))?;
-    from_value(value)
+    from_value_with(value, to_segment)
 }
 
 /// SegLST の JSON の値を読む。
 pub(super) fn from_value(value: Value) -> Result<Vec<Segment>> {
+    from_value_with(value, segment::from_value)
+}
+
+/// JSON の配列を、要素ごとに `to_segment` で segment にして読む。
+/// `to_segment` に渡す位置は 0 から数えた `segment N`。
+pub(super) fn from_value_with(
+    value: Value,
+    to_segment: fn(Value, &str) -> Result<Segment>,
+) -> Result<Vec<Segment>> {
     let Value::Array(items) = value else {
-        return Err(Error::Format("SegLST must be a JSON array".into()));
+        return Err(Error::Format("must be a JSON array".into()));
     };
     items
         .into_iter()
         .enumerate()
-        .map(|(i, v)| segment::from_value(v, &format!("segment {i}")))
+        .map(|(i, v)| to_segment(v, &format!("segment {i}")))
         .collect()
 }
 
