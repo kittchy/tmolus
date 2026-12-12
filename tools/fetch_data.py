@@ -18,7 +18,9 @@ import shutil
 import urllib.request
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_PARITY_DIR = REPO_ROOT / "tests" / "parity"
+DEFAULT_DATA_DIR = REPO_ROOT / "data"
 
 MEETEVAL_REF = "v0.4.3"
 MEETEVAL_FILES = [
@@ -125,18 +127,28 @@ def main() -> None:
     sub = parser.add_subparsers(dest="dataset", required=True)
 
     me = sub.add_parser("meeteval", help="MeetEval の example_files")
-    me.add_argument("--out", type=Path, default=ROOT / "tests" / "parity" / "meeteval")
+    me.add_argument(
+        "--parity-dir",
+        type=Path,
+        default=DEFAULT_PARITY_DIR,
+        help="突き合わせ data の directory。この下の meeteval/ に置く",
+    )
 
     ami = sub.add_parser("ami", help="AMI の Mix-Headset 音声と参照")
-    ami.add_argument("--out", type=Path, default=ROOT / "data" / "ami")
+    ami.add_argument(
+        "--data-dir",
+        type=Path,
+        default=DEFAULT_DATA_DIR,
+        help="音声と中間ファイルの directory。この下の ami/ に置く",
+    )
     # 既定は AMI-diarization-setup の test.mini.txt にある 1 会議
     ami.add_argument("--meetings", nargs="+", default=["ES2004a"])
 
     args = parser.parse_args()
     if args.dataset == "meeteval":
-        fetch_meeteval(args.out)
+        fetch_meeteval(args.parity_dir / "meeteval")
     else:
-        fetch_ami(args.out, args.meetings)
+        fetch_ami(args.data_dir / "ami", args.meetings)
 
 
 if __name__ == "__main__":
