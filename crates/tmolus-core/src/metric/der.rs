@@ -6,13 +6,14 @@ use crate::model::{Segment, Span, Time};
 use crate::timeline::{self, Exclusion};
 use crate::{Error, Result};
 
-/// ref で 2 人以上が同時に話す時間の扱い。
+/// ref で発話が重なる時間の扱い。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum DerOverlap {
     /// 採点する
     #[default]
     Include,
-    /// 採点から外す（md-eval の `-1` に当たる）
+    /// 採点から外す。ref の発話が 2 つ以上同時にある時間を外し、同じ話者の発話どうしの重なりも
+    /// 外す（pyannote.metrics の `skip_overlap=True` と同じ）
     Exclude,
 }
 
@@ -46,7 +47,7 @@ impl DerOverlap {
 pub struct Der {
     /// collar の全幅。ref の発話の境界を中心に、この幅を採点から外す（前後に半分ずつ）
     pub collar_width: Time,
-    /// ref で 2 人以上が同時に話す時間の扱い
+    /// ref で発話が重なる時間の扱い
     pub overlap: DerOverlap,
 }
 

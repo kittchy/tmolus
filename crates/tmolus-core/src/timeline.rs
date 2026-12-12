@@ -13,7 +13,8 @@ use crate::{Error, Result};
 pub struct Exclusion {
     /// ref の区間の始まりと終わりの前後で、採点から外す片側の幅。0 なら外さない
     pub collar_half: Time,
-    /// ref で 2 つ以上の class が同時にある時間を外すか
+    /// ref の区間が 2 つ以上同時に開いている時間を外すか。class が同じ区間どうしの重なりも外す
+    /// （pyannote.metrics の `skip_overlap` と同じ）
     pub skip_overlap: bool,
 }
 
@@ -134,6 +135,8 @@ pub fn class_overlap(
     let mut active_ref = Active::new(result.reference.len());
     let mut active_hyp = Active::new(result.hypothesis.len());
     let mut collars = 0_i32;
+    // ref で開いている区間の数。class を問わない
+    let mut open_ref = 0_i32;
 
     let mut i = 0;
     while let Some(&(now, _)) = events.get(i) {
@@ -142,7 +145,10 @@ pub fn class_overlap(
                 break;
             }
             match event {
-                Event::Reference(c, d) => active_ref.apply(c, d),
+                Event::Reference(c, d) => {
+                    active_ref.apply(c, d);
+                    open_ref += d;
+                }
                 Event::Hypothesis(c, d) => active_hyp.apply(c, d),
                 Event::Collar(d) => collars += d,
             }
@@ -153,7 +159,7 @@ pub fn class_overlap(
         };
         let r = active_ref.list.len() as i64;
         let h = active_hyp.list.len() as i64;
-        let excluded = collars > 0 || (exclusion.skip_overlap && r >= 2);
+        let excluded = collars > 0 || (exclusion.skip_overlap && open_ref >= 2);
         if excluded || (r == 0 && h == 0) {
             continue;
         }
@@ -269,6 +275,20 @@ mod tests {
         assert_eq!(secs(o.reference_time), 4.0);
         assert_eq!(secs(o.miss), 0.0);
         assert_eq!(secs(o.paired), 4.0);
+    }
+
+    #[test]
+    fn skip_overlap_also_removes_same_class_overlap() {
+        let reference = [("A", span(0.0, 4.0)), ("A", span(2.0, 6.0))];
+        let hypothesis = [("X", span(0.0, 6.0))];
+        let exclusion = Exclusion {
+            skip_overlap: true,
+            ..Exclusion::default()
+        };
+        let o = class_overlap(&reference, &hypothesis, exclusion).unwrap();
+        // 2〜4 秒は同じ A の区間が重なるので外す
+        assert_eq!(secs(o.reference_time), 4.0);
+        assert_eq!(secs(o.overlap[0][0]), 4.0);
     }
 
     #[test]

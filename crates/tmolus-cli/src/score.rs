@@ -34,7 +34,7 @@ pub struct ScoreArgs {
     /// DER の collar の全幅（秒）。ref の発話の境界の前後に半分ずつを採点から外す
     #[arg(long, default_value_t = 0.0)]
     der_collar_width: f64,
-    /// DER で、ref で 2 人以上が同時に話す時間を採点するか
+    /// DER で、ref の発話が重なる時間を採点するか。exclude は同じ話者の発話どうしの重なりも外す
     #[arg(long, value_enum, default_value = "include")]
     der_overlap: DerOverlapArg,
     /// session ごとの結果も出す

@@ -118,7 +118,8 @@ def evaluate(
 
     `der_collar_width` は DER の collar の全幅の秒数。ref の発話の境界の前後に半分ずつを
     採点から外す。pyannote.metrics の `collar` と同じ意味で、md-eval の `-c 0.25` は 0.5 に当たる。
-    `der_overlap="exclude"` で、ref で 2 人以上が同時に話す時間を採点から外す。
+    `der_overlap="exclude"` で、ref の発話が重なる時間を採点から外す。同じ話者の発話どうしの
+    重なりも外す。pyannote.metrics の `skip_overlap=True` と同じ。
 
     Raises:
         FormatError: 入力が読めない、形式が正しくない、または検証に通らない。

@@ -182,7 +182,7 @@ tmolus score ref.seglst.json hyp.seglst.json --metrics der --der-collar-width 0.
 - miss、false alarm、confusion、total は「話者 × 秒」です。2 人が同時に話した 1 秒は 2 秒と数えます。
 - 時間は frame に区切らず、発話の端の時刻で厳密に足します。
 - 話者の対応は、重なった時間の合計が最大になる 1 対 1 の対応です（pyannote.metrics と同じ）。
-- `--der-overlap exclude`（Python は `der_overlap="exclude"`）で、ref で 2 人以上が話す時間を採点から外します。
+- `--der-overlap exclude`（Python は `der_overlap="exclude"`）で、ref の発話が重なる時間を採点から外します。同じ話者の発話どうしの重なりも外します（pyannote.metrics の `skip_overlap=True` と同じ）。
 
 collar の意味は、ツールによって 2 倍違います。tmolus は pyannote.metrics と同じく、境界を中心とした**全幅**の秒数を取ります。
 
