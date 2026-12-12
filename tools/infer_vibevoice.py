@@ -74,8 +74,15 @@ def transcribe(audio: Path, quant: str, chunk: int | None, max_new_tokens: int) 
     return parsed
 
 
+def is_speech(u: dict) -> bool:
+    """発話の要素なら True を返す。"""
+    # VibeVoice は無音や環境音の区間を Speaker なしで出すので、それを除く
+    keys = ("Speaker", "Start", "End")
+    return all(u.get(k) is not None for k in keys) and bool(u.get("Content", "").strip())
+
+
 def to_seglst(session_id: str, utterances: list[dict]) -> list[dict]:
-    """VibeVoice の出力を SegLST の segment にする。話者番号は spk0 のような名前にする。"""
+    """VibeVoice の出力のうち発話を SegLST の segment にする。話者番号は spk0 の形にする。"""
     return [
         {
             "session_id": session_id,
@@ -85,7 +92,7 @@ def to_seglst(session_id: str, utterances: list[dict]) -> list[dict]:
             "words": u["Content"].strip(),
         }
         for u in utterances
-        if u.get("Content", "").strip()
+        if is_speech(u)
     ]
 
 
@@ -115,6 +122,12 @@ def main() -> None:
     segments = to_seglst(args.session_id, utterances)
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
+    # 発話以外の要素も確かめられるよう、モデルの出力をそのまま残す
+    raw = args.out.with_name(args.out.name + ".raw.json")
+    raw.write_text(json.dumps(utterances, ensure_ascii=False, indent=1) + "\n")
+    skipped = [u for u in utterances if not is_speech(u)]
+    if skipped:
+        print(f"skip {len(skipped)} 個の発話以外の要素。例: {skipped[0]}")
     seglst = args.out.with_name(args.out.name + ".seglst.json")
     seglst.write_text(json.dumps(segments, ensure_ascii=False, indent=1) + "\n")
     write_rttm(segments, args.out.with_name(args.out.name + ".rttm"))
