@@ -142,3 +142,24 @@ fn tcp_metric_with_collar() {
     assert_eq!(body(&tcp), body(&cp));
     assert!(tcp.contains("collar=5.0s"), "{tcp}");
 }
+
+#[test]
+fn lhotse_inputs_give_same_alignment() {
+    let run = |reference: &str, hypothesis: &str, extra: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_tmolus"))
+            .arg("align")
+            .arg(data(reference))
+            .arg(data(hypothesis))
+            .args(["--metric", "cpwer", "--format", "json"])
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+    let jsonl = run("ref.jsonl", "hyp.jsonl", &[]);
+    let lhotse = run(
+        "ref_lhotse.jsonl",
+        "hyp_lhotse.jsonl",
+        &["--ref-format", "lhotse", "--hyp-format", "lhotse"],
+    );
+    assert_eq!(stdout(&lhotse), stdout(&jsonl));
+}

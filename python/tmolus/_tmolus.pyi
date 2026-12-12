@@ -22,6 +22,8 @@ class Segments:
 def load(path: str | os.PathLike[str], *, format: _Format | None = None) -> Segments:
     """file を読んで検証する。形式は `format` で指定し、無ければ拡張子で決める。
 
+    Lhotse の manifest は拡張子が `.jsonl` なので、`format="lhotse"` の指定が要る。
+
     Raises:
         FormatError: file が読めない、形式が正しくない、または検証に通らない。
         ConfigError: `format` が未知の名前。
