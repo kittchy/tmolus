@@ -3,6 +3,7 @@
 既存ツールの出力と tmolus の件数を比べるための data です。
 期待値は `tools/gen_parity.py` で作り、JSON として repo に入れます。
 CI は JSON と比べるだけで、相手のツールは入れません。
+比べる test は `crates/tmolus-core/tests/parity_*.rs` にあり、`cargo test` で走ります。
 
 ## 配置
 
