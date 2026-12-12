@@ -344,6 +344,7 @@ name = "tmolus-py"
 version = "0.0.0"
 dependencies = [
  "pyo3",
+ "serde_json",
  "tmolus-core",
 ]
 

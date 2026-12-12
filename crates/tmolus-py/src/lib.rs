@@ -1,8 +1,22 @@
 //! tmolus の Python binding。`tmolus._tmolus` として読み込まれる。
 
+mod convert;
+mod result;
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
 use pyo3::create_exception;
-use pyo3::exceptions::PyException;
+use pyo3::exceptions::{PyException, PyTypeError};
 use pyo3::prelude::*;
+use tmolus_core::io::validate::{Side, validate};
+use tmolus_core::io::{self, Format};
+use tmolus_core::metric::{ErrorRate, Metric};
+use tmolus_core::model::Segment;
+use tmolus_core::report;
+use tmolus_core::text::{CerSpace, Normalizer};
+
+use crate::result::{EvalResult, Score};
 
 create_exception!(tmolus, TmolusError, PyException, "tmolus の例外の親。");
 create_exception!(
@@ -29,10 +43,255 @@ pub fn to_py_err(err: tmolus_core::Error) -> PyErr {
     }
 }
 
+/// 読み込んだ segment の列。`load` が返す。
+#[pyclass(module = "tmolus", frozen)]
+pub struct Segments {
+    inner: Vec<Segment>,
+}
+
+#[pymethods]
+impl Segments {
+    fn __len__(&self) -> usize {
+        self.inner.len()
+    }
+
+    fn __repr__(&self) -> String {
+        let mut sessions: Vec<&str> = self.inner.iter().map(|s| s.session_id.as_str()).collect();
+        sessions.sort_unstable();
+        sessions.dedup();
+        format!(
+            "Segments(segments={}, sessions={})",
+            self.inner.len(),
+            sessions.len()
+        )
+    }
+
+    /// SegLST と同じ形の `list[dict]` にする。
+    fn to_list<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        convert::json_to_py(py, &io::to_json(&self.inner))
+    }
+}
+
+/// file を読んで検証する。形式は `format` で指定し、無ければ拡張子で決める。
+#[pyfunction]
+#[pyo3(signature = (path, *, format = None))]
+fn load(py: Python<'_>, path: PathBuf, format: Option<&str>) -> PyResult<Segments> {
+    let format: Option<Format> = format.map(str::parse).transpose().map_err(to_py_err)?;
+    let inner = py
+        .detach(|| {
+            let segments = match format {
+                Some(f) => io::read_as(&path, f),
+                None => io::read(&path),
+            }?;
+            // 警告は ref と hyp を揃えて評価するときに結果へ載せるので、ここでは error だけを見る。
+            // Side は警告にしか使われないので、どちらを渡しても同じ
+            validate(&segments, Side::Reference)?;
+            Ok(segments)
+        })
+        .map_err(to_py_err)?;
+    Ok(Segments { inner })
+}
+
+/// ref と hyp を、選んだ指標で全体と session ごとに採点する。
+#[pyfunction]
+#[pyo3(signature = (reference, hypothesis, *, metrics, normalizer = None, cer_space = "ignore"))]
+fn evaluate(
+    py: Python<'_>,
+    reference: &Bound<'_, PyAny>,
+    hypothesis: &Bound<'_, PyAny>,
+    metrics: Vec<String>,
+    normalizer: Option<&Bound<'_, PyAny>>,
+    cer_space: &str,
+) -> PyResult<EvalResult> {
+    let (norm, custom) = parse_normalizer(normalizer)?;
+    let cer_space = parse_cer_space(cer_space)?;
+    let mut selected: Vec<ErrorRate> = Vec::with_capacity(metrics.len());
+    for name in &metrics {
+        let metric = match name.as_str() {
+            "wer" => ErrorRate::wer(norm),
+            "cer" => ErrorRate::cer(norm, cer_space),
+            "cpwer" | "cpcer" | "tcpwer" | "tcpcer" | "der" => {
+                return Err(ConfigError::new_err(format!(
+                    "metric `{name}` is not supported yet"
+                )));
+            }
+            _ => {
+                return Err(ConfigError::new_err(format!(
+                    "unknown metric `{name}`: expected wer or cer"
+                )));
+            }
+        };
+        if selected.contains(&metric) {
+            return Err(ConfigError::new_err(format!(
+                "metric `{name}` is selected twice"
+            )));
+        }
+        selected.push(metric);
+    }
+    let mut reference = convert::to_segments(py, reference)?;
+    let mut hypothesis = convert::to_segments(py, hypothesis)?;
+    if let Some(func) = custom {
+        apply_custom(func, &mut reference)?;
+        apply_custom(func, &mut hypothesis)?;
+    }
+    let report = py
+        .detach(|| {
+            let metrics: Vec<&dyn Metric> = selected.iter().map(|m| m as &dyn Metric).collect();
+            report::evaluate(&reference, &hypothesis, &metrics)
+        })
+        .map_err(to_py_err)?;
+    EvalResult::from_report(&report)
+}
+
+/// 文字列か文字列の list どうしの WER を求める。
+#[pyfunction]
+#[pyo3(signature = (reference, hypothesis, *, normalizer = None))]
+fn wer(
+    py: Python<'_>,
+    reference: &Bound<'_, PyAny>,
+    hypothesis: &Bound<'_, PyAny>,
+    normalizer: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Score> {
+    let (norm, custom) = parse_normalizer(normalizer)?;
+    score_texts(py, reference, hypothesis, custom, ErrorRate::wer(norm))
+}
+
+/// 文字列か文字列の list どうしの CER を求める。
+#[pyfunction]
+#[pyo3(signature = (reference, hypothesis, *, normalizer = None, cer_space = "ignore"))]
+fn cer(
+    py: Python<'_>,
+    reference: &Bound<'_, PyAny>,
+    hypothesis: &Bound<'_, PyAny>,
+    normalizer: Option<&Bound<'_, PyAny>>,
+    cer_space: &str,
+) -> PyResult<Score> {
+    let (norm, custom) = parse_normalizer(normalizer)?;
+    let metric = ErrorRate::cer(norm, parse_cer_space(cer_space)?);
+    score_texts(py, reference, hypothesis, custom, metric)
+}
+
+/// 文字列どうし、または同じ長さの文字列の list どうしを採点する。list の 1 要素を 1 session とする。
+fn score_texts(
+    py: Python<'_>,
+    reference: &Bound<'_, PyAny>,
+    hypothesis: &Bound<'_, PyAny>,
+    custom: Option<&Bound<'_, PyAny>>,
+    metric: ErrorRate,
+) -> PyResult<Score> {
+    let (reference, hypothesis) = match (texts(reference)?, texts(hypothesis)?) {
+        ((r, true), (h, true)) | ((r, false), (h, false)) => (r, h),
+        _ => {
+            return Err(ConfigError::new_err(
+                "reference and hypothesis must both be str or both be lists of str",
+            ));
+        }
+    };
+    if reference.len() != hypothesis.len() {
+        return Err(ConfigError::new_err(format!(
+            "reference has {} texts but hypothesis has {}",
+            reference.len(),
+            hypothesis.len()
+        )));
+    }
+    let mut reference = text_segments(reference);
+    let mut hypothesis = text_segments(hypothesis);
+    if let Some(func) = custom {
+        apply_custom(func, &mut reference)?;
+        apply_custom(func, &mut hypothesis)?;
+    }
+    let report = py
+        .detach(|| report::evaluate(&reference, &hypothesis, &[&metric]))
+        .map_err(to_py_err)?;
+    Score::from_metric(&report.metrics[0])
+}
+
+/// 文字列なら 1 要素の列と `true`、文字列の list なら列と `false` を返す。
+fn texts(obj: &Bound<'_, PyAny>) -> PyResult<(Vec<String>, bool)> {
+    if let Ok(s) = obj.extract::<String>() {
+        return Ok((vec![s], true));
+    }
+    obj.extract::<Vec<String>>()
+        .map(|v| (v, false))
+        .map_err(|_| PyTypeError::new_err("expected str or list[str]"))
+}
+
+/// 文字列の列を、番号を session の id とする segment の列にする。
+fn text_segments(texts: Vec<String>) -> Vec<Segment> {
+    texts
+        .into_iter()
+        .enumerate()
+        .map(|(i, words)| Segment {
+            session_id: i.to_string(),
+            speaker: None,
+            start_time: None,
+            end_time: None,
+            words: Some(words),
+            labels: BTreeMap::new(),
+            extra: serde_json::Map::new(),
+        })
+        .collect()
+}
+
+/// `normalizer` の引数を読む。関数なら `Normalizer::Custom` と関数を返す。
+fn parse_normalizer<'a, 'py>(
+    normalizer: Option<&'a Bound<'py, PyAny>>,
+) -> PyResult<(Normalizer, Option<&'a Bound<'py, PyAny>>)> {
+    let Some(obj) = normalizer else {
+        return Ok((Normalizer::None, None));
+    };
+    if let Ok(name) = obj.extract::<String>() {
+        return match name.as_str() {
+            "none" => Ok((Normalizer::None, None)),
+            "nfkc" => Ok((Normalizer::Nfkc, None)),
+            _ => Err(ConfigError::new_err(format!(
+                "unknown normalizer `{name}`: expected none, nfkc or a function"
+            ))),
+        };
+    }
+    if obj.is_callable() {
+        return Ok((Normalizer::Custom, Some(obj)));
+    }
+    Err(ConfigError::new_err(
+        "normalizer must be none, nfkc or a function",
+    ))
+}
+
+fn parse_cer_space(name: &str) -> PyResult<CerSpace> {
+    match name {
+        "ignore" => Ok(CerSpace::Ignore),
+        "count" => Ok(CerSpace::Count),
+        _ => Err(ConfigError::new_err(format!(
+            "unknown cer_space `{name}`: expected ignore or count"
+        ))),
+    }
+}
+
+/// 利用者の正規化の関数を、`words` を持つ全 segment に適用する。
+fn apply_custom(func: &Bound<'_, PyAny>, segments: &mut [Segment]) -> PyResult<()> {
+    for seg in segments {
+        if let Some(words) = &seg.words {
+            let out = func.call1((words.as_str(),))?;
+            seg.words = Some(out.extract::<String>().map_err(|_| {
+                PyTypeError::new_err(format!(
+                    "normalizer must return str, got {}",
+                    out.get_type()
+                        .name()
+                        .map_or_else(|_| "?".into(), |n| n.to_string())
+                ))
+            })?);
+        }
+    }
+    Ok(())
+}
+
 #[pymodule]
 mod _tmolus {
     #[pymodule_export]
-    use super::{ConfigError, FormatError, MissingKeyError, TmolusError};
+    use super::{
+        ConfigError, EvalResult, FormatError, MissingKeyError, Score, Segments, TmolusError, cer,
+        evaluate, load, wer,
+    };
 
     use pyo3::prelude::*;
 

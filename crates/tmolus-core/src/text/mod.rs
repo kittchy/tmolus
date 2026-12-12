@@ -17,13 +17,16 @@ pub enum Normalizer {
     None,
     /// Unicode の NFKC 正規化
     Nfkc,
+    /// 呼び出し側が core に入る前に自前の関数で正規化した印。signature に `norm=custom` と出すために使い、
+    /// ここでは text を変えない。正規化せずに選ぶと、signature と実際の処理が食い違う
+    Custom,
 }
 
 impl Normalizer {
     /// text を正規化する。変わらないときは借りたまま返す。
     pub fn apply<'a>(&self, text: &'a str) -> Cow<'a, str> {
         match self {
-            Self::None => Cow::Borrowed(text),
+            Self::None | Self::Custom => Cow::Borrowed(text),
             Self::Nfkc if is_nfkc_quick(text.chars()) == IsNormalized::Yes => Cow::Borrowed(text),
             Self::Nfkc => Cow::Owned(text.nfkc().collect()),
         }
