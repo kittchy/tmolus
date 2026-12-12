@@ -120,7 +120,19 @@ impl EvalResult {
                     sessions.push(row);
                 }
                 if let SessionScore::Text(text) = score {
-                    sessions[i].insert(m.name.clone(), Value::Object(counts_json(&text.counts)));
+                    let mut detail = counts_json(&text.counts);
+                    // cp 系の話者の対応。CLI の `--per-session` の JSON と同じ形にする
+                    if let Some(a) = &text.assignment {
+                        let pairs: Map<String, Value> = a
+                            .pairs
+                            .iter()
+                            .map(|(r, h)| (r.clone(), h.clone().into()))
+                            .collect();
+                        detail.insert("assignment".into(), pairs.into());
+                        detail.insert("unmatched_ref".into(), a.unmatched_ref.clone().into());
+                        detail.insert("unmatched_hyp".into(), a.unmatched_hyp.clone().into());
+                    }
+                    sessions[i].insert(m.name.clone(), Value::Object(detail));
                 }
             }
         }

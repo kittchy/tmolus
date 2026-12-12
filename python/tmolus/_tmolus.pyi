@@ -5,7 +5,7 @@ from typing import Any, Literal, final
 __version__: str
 
 _Format = Literal["seglst", "jsonl", "stm", "rttm", "ctm", "lhotse"]
-_Metric = Literal["wer", "cer"]
+_Metric = Literal["wer", "cer", "cpwer", "cpcer"]
 _Normalizer = Literal["none", "nfkc"] | Callable[[str], str]
 _CerSpace = Literal["ignore", "count"]
 
@@ -59,7 +59,11 @@ class Result:
     def __contains__(self, name: object) -> bool: ...
     @property
     def sessions(self) -> list[dict[str, Any]]:
-        """session ごとの内訳。1 session 1 要素で、session の id の順。"""
+        """session ごとの内訳。1 session 1 要素で、session の id の順。
+
+        cp 系の指標の内訳は、ref の話者から hyp の話者への対応 `assignment` と、
+        対応する相手のいない `unmatched_ref`、`unmatched_hyp` も持つ。
+        """
     @property
     def warnings(self) -> list[str]:
         """採点は続けたが、利用者に知らせる事柄。"""
