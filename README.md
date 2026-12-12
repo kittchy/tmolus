@@ -62,11 +62,11 @@ result = tmolus.evaluate(
     "examples/hyp.seglst.json",
     metrics=["cer", "cpcer"],
 )
-print(result["cpcer"].rate)       # 0.3880597014925373（全体の値）
+print(result["cpcer"].rate)  # 0.3880597014925373（全体の値）
 print(result["cpcer"].signature)  # cpCER | tok=char | norm=none | tmolus 0.1.0
-for s in result.sessions:         # session ごとの内訳
+for s in result.sessions:  # session ごとの内訳
     print(s["session_id"], s["cpcer"]["rate"], s["cpcer"]["assignment"])
-print(result.warnings)            # 採点は続けたが知らせたい事柄（str の list）
+print(result.warnings)  # 採点は続けたが知らせたい事柄（str の list）
 
 tmolus.cer("きょうはいい天気", "きょうはいい天気だ")
 # Score(rate=0.125, errors=1, n=8, substitutions=0, deletions=0, insertions=1)
@@ -87,9 +87,7 @@ tmolus.evaluate({"s1": "a b c"}, {"s1": "a x c"}, metrics=["wer"])["wer"].rate  
 誤りの位置は `align()` で取り出せます。
 
 ```python
-alignments = tmolus.align(
-    "examples/ref.seglst.json", "examples/hyp.seglst.json", metric="cpcer"
-)
+alignments = tmolus.align("examples/ref.seglst.json", "examples/hyp.seglst.json", metric="cpcer")
 a = alignments[0]
 print(a.session_id, a.assignment)  # mtg-001 {'A': 'spk1', 'B': 'spk0'}
 print(a.ops[0])
