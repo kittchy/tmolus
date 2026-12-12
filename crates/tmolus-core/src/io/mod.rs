@@ -1,6 +1,7 @@
-//! 入力 file の読み書き。形式は拡張子で決める。
+//! 入力 file の読み書き。形式は拡張子か名前で決める。
 
 mod jsonl;
+mod lhotse;
 mod seglst;
 mod segment;
 pub mod validate;
@@ -27,7 +28,7 @@ pub enum Format {
     Rttm,
     /// NIST の CTM。拡張子は `.ctm`
     Ctm,
-    /// Lhotse の manifest
+    /// Lhotse の SupervisionSet の manifest（読みだけ）。`.jsonl` と同じ拡張子なので、拡張子では決めない
     Lhotse,
 }
 
@@ -84,6 +85,7 @@ pub fn parse(text: &str, format: Format) -> Result<Vec<Segment>> {
     match format {
         Format::SegLst => seglst::parse(text),
         Format::Jsonl => jsonl::parse(text),
+        Format::Lhotse => lhotse::parse(text),
         other => Err(unsupported(other)),
     }
 }
@@ -92,11 +94,12 @@ pub fn parse(text: &str, format: Format) -> Result<Vec<Segment>> {
 ///
 /// # Errors
 ///
-/// まだ書けない形式のときは [`Error::Format`] を返す。
+/// 書けない形式（Lhotse）のときと、まだ書けない形式のときは [`Error::Format`] を返す。
 pub fn to_string(segments: &[Segment], format: Format) -> Result<String> {
     match format {
         Format::SegLst => Ok(seglst::to_string(segments)),
         Format::Jsonl => Ok(jsonl::to_string(segments)),
+        Format::Lhotse => Err(Error::Format("cannot write a Lhotse manifest".into())),
         other => Err(unsupported(other)),
     }
 }
@@ -214,6 +217,20 @@ mod tests {
         assert_eq!(to_json(&segments), expected);
         assert_eq!(from_json(expected).unwrap(), segments);
         assert!(from_json(Value::Null).is_err());
+    }
+
+    #[test]
+    fn lhotse_is_read_only_by_name() {
+        let text = r#"{"recording_id": "r", "start": 0, "duration": 1, "text": "a"}"#;
+        assert_eq!(parse(text, Format::Lhotse).unwrap()[0].session_id, "r");
+        assert!(matches!(
+            parse(text, Format::Jsonl),
+            Err(Error::Format(m)) if m.contains("lhotse")
+        ));
+        assert!(matches!(
+            to_string(&[], Format::Lhotse),
+            Err(Error::Format(_))
+        ));
     }
 
     #[test]

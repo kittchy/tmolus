@@ -262,3 +262,42 @@ fn argument_errors_exit_with_2() {
         assert_eq!(output.status.code(), Some(2), "{args:?}");
     }
 }
+
+#[test]
+fn lhotse_inputs_are_read_with_format_flags() {
+    let output = Command::new(env!("CARGO_BIN_EXE_tmolus"))
+        .arg("score")
+        .arg(data("ref_lhotse.jsonl"))
+        .arg(data("hyp_lhotse.jsonl"))
+        .args([
+            "--ref-format",
+            "lhotse",
+            "--hyp-format",
+            "lhotse",
+            "--metrics",
+            "wer,cer",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(stdout(&output), expected("score_table.txt"));
+}
+
+#[test]
+fn lhotse_without_format_flag_suggests_lhotse() {
+    let output = Command::new(env!("CARGO_BIN_EXE_tmolus"))
+        .arg("score")
+        .arg(data("ref_lhotse.jsonl"))
+        .arg(data("hyp.jsonl"))
+        .args(["--metrics", "wer"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("format `lhotse`"), "{stderr}");
+}
+
+#[test]
+fn unknown_format_flag_exits_with_2() {
+    let output = score(&["--metrics", "wer", "--hyp-format", "xml"]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+}
