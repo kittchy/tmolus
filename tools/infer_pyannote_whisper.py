@@ -62,6 +62,8 @@ def speaker_of(word: dict, turns: list[dict]) -> str:
 
 def group_words(session_id: str, words: list[dict], turns: list[dict]) -> list[dict]:
     """同じ話者が続く単語をまとめ、SegLST の segment にする。"""
+    if words and not turns:
+        raise SystemExit("書き起こしに単語があるのに、話者分離が区間を 1 つも返しませんでした")
     segments: list[dict] = []
     for w in words:
         spk = speaker_of(w, turns)
