@@ -129,7 +129,7 @@ flowchart LR
 
 ## 開発
 
-Rust（stable）と [uv](https://docs.astral.sh/uv/) を使います。
+Rust（stable）と [uv](https://docs.astral.sh/uv/) を使います。Rust の規約は [.claude/rules/rust.md](.claude/rules/rust.md) にあります。
 
 ```console
 $ cargo fmt --all --check
