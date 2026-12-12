@@ -117,7 +117,13 @@ pub fn read_as(path: impl AsRef<Path>, format: Format) -> Result<Vec<Segment>> {
 /// file に書く。形式は拡張子で決める。
 pub fn write(path: impl AsRef<Path>, segments: &[Segment]) -> Result<()> {
     let path = path.as_ref();
-    let text = to_string(segments, Format::from_path(path)?)?;
+    write_as(path, segments, Format::from_path(path)?)
+}
+
+/// file に指定の形式で書く。
+pub fn write_as(path: impl AsRef<Path>, segments: &[Segment], format: Format) -> Result<()> {
+    let path = path.as_ref();
+    let text = to_string(segments, format)?;
     fs::write(path, text)
         .map_err(|e| Error::Format(format!("cannot write {}: {e}", path.display())))
 }
