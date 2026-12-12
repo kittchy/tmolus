@@ -6,7 +6,9 @@ __version__: str
 
 _Format = Literal["seglst", "jsonl", "stm", "rttm", "ctm", "lhotse"]
 _Metric = Literal["wer", "cer", "cpwer", "cpcer"]
-_Normalizer = Literal["none", "nfkc"] | Callable[[str], str]
+# "none" か、"nfkc" "lower" "punct" を "," でつないだ文字列。例は "nfkc,lower,punct"
+# 組み合わせを Literal では書き切れないので str にしている
+_Normalizer = str | Callable[[str], str]
 _CerSpace = Literal["ignore", "count"]
 
 @final
