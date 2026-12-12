@@ -7,6 +7,7 @@ use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::{IsNormalized, is_nfkc_quick};
 
 use crate::model::{Segment, Token};
+use crate::{Error, Result};
 
 /// text の正規化の方法。既定は何もしない。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -87,14 +88,16 @@ impl Vocab {
     }
 
     /// 文字列の id を返す。初めての文字列には新しい id を振る。
-    pub fn intern(&mut self, s: &str) -> u32 {
+    /// 異なる文字列が `u32` で数えきれないほど多いときは error を返す。
+    pub fn intern(&mut self, s: &str) -> Result<u32> {
         if let Some(&id) = self.ids.get(s) {
-            return id;
+            return Ok(id);
         }
-        let id = u32::try_from(self.strings.len()).expect("more than u32::MAX distinct tokens");
+        let id = u32::try_from(self.strings.len())
+            .map_err(|_| Error::Format("too many distinct tokens".into()))?;
         self.ids.insert(s.to_owned(), id);
         self.strings.push(s.to_owned());
-        id
+        Ok(id)
     }
 
     /// id の文字列を返す。
@@ -116,27 +119,29 @@ impl Vocab {
 /// segment の列を token の列にする。
 ///
 /// token は segment の順に並び、元の segment の番号を持つ。`words` が無い segment は
-/// token を作らない。
+/// token を作らない。segment や異なる token が `u32` で数えきれないほど多いときは error を返す。
 pub fn tokenize(
     segments: &[Segment],
     normalizer: Normalizer,
     tokenizer: Tokenizer,
     vocab: &mut Vocab,
-) -> Vec<Token> {
+) -> Result<Vec<Token>> {
     let mut tokens = Vec::new();
     for (i, seg) in segments.iter().enumerate() {
         let Some(words) = seg.words.as_deref() else {
             continue;
         };
-        let segment = u32::try_from(i).expect("more than u32::MAX segments");
+        let segment = u32::try_from(i).map_err(|_| Error::Format("too many segments".into()))?;
         let text = normalizer.apply(words);
-        tokens.extend(tokenizer.split(&text).into_iter().map(|s| Token {
-            id: vocab.intern(s),
-            segment,
-            span: None,
-        }));
+        for s in tokenizer.split(&text) {
+            tokens.push(Token {
+                id: vocab.intern(s)?,
+                segment,
+                span: None,
+            });
+        }
     }
-    tokens
+    Ok(tokens)
 }
 
 #[cfg(test)]
@@ -226,7 +231,7 @@ mod tests {
     fn tokens_keep_segment_index_and_share_ids() {
         let mut vocab = Vocab::new();
         let reference = [seg(Some("ａｂ")), seg(None), seg(Some("b c"))];
-        let tokens = tokenize(&reference, Normalizer::Nfkc, CHAR, &mut vocab);
+        let tokens = tokenize(&reference, Normalizer::Nfkc, CHAR, &mut vocab).unwrap();
         let pairs: Vec<(&str, u32)> = tokens
             .iter()
             .map(|t| (vocab.get(t.id).unwrap(), t.segment))
@@ -236,7 +241,7 @@ mod tests {
         assert!(tokens.iter().all(|t| t.span.is_none()));
 
         // hyp も同じ表を使うので、同じ文字列は同じ id になる
-        let hyp = tokenize(&[seg(Some("c a"))], Normalizer::None, CHAR, &mut vocab);
+        let hyp = tokenize(&[seg(Some("c a"))], Normalizer::None, CHAR, &mut vocab).unwrap();
         assert_eq!(hyp[0].id, tokens[3].id);
         assert_eq!(hyp[1].id, tokens[0].id);
         assert_eq!(vocab.len(), 3);
