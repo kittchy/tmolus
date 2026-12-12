@@ -5,7 +5,6 @@ use std::path::PathBuf;
 
 use clap::ValueEnum;
 use serde_json::{Value, json};
-use tmolus::io::validate::{Side, Warning};
 use tmolus::io::{self};
 use tmolus::metric::{CpErrorRate, ErrorRate, Metric, SessionScore};
 use tmolus::model::Counts;
@@ -15,7 +14,7 @@ use tmolus::text::{CerSpace, Normalizer};
 use clap::CommandFactory;
 use clap::error::ErrorKind;
 
-use crate::{Cli, format_from_path};
+use crate::{Cli, format_from_path, warning_message};
 
 #[derive(Debug, clap::Args)]
 pub struct ScoreArgs {
@@ -132,7 +131,7 @@ pub fn run(args: &ScoreArgs) -> Result<(), Box<dyn std::error::Error>> {
     let output = match args.format {
         OutputFormat::Table => {
             for w in &report.warnings {
-                eprintln!("tmolus: warning: {}", warning_message(w));
+                eprintln!("tmolus: warning: {}", warning_message(w, true));
             }
             to_table(&report, args.per_session)
         }
@@ -283,40 +282,13 @@ fn to_json(report: &Report, per_session: bool) -> String {
             Value::Object(obj)
         })
         .collect();
-    let warnings: Vec<String> = report.warnings.iter().map(warning_message).collect();
+    let warnings: Vec<String> = report
+        .warnings
+        .iter()
+        .map(|w| warning_message(w, true))
+        .collect();
     let value = json!({ "metrics": metrics, "warnings": warnings });
     let mut out = serde_json::to_string_pretty(&value).expect("a JSON value always serializes");
     out.push('\n');
     out
-}
-
-fn side_name(side: Side) -> &'static str {
-    match side {
-        Side::Reference => "ref",
-        Side::Hypothesis => "hyp",
-    }
-}
-
-/// 警告を 1 行の文にする。
-fn warning_message(w: &Warning) -> String {
-    match w {
-        Warning::MissingHypSession { session_id } => {
-            format!("session `{session_id}` is not in hyp; scored with an empty hyp")
-        }
-        Warning::SpeakerOverlap {
-            side,
-            session_id,
-            speaker,
-            overlap,
-        } => format!(
-            "{} session `{session_id}`: utterances of speaker `{speaker}` overlap for {}s",
-            side_name(*side),
-            overlap.as_secs_f64()
-        ),
-        Warning::SegmentOverlap { side, session_id } => format!(
-            "{} session `{session_id}`: utterances overlap in time, so their order is ambiguous; \
-             consider cp metrics",
-            side_name(*side)
-        ),
-    }
 }

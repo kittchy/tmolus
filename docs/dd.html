@@ -446,6 +446,7 @@ tmolus convert &lt;in&gt; &lt;out&gt;  [--from FORMAT] [--to FORMAT]</code></pre
     <li>色は端末に出すときだけ付けます。pipe や file への出力では付けません。環境変数 <code>NO_COLOR</code> があれば付けません。</li>
     <li>色が無くても読めるよう、記号を併用します。<code>[a→b]</code> が置換、<code>[-a-]</code> が削除、<code>{+a+}</code> が挿入です。</li>
     <li>終了 code は、成功が 0、実行時の error が 1、引数の誤りが 2 です。</li>
+    <li><code>convert</code> も 3 章の読み込み時の検証のうち、1 つの file で決まるもの（<code>end_time</code> の順、話者の数、同じ話者の重なり）を通します。ref と hyp の session の突き合わせは行いません。error なら出力 file を書かずに 1 で終了します。警告は標準 error に出し、変換は続けます。</li>
     <li>形式は拡張子で決めます。<code>.seglst.json</code>、<code>.jsonl</code>、<code>.stm</code>、<code>.rttm</code>、<code>.ctm</code> です。</li>
   </ul>
 </section>

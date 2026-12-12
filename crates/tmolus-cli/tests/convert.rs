@@ -110,3 +110,55 @@ fn argument_errors_exit_with_2() {
         assert_eq!(tmolus(args).status.code(), Some(2), "{args:?}");
     }
 }
+
+#[test]
+fn validation_errors_exit_with_1_and_write_nothing() {
+    let dir = temp_dir("validation-error");
+    let end_before_start = concat!(
+        r#"{"session_id": "s", "speaker": "A", "start_time": 2.0, "end_time": 1.0, "words": "a"}"#,
+        "\n"
+    );
+    let too_many_speakers: String = (0..21)
+        .map(|i| format!("{{\"session_id\": \"s\", \"speaker\": \"S{i}\", \"words\": \"a\"}}\n"))
+        .collect();
+    for (name, body, needle) in [
+        ("end", end_before_start.to_string(), "before start_time"),
+        ("speakers", too_many_speakers, "21 speakers"),
+    ] {
+        let input = dir.join(format!("{name}.jsonl"));
+        fs::write(&input, body).unwrap();
+        let out = dir.join(format!("{name}.seglst.json"));
+        let output = tmolus(&["convert", path_str(&input), path_str(&out)]);
+        assert_eq!(output.status.code(), Some(1), "{name}: {output:?}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.contains(needle), "{name}: {stderr}");
+        assert!(!out.exists(), "{name}: output must not be written");
+    }
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn speaker_overlap_warns_and_still_converts() {
+    let dir = temp_dir("overlap-warning");
+    let input = dir.join("in.jsonl");
+    fs::write(
+        &input,
+        concat!(
+            r#"{"session_id": "s", "speaker": "A", "start_time": 0.0, "end_time": 2.0, "words": "a"}"#,
+            "\n",
+            r#"{"session_id": "s", "speaker": "A", "start_time": 1.5, "end_time": 3.0, "words": "b"}"#,
+            "\n"
+        ),
+    )
+    .unwrap();
+    let out = dir.join("out.seglst.json");
+    let output = tmolus(&["convert", path_str(&input), path_str(&out)]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(
+        stderr,
+        "tmolus: warning: session `s`: utterances of speaker `A` overlap for 0.5s\n"
+    );
+    assert!(out.exists());
+    fs::remove_dir_all(&dir).unwrap();
+}
