@@ -55,6 +55,10 @@ fn main() -> ExitCode {
 enum ReadFormatArg {
     Seglst,
     Jsonl,
+    Stm,
+    Rttm,
+    /// 話者は file 名から拡張子を除いたもの
+    Ctm,
     /// Lhotse の SupervisionSet の manifest。拡張子では決まらないので、この指定が要る
     Lhotse,
 }
@@ -64,6 +68,9 @@ impl From<ReadFormatArg> for Format {
         match arg {
             ReadFormatArg::Seglst => Self::SegLst,
             ReadFormatArg::Jsonl => Self::Jsonl,
+            ReadFormatArg::Stm => Self::Stm,
+            ReadFormatArg::Rttm => Self::Rttm,
+            ReadFormatArg::Ctm => Self::Ctm,
             ReadFormatArg::Lhotse => Self::Lhotse,
         }
     }
@@ -77,14 +84,18 @@ fn read_format(path: &Path, arg: Option<ReadFormatArg>, flag: &str) -> Format {
     )
 }
 
-/// 拡張子から、いま読み書きできる形式を決める。
+/// 拡張子から形式を決める。`T` は option `flag` で選べる形式の enum で、その向き（読むか書くか）に
+/// 使える形式を表す。
 ///
-/// 形式が決まらないときと、まだ読み書きできない形式のときは、引数の誤りとして 2 で終了する。
+/// 形式が決まらないときと、`T` に無い形式のときは、引数の誤りとして 2 で終了する。
 /// 形式が決まらないときは、option `flag` と、その option に渡せる値（`T` の候補）を案内する。
-fn format_from_path<T: ValueEnum>(path: &Path, flag: &str) -> Format {
+fn format_from_path<T: ValueEnum + Copy + Into<Format>>(path: &Path, flag: &str) -> Format {
     let message = match Format::from_path(path) {
-        Ok(f @ (Format::SegLst | Format::Jsonl)) => return f,
-        Ok(f) => format!("format {f:?} is not supported yet: {}", path.display()),
+        Ok(f) if T::value_variants().iter().any(|v| (*v).into() == f) => return f,
+        Ok(f) => format!(
+            "format {f:?} cannot be used with {flag}: {}",
+            path.display()
+        ),
         Err(_) => {
             let choices: Vec<String> = T::value_variants()
                 .iter()
@@ -143,6 +154,17 @@ fn warning_message(w: &Warning, with_side: bool) -> String {
              consider cp metrics",
             prefix(*side)
         ),
+        Warning::StmLabelLines {
+            file,
+            count,
+            first_line,
+        } => format!(
+            "{file}: {count} STM line(s) start the transcript with a label like <o,f0,male> \
+             (first at line {first_line}); it is read as a word, so remove labels first"
+        ),
+        Warning::SkippedRttmLines { file, count } => {
+            format!("{file}: skipped {count} RTTM line(s) whose type is not SPEAKER")
+        }
     }
 }
 

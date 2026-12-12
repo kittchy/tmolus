@@ -84,8 +84,14 @@ enum OutputFormat {
 pub fn run(args: &AlignArgs) -> Result<(), Box<dyn std::error::Error>> {
     let ref_format = read_format(&args.reference, args.ref_format, "--ref-format");
     let hyp_format = read_format(&args.hypothesis, args.hyp_format, "--hyp-format");
-    let reference = io::read_as(&args.reference, ref_format)?;
-    let hypothesis = io::read_as(&args.hypothesis, hyp_format)?;
+    let reference = io::load(&args.reference, Some(ref_format))?;
+    let hypothesis = io::load(&args.hypothesis, Some(hyp_format))?;
+    let load_warnings: Vec<_> = reference
+        .warnings
+        .into_iter()
+        .chain(hypothesis.warnings)
+        .collect();
+    let (reference, hypothesis) = (reference.segments, hypothesis.segments);
     if let Some(id) = &args.session {
         if !reference.iter().any(|s| &s.session_id == id) {
             Cli::command()
@@ -111,12 +117,13 @@ pub fn run(args: &AlignArgs) -> Result<(), Box<dyn std::error::Error>> {
         AlignMetricArg::Tcpcer => (tcp_metric(false, normalizer, cer_space, args.collar), false),
     };
     check_collar(args.collar, &[metric.as_ref()]);
-    let report = report::align(
+    let mut report = report::align(
         &reference,
         &hypothesis,
         metric.as_ref(),
         args.session.as_deref(),
     )?;
+    report.warnings.splice(0..0, load_warnings);
 
     let output = match args.format {
         OutputFormat::Text => {

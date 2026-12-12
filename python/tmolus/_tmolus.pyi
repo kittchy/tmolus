@@ -18,12 +18,17 @@ class Segments:
     """読み込んだ segment の列。`load` が返す。"""
 
     def __len__(self) -> int: ...
+    @property
+    def warnings(self) -> list[str]:
+        """読み込みで出た警告。STM の label の行や、RTTM で読み飛ばした行を知らせる。"""
+
     def to_list(self) -> list[dict[str, Any]]:
         """SegLST と同じ形の `list[dict]` にする。"""
 
 def load(path: str | os.PathLike[str], *, format: _Format | None = None) -> Segments:
     """file を読んで検証する。形式は `format` で指定し、無ければ拡張子で決める。
 
+    CTM の話者は file 名から最後の拡張子を除いたものにする。`spk1.ctm` なら `spk1`。
     Lhotse の manifest は拡張子が `.jsonl` なので、`format="lhotse"` の指定が要る。
 
     Raises:
