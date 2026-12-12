@@ -9,7 +9,7 @@ use tmolus_core::io::validate::{Side, Warning};
 use tmolus_core::io::{self};
 use tmolus_core::metric::{CpErrorRate, ErrorRate, Metric, SessionScore};
 use tmolus_core::model::Counts;
-use tmolus_core::report::{self, MetricReport, Report, Total};
+use tmolus_core::report::{self, MetricReport, Report, Total, assignment_json, counts_json};
 use tmolus_core::text::{CerSpace, Normalizer};
 
 use crate::format_from_path;
@@ -223,21 +223,6 @@ fn to_table(report: &Report, per_session: bool) -> String {
     out
 }
 
-/// 件数を JSON の object にする。
-fn counts_json(c: &Counts) -> serde_json::Map<String, Value> {
-    let Value::Object(map) = json!({
-        "rate": c.rate(),
-        "errors": c.errors(),
-        "n": c.n,
-        "substitutions": c.sub,
-        "deletions": c.del,
-        "insertions": c.ins,
-    }) else {
-        unreachable!("json! of an object literal is an object")
-    };
-    map
-}
-
 /// 結果を JSON にする。session ごとの結果は `per_session` のときだけ入れる。
 /// cp 系の session には、話者の対応（ref の話者 → hyp の話者）と、余った話者も入れる。
 fn to_json(report: &Report, per_session: bool) -> String {
@@ -259,14 +244,7 @@ fn to_json(report: &Report, per_session: bool) -> String {
                         s.extend(counts_json(&session_counts(score)));
                         if let SessionScore::Text(t) = score {
                             if let Some(a) = &t.assignment {
-                                let pairs: serde_json::Map<String, Value> = a
-                                    .pairs
-                                    .iter()
-                                    .map(|(r, h)| (r.clone(), h.clone().into()))
-                                    .collect();
-                                s.insert("assignment".into(), pairs.into());
-                                s.insert("unmatched_ref".into(), a.unmatched_ref.clone().into());
-                                s.insert("unmatched_hyp".into(), a.unmatched_hyp.clone().into());
+                                s.extend(assignment_json(a));
                             }
                         }
                         Value::Object(s)

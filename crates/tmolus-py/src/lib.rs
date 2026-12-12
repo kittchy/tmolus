@@ -11,7 +11,7 @@ use pyo3::exceptions::{PyException, PyTypeError};
 use pyo3::prelude::*;
 use tmolus_core::io::validate::{Side, validate};
 use tmolus_core::io::{self, Format};
-use tmolus_core::metric::{ErrorRate, Metric};
+use tmolus_core::metric::{CpErrorRate, ErrorRate, Metric};
 use tmolus_core::model::Segment;
 use tmolus_core::report;
 use tmolus_core::text::{CerSpace, Normalizer};
@@ -105,23 +105,25 @@ fn evaluate(
 ) -> PyResult<EvalResult> {
     let (norm, custom) = parse_normalizer(normalizer)?;
     let cer_space = parse_cer_space(cer_space)?;
-    let mut selected: Vec<ErrorRate> = Vec::with_capacity(metrics.len());
+    let mut selected: Vec<Box<dyn Metric>> = Vec::with_capacity(metrics.len());
     for name in &metrics {
-        let metric = match name.as_str() {
-            "wer" => ErrorRate::wer(norm),
-            "cer" => ErrorRate::cer(norm, cer_space),
-            "cpwer" | "cpcer" | "tcpwer" | "tcpcer" | "der" => {
+        let metric: Box<dyn Metric> = match name.as_str() {
+            "wer" => Box::new(ErrorRate::wer(norm)),
+            "cer" => Box::new(ErrorRate::cer(norm, cer_space)),
+            "cpwer" => Box::new(CpErrorRate::cpwer(norm)),
+            "cpcer" => Box::new(CpErrorRate::cpcer(norm, cer_space)),
+            "tcpwer" | "tcpcer" | "der" => {
                 return Err(ConfigError::new_err(format!(
                     "metric `{name}` is not supported yet"
                 )));
             }
             _ => {
                 return Err(ConfigError::new_err(format!(
-                    "unknown metric `{name}`: expected wer or cer"
+                    "unknown metric `{name}`: expected wer, cer, cpwer or cpcer"
                 )));
             }
         };
-        if selected.contains(&metric) {
+        if selected.iter().any(|m| m.name() == metric.name()) {
             return Err(ConfigError::new_err(format!(
                 "metric `{name}` is selected twice"
             )));
@@ -136,7 +138,7 @@ fn evaluate(
     }
     let report = py
         .detach(|| {
-            let metrics: Vec<&dyn Metric> = selected.iter().map(|m| m as &dyn Metric).collect();
+            let metrics: Vec<&dyn Metric> = selected.iter().map(AsRef::as_ref).collect();
             report::evaluate(&reference, &hypothesis, &metrics)
         })
         .map_err(to_py_err)?;

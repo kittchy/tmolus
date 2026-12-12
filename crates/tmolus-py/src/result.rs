@@ -7,7 +7,7 @@ use pyo3::prelude::*;
 use serde_json::{Map, Value, json};
 use tmolus_core::metric::SessionScore;
 use tmolus_core::model::Counts;
-use tmolus_core::report::{MetricReport, Report, Total};
+use tmolus_core::report::{MetricReport, Report, Total, assignment_json, counts_json};
 
 use crate::TmolusError;
 use crate::convert::json_to_py;
@@ -120,7 +120,11 @@ impl EvalResult {
                     sessions.push(row);
                 }
                 if let SessionScore::Text(text) = score {
-                    sessions[i].insert(m.name.clone(), Value::Object(counts_json(&text.counts)));
+                    let mut detail = counts_json(&text.counts);
+                    if let Some(a) = &text.assignment {
+                        detail.extend(assignment_json(a));
+                    }
+                    sessions[i].insert(m.name.clone(), Value::Object(detail));
                 }
             }
         }
@@ -210,18 +214,4 @@ impl EvalResult {
     fn to_json(&self) -> String {
         self.value.to_string()
     }
-}
-
-fn counts_json(c: &Counts) -> Map<String, Value> {
-    let Value::Object(map) = json!({
-        "rate": c.rate(),
-        "errors": c.errors(),
-        "n": c.n,
-        "substitutions": c.sub,
-        "deletions": c.del,
-        "insertions": c.ins,
-    }) else {
-        unreachable!("json! of an object literal is an object")
-    };
-    map
 }
