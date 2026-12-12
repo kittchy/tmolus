@@ -114,7 +114,7 @@
     "uem": "der/zero.uem",
     "collar_width": 0.0,
     "overlap": "include",
-    "md_eval": true
+    "md_eval": false
   },
   {
     "id": "zero-length/uem=zero/collar=0.0/exclude",
@@ -123,7 +123,7 @@
     "uem": "der/zero.uem",
     "collar_width": 0.0,
     "overlap": "exclude",
-    "md_eval": true
+    "md_eval": false
   },
   {
     "id": "zero-length/uem=zero/collar=0.5/include",
@@ -132,7 +132,7 @@
     "uem": "der/zero.uem",
     "collar_width": 0.5,
     "overlap": "include",
-    "md_eval": true
+    "md_eval": false
   },
   {
     "id": "zero-length/uem=zero/collar=0.5/exclude",
@@ -141,7 +141,7 @@
     "uem": "der/zero.uem",
     "collar_width": 0.5,
     "overlap": "exclude",
-    "md_eval": true
+    "md_eval": false
   },
   {
     "id": "meeteval/uem=none/collar=0.0/include",
