@@ -429,6 +429,7 @@ ES2004a 1 12.30 0.41 okay 0.93</code></pre>
     <li>既定は collar 0、重なった発話も採点する、です。MeetEval の wrapper と pyannote.metrics の既定と同じです。</li>
     <li><code>uem</code> に評価区間を渡すと、その区間だけを採点します（U10）。形式は下の「評価区間（UEM）」に書きます。</li>
     <li><code>der_overlap="exclude"</code> で、ref の発話が 2 つ以上同時にある区間を採点から外します。同じ話者の発話どうしの重なりも外します。pyannote.metrics の <code>skip_overlap=True</code> と同じです（md-eval の <code>-1</code> も発話の数で数えるので、同じ区間を外します）。</li>
+    <li>長さ 0 の発話（RTTM の tdur が 0 など）は DER では無いものとして扱います。collar を作らず、UEM が無いときの採点範囲にも入れません。pyannote.metrics と同じです（<code>Annotation</code> は長さ 0 の区間を入れません）。md-eval-22 は長さ 0 の発話の境界にも collar を作るので、collar が 0 でない入力では数字が合いません。</li>
     <li>同じ話者の発話どうしの重なり（読み込み時に警告）は、<code>include</code> では発話の数だけ数えます。pyannote.metrics と同じで、md-eval は 1 回と数えます。R、H も話者の数ではなく、その時点で開いている発話の数です。</li>
   </ul>
   <h3 id="uem">評価区間（UEM）</h3>
@@ -729,7 +730,7 @@ tmolus convert &lt;in&gt; &lt;out&gt;  [--from FORMAT] [--to FORMAT]</code></pre
 <section id="unverified">
   <h2>15. 確かめられなかった点</h2>
   <ul>
-    <li>collar の意味と <code>-1</code> の挙動は、MeetEval の wrapper の source と issue、論文の記述で裏を取っています。UEM が無いときに md-eval が採点する範囲は、dscore に同梱の <code>md-eval-22.pl</code> の source（<code>evaluate</code> と <code>uem_from_rttm</code>）で、ref の発話の範囲だけと確かめました（5.6）。実行して数字で確かめるのは DER の突き合わせ test（#57）で行います。</li>
+    <li>collar の意味と <code>-1</code> の挙動は、MeetEval の wrapper の source と issue、論文の記述で裏を取っています。UEM が無いときに md-eval が採点する範囲は、dscore に同梱の <code>md-eval-22.pl</code> の source（<code>evaluate</code> と <code>uem_from_rttm</code>）で、ref の発話の範囲だけと確かめました（5.6）。md-eval-22.pl（dscore の master、sha256 <code>872aa955…</code>）を実行しても、ref の範囲の外にある hyp の発話は false alarm に数えませんでした。collar の全幅と <code>-c</code> の対応（U3）と <code>-1</code> は、UEM を渡した突き合わせ test（<code>tests/parity/der/</code>）で数字が一致することを確かめています。</li>
     <li>kaldialign が内訳を選ぶ規則（5.2）は 0.12.0 の source で確かめました。MeetEval 0.4.3 の環境で使われる kaldialign の版でも同じ規則かは、突き合わせ test で確かめます。</li>
     <li>帯つき計算の効果（7 章）は未計測です。</li>
     <li>STM・RTTM・CTM・UEM の列の解釈は MeetEval 0.4.3 の <code>meeteval/io</code> の source、Lhotse の key は Lhotse の <code>lhotse/supervision.py</code>（<code>SupervisionSegment</code>）の source で確かめました（3 章）。NIST の STM・CTM の定義文書そのものは読んでいません。MeetEval が出典に挙げる OpenASR20 の評価計画の記述に従っています。</li>

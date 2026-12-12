@@ -1,0 +1,226 @@
+{
+  "tool": "md-eval-22.pl",
+  "sha256": "872aa955cbc3d57e6d4fd6fe2e699791739c1cb716cc89105bb4717415b9400d",
+  "cases": [
+    {
+      "id": "u3/uem=u3/collar=0.0/include",
+      "sessions": [
+        {
+          "session_id": "u3",
+          "miss": 2.0,
+          "false_alarm": 0.0,
+          "confusion": 2.0,
+          "total": 20.0
+        }
+      ]
+    },
+    {
+      "id": "u3/uem=u3/collar=0.0/exclude",
+      "sessions": [
+        {
+          "session_id": "u3",
+          "miss": 2.0,
+          "false_alarm": 0.0,
+          "confusion": 2.0,
+          "total": 20.0
+        }
+      ]
+    },
+    {
+      "id": "u3/uem=u3/collar=0.5/include",
+      "sessions": [
+        {
+          "session_id": "u3",
+          "miss": 1.75,
+          "false_alarm": 0.0,
+          "confusion": 1.75,
+          "total": 19.0
+        }
+      ]
+    },
+    {
+      "id": "u3/uem=u3/collar=0.5/exclude",
+      "sessions": [
+        {
+          "session_id": "u3",
+          "miss": 1.75,
+          "false_alarm": 0.0,
+          "confusion": 1.75,
+          "total": 19.0
+        }
+      ]
+    },
+    {
+      "id": "meeteval/uem=uem/collar=0.0/include",
+      "sessions": [
+        {
+          "session_id": "recordingA",
+          "miss": 0.0,
+          "false_alarm": 0.4,
+          "confusion": 0.1,
+          "total": 2.0
+        },
+        {
+          "session_id": "recordingB",
+          "miss": 0.2,
+          "false_alarm": 0.6,
+          "confusion": 0.4,
+          "total": 2.0
+        }
+      ]
+    },
+    {
+      "id": "meeteval/uem=uem/collar=0.0/exclude",
+      "sessions": [
+        {
+          "session_id": "recordingA",
+          "miss": 0.0,
+          "false_alarm": 0.4,
+          "confusion": 0.1,
+          "total": 2.0
+        },
+        {
+          "session_id": "recordingB",
+          "miss": 0.2,
+          "false_alarm": 0.6,
+          "confusion": 0.4,
+          "total": 2.0
+        }
+      ]
+    },
+    {
+      "id": "meeteval/uem=uem/collar=0.5/include",
+      "sessions": [
+        {
+          "session_id": "recordingA",
+          "miss": 0.0,
+          "false_alarm": 0.25,
+          "confusion": 0.0,
+          "total": 1.0
+        },
+        {
+          "session_id": "recordingB",
+          "miss": 0.0,
+          "false_alarm": 0.35,
+          "confusion": 0.15,
+          "total": 1.0
+        }
+      ]
+    },
+    {
+      "id": "meeteval/uem=uem/collar=0.5/exclude",
+      "sessions": [
+        {
+          "session_id": "recordingA",
+          "miss": 0.0,
+          "false_alarm": 0.25,
+          "confusion": 0.0,
+          "total": 1.0
+        },
+        {
+          "session_id": "recordingB",
+          "miss": 0.0,
+          "false_alarm": 0.35,
+          "confusion": 0.15,
+          "total": 1.0
+        }
+      ]
+    },
+    {
+      "id": "ami-ES2004a/uem=ref/collar=0.0/include",
+      "sessions": [
+        {
+          "session_id": "ES2004a",
+          "miss": 160.05,
+          "false_alarm": 72.12,
+          "confusion": 27.51,
+          "total": 923.43
+        }
+      ]
+    },
+    {
+      "id": "ami-ES2004a/uem=ref/collar=0.0/exclude",
+      "sessions": [
+        {
+          "session_id": "ES2004a",
+          "miss": 20.8,
+          "false_alarm": 72.12,
+          "confusion": 25.84,
+          "total": 663.02
+        }
+      ]
+    },
+    {
+      "id": "ami-ES2004a/uem=ref/collar=0.5/include",
+      "sessions": [
+        {
+          "session_id": "ES2004a",
+          "miss": 69.84,
+          "false_alarm": 37.95,
+          "confusion": 10.96,
+          "total": 663.72
+        }
+      ]
+    },
+    {
+      "id": "ami-ES2004a/uem=ref/collar=0.5/exclude",
+      "sessions": [
+        {
+          "session_id": "ES2004a",
+          "miss": 14.76,
+          "false_alarm": 37.95,
+          "confusion": 10.43,
+          "total": 559.04
+        }
+      ]
+    },
+    {
+      "id": "ami-ES2004a/uem=ami-two-spans/collar=0.0/include",
+      "sessions": [
+        {
+          "session_id": "ES2004a",
+          "miss": 73.06,
+          "false_alarm": 37.76,
+          "confusion": 16.59,
+          "total": 528.45
+        }
+      ]
+    },
+    {
+      "id": "ami-ES2004a/uem=ami-two-spans/collar=0.0/exclude",
+      "sessions": [
+        {
+          "session_id": "ES2004a",
+          "miss": 7.29,
+          "false_alarm": 37.76,
+          "confusion": 16.14,
+          "total": 401.61
+        }
+      ]
+    },
+    {
+      "id": "ami-ES2004a/uem=ami-two-spans/collar=0.5/include",
+      "sessions": [
+        {
+          "session_id": "ES2004a",
+          "miss": 30.37,
+          "false_alarm": 19.74,
+          "confusion": 6.55,
+          "total": 394.15
+        }
+      ]
+    },
+    {
+      "id": "ami-ES2004a/uem=ami-two-spans/collar=0.5/exclude",
+      "sessions": [
+        {
+          "session_id": "ES2004a",
+          "miss": 5.25,
+          "false_alarm": 19.74,
+          "confusion": 6.55,
+          "total": 344.21
+        }
+      ]
+    }
+  ]
+}
