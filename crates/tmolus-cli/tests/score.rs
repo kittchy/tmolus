@@ -120,6 +120,48 @@ fn missing_key_names_metric_and_key() {
 }
 
 #[test]
+fn cp_metrics_report_the_speaker_assignment() {
+    let dir = temp_dir("cp");
+    let hyp = dir.join("hyp.jsonl");
+    // hyp の話者の名前を A → y、B → x に付け替える
+    let text = fs::read_to_string(data("hyp.jsonl"))
+        .unwrap()
+        .replace("\"speaker\": \"A\"", "\"speaker\": \"y\"")
+        .replace("\"speaker\": \"B\"", "\"speaker\": \"x\"");
+    fs::write(&hyp, text).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_tmolus"))
+        .arg("score")
+        .arg(data("ref.jsonl"))
+        .arg(&hyp)
+        .args([
+            "--metrics",
+            "wer,cpwer",
+            "--format",
+            "json",
+            "--per-session",
+        ])
+        .output()
+        .unwrap();
+    let value: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+    let wer = &value["metrics"][0];
+    let cpwer = &value["metrics"][1];
+    assert_eq!(cpwer["name"], "cpwer");
+    // 話者の名前が違っても、対応を取るので WER と同じ件数になる
+    assert_eq!(cpwer["errors"], wer["errors"]);
+    assert_eq!(cpwer["n"], wer["n"]);
+    let session = &cpwer["sessions"][0];
+    assert_eq!(session["session_id"], "mtg-001");
+    assert_eq!(
+        session["assignment"],
+        serde_json::json!({"A": "y", "B": "x"})
+    );
+    assert_eq!(session["unmatched_ref"], serde_json::json!([]));
+    assert_eq!(session["unmatched_hyp"], serde_json::json!([]));
+    assert!(wer["sessions"][0].get("assignment").is_none());
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn argument_errors_exit_with_2() {
     let ref_path = data("ref.jsonl");
     let reference = ref_path.to_str().unwrap();
@@ -127,7 +169,7 @@ fn argument_errors_exit_with_2() {
         // --metrics が無い
         &["score", reference, reference],
         // まだ実装していない指標
-        &["score", reference, reference, "--metrics", "cpwer"],
+        &["score", reference, reference, "--metrics", "tcpwer"],
         &[
             "score",
             reference,

@@ -1,7 +1,9 @@
 //! 指標の共通 interface。新しい指標は [`Metric`] を実装して足す。
 
+mod cp;
 mod error_rate;
 
+pub use cp::CpErrorRate;
 pub use error_rate::ErrorRate;
 
 use crate::assign::Assignment;
