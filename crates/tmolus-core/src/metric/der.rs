@@ -47,7 +47,7 @@ impl DerOverlap {
 /// DER。話者の対応は、重なった時間の合計が最大になる 1 対 1 の対応（pyannote.metrics と同じ）。
 ///
 /// UEM が無いとき、または UEM に無い session は、ref と hyp の発話がある範囲の全体を採点する。
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct Der {
     /// collar の全幅。ref の発話の境界を中心に、この幅を採点から外す（前後に半分ずつ）
     pub collar_width: Time,
@@ -414,7 +414,7 @@ s 1 0 2"));
         );
         assert!(
             Der::default()
-                .with_uem(Uem::default())
+                .with_uem(uem("s 1 0 1"))
                 .signature()
                 .contains("| uem=given |")
         );

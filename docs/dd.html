@@ -363,6 +363,7 @@ def align(ref, hyp, *, metric, normalizer="none", cer_space="ignore", collar=Non
 def wer(ref, hyp, *, normalizer="none") -&gt; Score      # 文字列か文字列の list
 def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></pre>
   <p><code>collar</code> は tcp 系の指標を選んだときだけ必須です（U1）。指定がなければ <code>ConfigError</code> にします。<code>der_collar_width</code> は全幅の秒数です（U3）。</p>
+  <p><code>uem</code> は DER を選んだときだけ渡せます。DER を選ばずに渡すと <code>ConfigError</code> にします（CLI の <code>--uem</code> の引数の誤りに当たります）。dict の区間は長さ 2 の tuple か list で受けます（JSON から読んだ <code>[[0.0, 600.0]]</code> も渡せる）。区間が 1 つも無い UEM（注記の行だけの file、空の dict）は <code>FormatError</code> にします。</p>
   <h3>4 つの使い方</h3>
   <div class="scroll">
   <table>

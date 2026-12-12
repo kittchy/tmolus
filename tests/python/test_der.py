@@ -67,7 +67,7 @@ def test_uem_cuts_utterances_at_its_edges(tmp_path: Path) -> None:
     expected = (0.0, 0.0, 2.0, 10.0)
     path = tmp_path / "eval.uem"
     path.write_text("s 1 5 15\n")
-    for uem in [{"s": [(5, 15)]}, {"s": [("5.0", "1.5e1")]}, path, str(path)]:
+    for uem in [{"s": [(5, 15)]}, {"s": [[5, 15]]}, {"s": [("5.0", "1.5e1")]}, path, str(path)]:
         result = tmolus.evaluate(REF, HYP, metrics=["der"], uem=uem)
         score = result["der"]
         assert (score.miss, score.false_alarm, score.confusion, score.total) == expected, uem
@@ -94,6 +94,10 @@ def test_invalid_uem() -> None:
         tmolus.evaluate(REF, HYP, metrics=["der"], uem={"s": [(True, 10)]})
     with pytest.raises(TypeError):
         tmolus.evaluate(REF, HYP, metrics=["der"], uem={"s": [(0, 1, 2)]})
+    with pytest.raises(TypeError):
+        tmolus.evaluate(REF, HYP, metrics=["der"], uem={"s": ["05"]})
+    with pytest.raises(tmolus.FormatError):
+        tmolus.evaluate(REF, HYP, metrics=["der"], uem={})
     ref = [dict(seg, words="a") for seg in REF]
     with pytest.raises(tmolus.ConfigError):
         tmolus.evaluate(ref, ref, metrics=["wer"], uem={"s": [(0, 1)]})

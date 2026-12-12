@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
+use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PySequence, PyString, PyTuple};
 use serde_json::{Map, Number, Value};
 use tmolus::io;
 use tmolus::model::{Segment, Span, Time};
@@ -156,15 +156,24 @@ pub fn to_uem(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Uem> {
             let spans = spans
                 .try_iter()?
                 .map(|pair| {
-                    let (start, end): (Bound<'_, PyAny>, Bound<'_, PyAny>) =
-                        pair?.extract().map_err(|_| {
-                            PyTypeError::new_err(format!(
-                                "uem of session `{id}` must be a list of (begin, end) pairs"
-                            ))
-                        })?;
+                    let pair = pair?;
+                    let not_pair = || {
+                        PyTypeError::new_err(format!(
+                            "uem of session `{id}` must be a list of (begin, end) pairs \
+                             (tuple or list of length 2)"
+                        ))
+                    };
+                    // 文字列も sequence なので、組として受けない
+                    if pair.is_instance_of::<PyString>() {
+                        return Err(not_pair());
+                    }
+                    let seq = pair.cast::<PySequence>().map_err(|_| not_pair())?;
+                    if seq.len()? != 2 {
+                        return Err(not_pair());
+                    }
                     Ok(Span {
-                        start: to_time(&start)?,
-                        end: to_time(&end)?,
+                        start: to_time(&seq.get_item(0)?)?,
+                        end: to_time(&seq.get_item(1)?)?,
                     })
                 })
                 .collect::<PyResult<Vec<_>>>()?;

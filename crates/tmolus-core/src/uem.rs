@@ -9,8 +9,8 @@ use std::path::Path;
 use crate::model::{Span, Time};
 use crate::{Error, Result};
 
-/// session ごとの評価区間。区間は始まりの順に並び、互いに重ならない。
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// session ごとの評価区間。区間は始まりの順に並び、互いに重ならない。session は 1 つ以上ある。
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Uem {
     sessions: BTreeMap<String, Vec<Span>>,
 }
@@ -21,8 +21,11 @@ impl Uem {
     /// # Errors
     ///
     /// 区間の始まりが負のとき、終わりが始まり以下のとき、同じ session の区間どうしが重なるとき、
-    /// 区間を 1 つも持たない session があるときは [`Error::Format`] を返す。
+    /// 区間を 1 つも持たない session があるとき、session が 1 つも無いときは [`Error::Format`] を返す。
     pub fn new(sessions: BTreeMap<String, Vec<Span>>) -> Result<Self> {
+        if sessions.is_empty() {
+            return Err(Error::Format("no UEM intervals are given".into()));
+        }
         let mut sessions = sessions;
         for (id, spans) in &mut sessions {
             if spans.is_empty() {
@@ -230,6 +233,12 @@ mod tests {
     fn rejects_session_without_intervals() {
         let sessions = BTreeMap::from([("S1".to_owned(), Vec::new())]);
         assert!(matches!(Uem::new(sessions), Err(Error::Format(_))));
+        // コメントの行しか無い file も、区間が無いので error にする
+        assert!(matches!(
+            Uem::parse(";; only comment\n"),
+            Err(Error::Format(_))
+        ));
+        assert!(matches!(Uem::new(BTreeMap::new()), Err(Error::Format(_))));
     }
 
     #[test]
