@@ -12,6 +12,7 @@ use std::process::ExitCode;
 use clap::error::ErrorKind;
 use clap::{CommandFactory, Parser, Subcommand};
 use tmolus::io::Format;
+use tmolus::io::validate::{Side, Warning};
 
 /// Meeting 音声の書き起こしと話者分離を評価する。
 #[derive(Debug, Parser)]
@@ -66,6 +67,35 @@ fn format_from_path(path: &Path, flag: Option<&str>) -> Format {
     Cli::command()
         .error(ErrorKind::InvalidValue, message)
         .exit()
+}
+
+/// 警告を 1 行の文にする。`with_side` が偽なら ref / hyp を書かない（convert は区別しないため）。
+fn warning_message(w: &Warning, with_side: bool) -> String {
+    let prefix = |side: Side| match (with_side, side) {
+        (false, _) => "",
+        (true, Side::Reference) => "ref ",
+        (true, Side::Hypothesis) => "hyp ",
+    };
+    match w {
+        Warning::MissingHypSession { session_id } => {
+            format!("session `{session_id}` is not in hyp; scored with an empty hyp")
+        }
+        Warning::SpeakerOverlap {
+            side,
+            session_id,
+            speaker,
+            overlap,
+        } => format!(
+            "{}session `{session_id}`: utterances of speaker `{speaker}` overlap for {}s",
+            prefix(*side),
+            overlap.as_secs_f64()
+        ),
+        Warning::SegmentOverlap { side, session_id } => format!(
+            "{}session `{session_id}`: utterances overlap in time, so their order is ambiguous; \
+             consider cp metrics",
+            prefix(*side)
+        ),
+    }
 }
 
 #[cfg(test)]
