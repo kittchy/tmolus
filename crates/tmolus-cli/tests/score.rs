@@ -400,7 +400,7 @@ fn der_with_uem_scores_only_inside_intervals() {
     );
     assert_eq!(
         value["warnings"],
-        serde_json::json!(["session `other` is in the UEM but not in ref; ignored"])
+        serde_json::json!(["session `other` is in UEM but not in ref; ignored"])
     );
 }
 

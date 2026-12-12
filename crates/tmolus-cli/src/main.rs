@@ -99,12 +99,8 @@ fn warning_message(w: &Warning, with_side: bool) -> String {
              consider cp metrics",
             prefix(*side)
         ),
-        Warning::UemSessionNotInRef { session_id } => {
-            format!("session `{session_id}` is in the UEM but not in ref; ignored")
-        }
-        Warning::MissingUemSession { session_id } => format!(
-            "session `{session_id}` is not in the UEM; scored over the extent of ref and hyp"
-        ),
+        // ref と hyp を区別しない警告なので、core の文言をそのまま使う
+        Warning::UemSessionNotInRef { .. } | Warning::MissingUemSession { .. } => w.to_string(),
     }
 }
 
