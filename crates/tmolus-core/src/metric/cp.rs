@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::error_rate::{order, text_signature};
 use super::{Metric, Requirements, SessionContext, SessionScore, Stream, TextScore, resolve};
-use crate::align::{self, SessionAlignment};
+use crate::align::{self, Alignment, SessionAlignment};
 use crate::assign::Assignment;
 use crate::assign::hungarian::{self, Matching};
 use crate::model::{Counts, Op, Segment};
@@ -39,72 +39,15 @@ impl CpErrorRate {
     }
 
     /// 話者ごとに発話をつなぎ、token の列にする。話者の名前の順に並ぶ。
-    ///
-    /// 発話の順は session 全体で 1 度だけ決める。1 つでも `start_time` が無ければ、
-    /// どの話者も入力の順のまま、そうでなければ `start_time` の順につなぐ。
     fn streams(&self, segments: &[Segment], vocab: &mut Vocab) -> Result<Vec<(String, Stream)>> {
-        let (ordered, _) = order(segments);
-        let mut by_speaker: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
-        for &i in &ordered {
-            let speaker = segments
-                .get(i)
-                .and_then(|seg| seg.speaker.as_deref())
-                .ok_or_else(|| Error::MissingKey {
-                    metric: self.name().into(),
-                    key: "speaker".into(),
-                })?;
-            by_speaker.entry(speaker).or_default().push(i);
-        }
-        by_speaker
+        by_speaker(self.name(), segments)?
             .into_iter()
             .map(|(speaker, indices)| {
                 let stream =
                     Stream::new(segments, &indices, self.normalizer, self.tokenizer, vocab)?;
-                Ok((speaker.to_owned(), stream))
+                Ok((speaker, stream))
             })
             .collect()
-    }
-
-    /// 誤りの総数が最小になる話者の対応を選び、件数、対応表、組の番号を返す。
-    fn assign(
-        reference: &[(String, Stream)],
-        hypothesis: &[(String, Stream)],
-    ) -> Result<(Counts, Assignment, Matching)> {
-        let pairs = pair_counts(reference, hypothesis);
-        let cost: Vec<Vec<f64>> = pairs
-            .iter()
-            .map(|row| row.iter().map(|c| c.errors() as f64).collect())
-            .collect();
-        let ref_alone: Vec<f64> = reference.iter().map(|(_, s)| s.ids.len() as f64).collect();
-        let hyp_alone: Vec<f64> = hypothesis.iter().map(|(_, s)| s.ids.len() as f64).collect();
-        let matching = hungarian::solve(&cost, &ref_alone, &hyp_alone)?;
-
-        let mut counts = Counts::default();
-        let mut assignment = Assignment::default();
-        for &(r, h) in &matching.pairs {
-            let c = pairs
-                .get(r)
-                .and_then(|row| row.get(h))
-                .ok_or_else(|| Error::Config("speaker pair is out of range".into()))?;
-            counts += *c;
-            assignment
-                .pairs
-                .push((reference[r].0.clone(), hypothesis[h].0.clone()));
-        }
-        for &r in &matching.unmatched_rows {
-            let n = reference[r].1.ids.len() as u64;
-            counts += Counts {
-                n,
-                del: n,
-                ..Counts::default()
-            };
-            assignment.unmatched_ref.push(reference[r].0.clone());
-        }
-        for &h in &matching.unmatched_cols {
-            counts.ins += hypothesis[h].1.ids.len() as u64;
-            assignment.unmatched_hyp.push(hypothesis[h].0.clone());
-        }
-        Ok((counts, assignment, matching))
     }
 }
 
@@ -125,14 +68,14 @@ impl Metric for CpErrorRate {
     }
 
     fn signature(&self) -> String {
-        text_signature("cp", self.normalizer, self.tokenizer)
+        text_signature("cp", self.normalizer, self.tokenizer, None)
     }
 
     fn score(&self, ctx: &SessionContext<'_>) -> Result<SessionScore> {
         let mut vocab = Vocab::new();
         let reference = self.streams(ctx.reference, &mut vocab)?;
         let hypothesis = self.streams(ctx.hypothesis, &mut vocab)?;
-        let (counts, assignment, _) = Self::assign(&reference, &hypothesis)?;
+        let (counts, assignment, _) = assign(&reference, &hypothesis, cp_counts)?;
         Ok(SessionScore::Text(TextScore {
             counts,
             assignment: Some(assignment),
@@ -144,37 +87,136 @@ impl Metric for CpErrorRate {
         let mut vocab = Vocab::new();
         let reference = self.streams(ctx.reference, &mut vocab)?;
         let hypothesis = self.streams(ctx.hypothesis, &mut vocab)?;
-        let (counts, assignment, matching) = Self::assign(&reference, &hypothesis)?;
-
-        let empty = Stream::default();
-        let mut lines = Vec::new();
-        let mut push = |r: &Stream, h: &Stream, ops: &[Op]| -> Result<()> {
-            lines.extend(align::lines(resolve(ops, r, h, &vocab)?));
-            Ok(())
-        };
-        for &(r, h) in &matching.pairs {
-            let (r, h) = (&reference[r].1, &hypothesis[h].1);
-            push(r, h, &align::align(&r.ids, &h.ids).ops)?;
-        }
-        for &r in &matching.unmatched_rows {
-            let r = &reference[r].1;
-            push(r, &empty, &align::align(&r.ids, &[]).ops)?;
-        }
-        for &h in &matching.unmatched_cols {
-            let h = &hypothesis[h].1;
-            push(&empty, h, &align::align(&[], &h.ids).ops)?;
-        }
-        align::sort_lines(&mut lines, ctx.reference, ctx.hypothesis);
-        Ok(SessionAlignment {
-            session_id: ctx.session_id.into(),
-            counts,
-            assignment: Some(assignment),
-            lines,
-            reference: ctx.reference.to_vec(),
-            hypothesis: ctx.hypothesis.to_vec(),
-            warnings: Vec::new(),
+        align_by_speaker(ctx, &reference, &hypothesis, &vocab, cp_counts, |r, h| {
+            align::align(&r.ids, &h.ids)
         })
     }
+}
+
+/// cp 系の 1 組の誤りの件数。
+fn cp_counts(r: &Stream, h: &Stream) -> Counts {
+    align::counts(&r.ids, &h.ids)
+}
+
+/// 1 話者ぶんの token の列。cp 系では [`Stream`] そのもの、tcp 系では時刻も持つ。
+pub(super) trait SpeakerTokens: Sync {
+    /// token の列
+    fn stream(&self) -> &Stream;
+}
+
+impl SpeakerTokens for Stream {
+    fn stream(&self) -> &Stream {
+        self
+    }
+}
+
+/// 発話を話者ごとに分け、元の番号の列にする。話者の名前の順に並ぶ。
+///
+/// 発話の順は session 全体で 1 度だけ決める。1 つでも `start_time` が無ければ、
+/// どの話者も入力の順のまま、そうでなければ `start_time` の順につなぐ。
+pub(super) fn by_speaker(metric: &str, segments: &[Segment]) -> Result<Vec<(String, Vec<usize>)>> {
+    let (ordered, _) = order(segments);
+    let mut by_speaker: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for &i in &ordered {
+        let speaker = segments
+            .get(i)
+            .and_then(|seg| seg.speaker.as_deref())
+            .ok_or_else(|| Error::MissingKey {
+                metric: metric.into(),
+                key: "speaker".into(),
+            })?;
+        by_speaker.entry(speaker).or_default().push(i);
+    }
+    Ok(by_speaker
+        .into_iter()
+        .map(|(speaker, indices)| (speaker.to_owned(), indices))
+        .collect())
+}
+
+/// 誤りの総数が最小になる話者の対応を選び、件数、対応表、組の番号を返す。
+/// `counts` は 1 組の誤りの件数を求める。
+pub(super) fn assign<S: SpeakerTokens>(
+    reference: &[(String, S)],
+    hypothesis: &[(String, S)],
+    counts: impl Fn(&S, &S) -> Counts + Sync,
+) -> Result<(Counts, Assignment, Matching)> {
+    let pairs = pair_counts(reference, hypothesis, counts);
+    let cost: Vec<Vec<f64>> = pairs
+        .iter()
+        .map(|row| row.iter().map(|c| c.errors() as f64).collect())
+        .collect();
+    let len = |(_, s): &(String, S)| s.stream().ids.len();
+    let ref_alone: Vec<f64> = reference.iter().map(|s| len(s) as f64).collect();
+    let hyp_alone: Vec<f64> = hypothesis.iter().map(|s| len(s) as f64).collect();
+    let matching = hungarian::solve(&cost, &ref_alone, &hyp_alone)?;
+
+    let mut total = Counts::default();
+    let mut assignment = Assignment::default();
+    for &(r, h) in &matching.pairs {
+        let c = pairs
+            .get(r)
+            .and_then(|row| row.get(h))
+            .ok_or_else(|| Error::Config("speaker pair is out of range".into()))?;
+        total += *c;
+        assignment
+            .pairs
+            .push((reference[r].0.clone(), hypothesis[h].0.clone()));
+    }
+    for &r in &matching.unmatched_rows {
+        let n = len(&reference[r]) as u64;
+        total += Counts {
+            n,
+            del: n,
+            ..Counts::default()
+        };
+        assignment.unmatched_ref.push(reference[r].0.clone());
+    }
+    for &h in &matching.unmatched_cols {
+        total.ins += len(&hypothesis[h]) as u64;
+        assignment.unmatched_hyp.push(hypothesis[h].0.clone());
+    }
+    Ok((total, assignment, matching))
+}
+
+/// 話者の対応を選び、対応した組ごとの alignment を、元の segment の位置に戻した行にする。
+/// 余った話者の token は、すべて削除か挿入になる。
+pub(super) fn align_by_speaker<S: SpeakerTokens>(
+    ctx: &SessionContext<'_>,
+    reference: &[(String, S)],
+    hypothesis: &[(String, S)],
+    vocab: &Vocab,
+    counts: impl Fn(&S, &S) -> Counts + Sync,
+    pair_align: impl Fn(&S, &S) -> Alignment,
+) -> Result<SessionAlignment> {
+    let (counts, assignment, matching) = assign(reference, hypothesis, counts)?;
+    let empty = Stream::default();
+    let mut lines = Vec::new();
+    let mut push = |r: &Stream, h: &Stream, ops: &[Op]| -> Result<()> {
+        lines.extend(align::lines(resolve(ops, r, h, vocab)?));
+        Ok(())
+    };
+    for &(r, h) in &matching.pairs {
+        let (r, h) = (&reference[r].1, &hypothesis[h].1);
+        push(r.stream(), h.stream(), &pair_align(r, h).ops)?;
+    }
+    for &r in &matching.unmatched_rows {
+        let r = reference[r].1.stream();
+        push(r, &empty, &align::align(&r.ids, &[]).ops)?;
+    }
+    for &h in &matching.unmatched_cols {
+        let h = hypothesis[h].1.stream();
+        push(&empty, h, &align::align(&[], &h.ids).ops)?;
+    }
+    align::sort_lines(&mut lines, ctx.reference, ctx.hypothesis);
+    Ok(SessionAlignment {
+        session_id: ctx.session_id.into(),
+        counts,
+        assignment: Some(assignment),
+        lines,
+        reference: ctx.reference.to_vec(),
+        hypothesis: ctx.hypothesis.to_vec(),
+        warnings: Vec::new(),
+    })
 }
 
 /// 組ごとの計算を並列にする、ref と hyp の token 数の合計の下限。
@@ -185,9 +227,10 @@ const PARALLEL_MIN_TOKENS: usize = 20_000;
 
 /// ref の話者 × hyp の話者のすべての組について、誤りの件数を求める。
 /// token が [`PARALLEL_MIN_TOKENS`] 以上なら、組を thread に振り分けて並列に計算する。
-fn pair_counts(
-    reference: &[(String, Stream)],
-    hypothesis: &[(String, Stream)],
+fn pair_counts<S: SpeakerTokens>(
+    reference: &[(String, S)],
+    hypothesis: &[(String, S)],
+    counts: impl Fn(&S, &S) -> Counts + Sync,
 ) -> Vec<Vec<Counts>> {
     let cols = hypothesis.len();
     if cols == 0 {
@@ -198,7 +241,7 @@ fn pair_counts(
     let tokens: usize = reference
         .iter()
         .chain(hypothesis)
-        .map(|(_, s)| s.ids.len())
+        .map(|(_, s)| s.stream().ids.len())
         .sum();
     let threads = if tokens < PARALLEL_MIN_TOKENS {
         1
@@ -207,9 +250,11 @@ fn pair_counts(
             .map_or(1, |n| n.get())
             .min(total)
     };
+    // k 番目の組は (k / cols, k % cols)。k < total = reference.len() * cols なので範囲内
+    let pair = |k: usize| counts(&reference[k / cols].1, &hypothesis[k % cols].1);
     if threads <= 1 {
         for (k, c) in flat.iter_mut().enumerate() {
-            *c = align::counts(&reference[k / cols].1.ids, &hypothesis[k % cols].1.ids);
+            *c = pair(k);
         }
     } else {
         let next = AtomicUsize::new(0);
@@ -223,11 +268,7 @@ fn pair_counts(
                             if k >= total {
                                 break done;
                             }
-                            let c = align::counts(
-                                &reference[k / cols].1.ids,
-                                &hypothesis[k % cols].1.ids,
-                            );
-                            done.push((k, c));
+                            done.push((k, pair(k)));
                         }
                     })
                 })

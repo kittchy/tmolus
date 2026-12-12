@@ -124,6 +124,28 @@ fn unknown_session_is_argument_error() {
 }
 
 #[test]
+fn tcp_metric_with_collar() {
+    let output = align(&["--metric", "tcpcer"]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let output = align(&["--metric", "cpcer", "--collar", "5"]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+
+    // PRD 9 章の例は時刻がずれていないので、collar が広ければ cpCER と同じ行になる
+    let cp = stdout(&align(&["--metric", "cpcer", "--color", "never"]));
+    let tcp = stdout(&align(&[
+        "--metric", "tcpcer", "--collar", "5", "--color", "never",
+    ]));
+    let body = |s: &str| {
+        s.lines()
+            .filter(|l| !l.contains("tmolus "))
+            .map(|l| l.replace("tcpCER", "cpCER"))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(body(&tcp), body(&cp));
+    assert!(tcp.contains("collar=5.0s"), "{tcp}");
+}
+
+#[test]
 fn lhotse_inputs_give_same_alignment() {
     let run = |reference: &str, hypothesis: &str, extra: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_tmolus"))

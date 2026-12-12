@@ -375,6 +375,47 @@ fn der_arguments_are_checked_only_for_der() {
 }
 
 #[test]
+fn tcp_metrics_need_collar() {
+    let output = score(&["--metrics", "tcpwer"]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("requires collar"), "{stderr}");
+
+    let output = score(&["--metrics", "tcpwer", "--collar", "-1"]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+
+    // tcp 系を選ばずに --collar を渡すと、DER の collar との取り違えとして 2 で終了する
+    let output = score(&["--metrics", "wer", "--collar", "5"]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+
+    let output = score(&[
+        "--metrics",
+        "cpwer,tcpwer",
+        "--collar",
+        "5",
+        "--format",
+        "json",
+        "--per-session",
+    ]);
+    let value: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+    let cpwer = &value["metrics"][0];
+    let tcpwer = &value["metrics"][1];
+    assert_eq!(tcpwer["name"], "tcpwer");
+    assert!(
+        tcpwer["signature"]
+            .as_str()
+            .unwrap()
+            .contains("| collar=5.0s |")
+    );
+    // 時刻のずれが collar より小さいので cpWER と同じ件数になる
+    assert_eq!(tcpwer["errors"], cpwer["errors"]);
+    assert_eq!(
+        tcpwer["sessions"][0]["assignment"],
+        cpwer["sessions"][0]["assignment"]
+    );
+}
+
+#[test]
 fn der_with_uem_scores_only_inside_intervals() {
     let (reference, hypothesis) = der_example("der-uem");
     let uem = reference.with_file_name("eval.uem");

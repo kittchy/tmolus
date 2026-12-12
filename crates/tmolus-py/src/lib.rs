@@ -11,7 +11,9 @@ use pyo3::exceptions::{PyException, PyTypeError};
 use pyo3::prelude::*;
 use tmolus::io::validate::{Side, Warning, validate};
 use tmolus::io::{self, Format};
-use tmolus::metric::{CpErrorRate, Der, DerOverlap, ErrorRate, Metric};
+use tmolus::metric::{
+    CpErrorRate, Der, DerOverlap, ErrorRate, Metric, TcpErrorRate, check_collar_is_used,
+};
 use tmolus::model::Segment;
 use tmolus::report;
 use tmolus::text::{CerSpace, Normalizer};
@@ -108,6 +110,7 @@ fn load(py: Python<'_>, path: PathBuf, format: Option<&str>) -> PyResult<Segment
     metrics,
     normalizer = None,
     cer_space = "ignore",
+    collar = None,
     der_collar_width = 0.0,
     der_overlap = "include",
     uem = None,
@@ -123,6 +126,7 @@ fn evaluate(
     metrics: Vec<String>,
     normalizer: Option<&Bound<'_, PyAny>>,
     cer_space: &str,
+    collar: Option<f64>,
     der_collar_width: f64,
     der_overlap: &str,
     uem: Option<&Bound<'_, PyAny>>,
@@ -147,7 +151,7 @@ fn evaluate(
     };
     let mut selected: Vec<Box<dyn Metric>> = Vec::with_capacity(metrics.len());
     for name in &metrics {
-        let metric = parse_metric(name, norm, cer_space, der)?;
+        let metric = parse_metric(name, norm, cer_space, collar, der)?;
         if selected.iter().any(|m| m.name() == metric.name()) {
             return Err(ConfigError::new_err(format!(
                 "metric `{name}` is selected twice"
@@ -155,6 +159,7 @@ fn evaluate(
         }
         selected.push(metric);
     }
+    check_collar_is_used(collar, selected.iter().map(|m| m.name())).map_err(to_py_err)?;
     let reference = convert::to_segments(py, reference)?;
     let hypothesis = convert::to_segments(py, hypothesis)?;
     let load_warnings: Vec<Warning> = reference
@@ -179,7 +184,7 @@ fn evaluate(
 
 /// ref と hyp の alignment を、session ごとに元の segment の位置に戻して返す。
 #[pyfunction]
-#[pyo3(signature = (reference, hypothesis, *, metric, normalizer = None, cer_space = "ignore"))]
+#[pyo3(signature = (reference, hypothesis, *, metric, normalizer = None, cer_space = "ignore", collar = None))]
 fn align(
     py: Python<'_>,
     reference: &Bound<'_, PyAny>,
@@ -187,11 +192,13 @@ fn align(
     metric: &str,
     normalizer: Option<&Bound<'_, PyAny>>,
     cer_space: &str,
+    collar: Option<f64>,
 ) -> PyResult<Alignments> {
     let (norm, custom) = parse_normalizer(normalizer)?;
-    let metric = parse_metric(metric, norm, parse_cer_space(cer_space)?, || {
+    let metric = parse_metric(metric, norm, parse_cer_space(cer_space)?, collar, || {
         Ok(Der::default())
     })?;
+    check_collar_is_used(collar, [metric.name()]).map_err(to_py_err)?;
     let reference = convert::to_segments(py, reference)?;
     let hypothesis = convert::to_segments(py, hypothesis)?;
     let load_warnings: Vec<Warning> = reference
@@ -211,11 +218,12 @@ fn align(
     Ok(Alignments::from_report(&report))
 }
 
-/// 指標の名前から core の指標を作る。`der` は DER を選んだときだけ呼ぶ。
+/// 指標の名前から core の指標を作る。`collar` は tcp 系だけが使い、`der` は DER を選んだときだけ呼ぶ。
 fn parse_metric(
     name: &str,
     norm: Normalizer,
     cer_space: CerSpace,
+    collar: Option<f64>,
     der: impl FnOnce() -> PyResult<Der>,
 ) -> PyResult<Box<dyn Metric>> {
     Ok(match name {
@@ -223,15 +231,12 @@ fn parse_metric(
         "cer" => Box::new(ErrorRate::cer(norm, cer_space)),
         "cpwer" => Box::new(CpErrorRate::cpwer(norm)),
         "cpcer" => Box::new(CpErrorRate::cpcer(norm, cer_space)),
+        "tcpwer" => Box::new(TcpErrorRate::tcpwer(norm, collar).map_err(to_py_err)?),
+        "tcpcer" => Box::new(TcpErrorRate::tcpcer(norm, cer_space, collar).map_err(to_py_err)?),
         "der" => Box::new(der()?),
-        "tcpwer" | "tcpcer" => {
-            return Err(ConfigError::new_err(format!(
-                "metric `{name}` is not supported yet"
-            )));
-        }
         _ => {
             return Err(ConfigError::new_err(format!(
-                "unknown metric `{name}`: expected wer, cer, cpwer, cpcer or der"
+                "unknown metric `{name}`: expected wer, cer, cpwer, cpcer, tcpwer, tcpcer or der"
             )));
         }
     })

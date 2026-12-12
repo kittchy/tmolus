@@ -3,10 +3,12 @@
 mod cp;
 mod der;
 mod error_rate;
+mod tcp;
 
 pub use cp::CpErrorRate;
 pub use der::{Der, DerOverlap};
 pub use error_rate::ErrorRate;
+pub use tcp::{TcpErrorRate, check_collar_is_used};
 
 use crate::align::{AlignedOp, AlignedToken, SessionAlignment, TokenAt};
 use crate::assign::Assignment;

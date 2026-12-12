@@ -368,6 +368,9 @@ ES2004a 1 12.30 0.41 okay 0.93</code></pre>
   </div>
   <p>入力に単語単位の時刻があるときは、推定せずにその値を使います（U13）。SegLST の <code>words</code>、<code>start_time</code>、<code>end_time</code> を同じ長さの list にした形で受けます。MeetEval が扱う形と同じです。このとき signature に <code>timing=word</code> と出します。</p>
   <div class="def">ref の token と hyp の token は、ref の区間と hyp の範囲が重なるときだけ、一致または置換として対応できる。端がちょうど接するだけの場合は重なりと見なさない。削除と挿入は常に選べる。</div>
+  <p>文字数は、正規化して tokenize した後の token の code point の数です。tcpCER では token が 1 文字なので、発話の区間を等分します。分けた位置は分数になるので、マイクロ秒を分母で割った有理数のまま持ち、比べるときは分母を掛け合わせます（U7）。この積を 128 bit の整数に収めるため、時刻と collar は ±2<sup>60</sup> マイクロ秒（約 3.6 万年）まで、1 発話の文字数は 2<sup>31</sup> までとし、超えたら error にします。</p>
+  <p>内訳の選び方は MeetEval 0.4.3 の <code>time_constrained_levenshtein_distance_with_alignment</code> と同じです。終点から後ろへたどり、結べる組の一致または置換の cost が削除と挿入の両方より小さければ一致または置換、そうでなく削除が挿入より小さければ削除、それ以外は挿入を選びます。話者の対応は cp 系と同じく、誤りの総数が最小になる 1 対 1 の対応です（Hungarian 法）。</p>
+  <p>MeetEval との突き合わせは、MeetEval が file から読んだ場合（simplejson で時刻が <code>Decimal</code> になる）を前提にします。このとき MeetEval も時刻を厳密に比べるので、tmolus と結果が一致します。MeetEval の Python API に時刻を float で渡すと、区間の端が接するだけの組が丸め誤差で重なる扱いになり、まれに 1 件ずれます（AMI ES2004a の collar 0.5 秒で 1 件）。また MeetEval 0.4.3 の CLI に <code>--collar 0.5</code> のような小数を渡すと、<code>Decimal</code> と float の引き算で error になります。期待値を作るときは、API に <code>Decimal</code> の collar を渡します。</p>
   <figure>
     <div class="scroll">
     <svg viewBox="0 0 700 210" role="img" aria-label="ref の token の区間と、hyp の token の点を collar で広げた範囲が重なれば対応でき、重ならなければ対応できない" style="min-width:600px;color:var(--ink)">
@@ -497,7 +500,7 @@ def evaluate(ref, hyp, *, metrics, normalizer="none", collar=None, cer_space="ig
 def align(ref, hyp, *, metric, normalizer="none", cer_space="ignore", collar=None) -&gt; Alignments
 def wer(ref, hyp, *, normalizer="none") -&gt; Score      # 文字列か文字列の list
 def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></pre>
-  <p><code>collar</code> は tcp 系の指標を選んだときだけ必須です（U1）。指定がなければ <code>ConfigError</code> にします。<code>der_collar_width</code> は全幅の秒数です（U3）。</p>
+  <p><code>collar</code> は tcp 系の指標を選んだときだけ必須です（U1）。指定がなければ <code>ConfigError</code> にします。tcp 系を選ばずに <code>collar</code> を渡したときも、DER の <code>der_collar_width</code> との取り違えを防ぐため <code>ConfigError</code> にします（CLI は終了 code 2）。<code>der_collar_width</code> は全幅の秒数です（U3）。</p>
   <p><code>uem</code> は DER を選んだときだけ渡せます。DER を選ばずに渡すと <code>ConfigError</code> にします（CLI の <code>--uem</code> の引数の誤りに当たります）。<code>uem</code> の形式は 5.6 に書きました。</p>
   <h3>4 つの使い方</h3>
   <div class="scroll">
@@ -545,7 +548,7 @@ def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></
     <tbody>
       <tr><td>総数だけ要る</td><td>帯つき計算。表は 2 行ぶんだけ持つ。cp 系の話者の総当たりはここ</td></tr>
       <tr><td>誤りの位置も要る</td><td>帯の中だけ向きを記録する。選ばれた話者の対応についてだけ行う</td></tr>
-      <tr><td>tcp 系</td><td>時刻の制約が帯の役目をする。collar の範囲の外は計算しない</td></tr>
+      <tr><td>tcp 系</td><td>時刻の制約が帯の役目をする。行ごとに、ref の token と重なりうる hyp の token の列だけを持つ。帯の左右のマスの値は、帯の端の値から決まるので計算しない</td></tr>
       <tr><td>話者の対応</td><td>ref 話者 × hyp 話者の組を並列に計算し、Hungarian 法で選ぶ</td></tr>
       <tr><td>DER</td><td>発話の端を時刻順にたどる。発話数にほぼ比例する</td></tr>
     </tbody>

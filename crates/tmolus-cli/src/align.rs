@@ -13,7 +13,7 @@ use tmolus::model::Counts;
 use tmolus::report::{self, AlignReport, alignment_json};
 use tmolus::text::CerSpace;
 
-use crate::score::{CerSpaceArg, NormalizerArg, parse_normalizer};
+use crate::score::{CerSpaceArg, NormalizerArg, check_collar, parse_normalizer, tcp_metric};
 use crate::{Cli, ReadFormatArg, read_format, warning_message};
 
 #[derive(Debug, clap::Args)]
@@ -37,6 +37,9 @@ pub struct AlignArgs {
     /// CER で空白を数えるか
     #[arg(long, value_enum, default_value = "ignore")]
     cer_space: CerSpaceArg,
+    /// tcp 系で hyp の token の時刻を前後に広げる秒数。tcp 系を選んだときは必須
+    #[arg(long)]
+    collar: Option<f64>,
     /// この session だけを出す
     #[arg(long)]
     session: Option<String>,
@@ -58,6 +61,8 @@ enum AlignMetricArg {
     Cer,
     Cpwer,
     Cpcer,
+    Tcpwer,
+    Tcpcer,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -108,7 +113,10 @@ pub fn run(args: &AlignArgs) -> Result<(), Box<dyn std::error::Error>> {
         AlignMetricArg::Cer => (Box::new(ErrorRate::cer(normalizer, cer_space)), false),
         AlignMetricArg::Cpwer => (Box::new(CpErrorRate::cpwer(normalizer)), true),
         AlignMetricArg::Cpcer => (Box::new(CpErrorRate::cpcer(normalizer, cer_space)), false),
+        AlignMetricArg::Tcpwer => (tcp_metric(true, normalizer, cer_space, args.collar), true),
+        AlignMetricArg::Tcpcer => (tcp_metric(false, normalizer, cer_space, args.collar), false),
     };
+    check_collar(args.collar, &[metric.as_ref()]);
     let mut report = report::align(
         &reference,
         &hypothesis,

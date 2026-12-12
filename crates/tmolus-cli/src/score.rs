@@ -6,7 +6,10 @@ use std::path::PathBuf;
 use clap::ValueEnum;
 use serde_json::{Value, json};
 use tmolus::io::{self};
-use tmolus::metric::{CpErrorRate, Der, DerOverlap, DerScore, ErrorRate, Metric, SessionScore};
+use tmolus::metric::{
+    CpErrorRate, Der, DerOverlap, DerScore, ErrorRate, Metric, SessionScore, TcpErrorRate,
+    check_collar_is_used,
+};
 use tmolus::model::Counts;
 use tmolus::report::{self, Report, Total, session_score_json, total_json};
 use tmolus::text::{CerSpace, Normalizer};
@@ -38,6 +41,9 @@ pub struct ScoreArgs {
     /// CER で空白を数えるか
     #[arg(long, value_enum, default_value = "ignore")]
     cer_space: CerSpaceArg,
+    /// tcp 系で hyp の token の時刻を前後に広げる秒数。tcp 系を選んだときは必須。DER には効かない（DER は --der-collar-width）
+    #[arg(long)]
+    collar: Option<f64>,
     /// DER の collar の全幅（秒）。ref の発話の境界の前後に半分ずつを採点から外す
     #[arg(long, default_value_t = 0.0)]
     der_collar_width: f64,
@@ -62,6 +68,8 @@ pub(crate) enum MetricArg {
     Cer,
     Cpwer,
     Cpcer,
+    Tcpwer,
+    Tcpcer,
     Der,
 }
 
@@ -108,6 +116,38 @@ pub(crate) fn parse_normalizer(args: &[NormalizerArg]) -> Normalizer {
             .error(ErrorKind::ArgumentConflict, format!("--normalizer: {e}"))
             .exit()
     })
+}
+
+/// tcpWER（`words` が真）か tcpCER を作る。collar が無いか不正なら、引数の誤りとして 2 で終了する。
+pub(crate) fn tcp_metric(
+    words: bool,
+    normalizer: Normalizer,
+    cer_space: CerSpace,
+    collar: Option<f64>,
+) -> Box<dyn Metric> {
+    let metric = if words {
+        TcpErrorRate::tcpwer(normalizer, collar)
+    } else {
+        TcpErrorRate::tcpcer(normalizer, cer_space, collar)
+    };
+    let kind = if collar.is_none() {
+        ErrorKind::MissingRequiredArgument
+    } else {
+        ErrorKind::ValueValidation
+    };
+    match metric {
+        Ok(m) => Box::new(m),
+        Err(e) => Cli::command().error(kind, format!("--collar: {e}")).exit(),
+    }
+}
+
+/// `--collar` を渡したのに tcp 系の指標が無ければ、引数の誤りとして 2 で終了する。
+pub(crate) fn check_collar(collar: Option<f64>, metrics: &[&dyn Metric]) {
+    if let Err(e) = check_collar_is_used(collar, metrics.iter().map(|m| m.name())) {
+        Cli::command()
+            .error(ErrorKind::ArgumentConflict, format!("--collar: {e}"))
+            .exit()
+    }
 }
 
 /// file を読んで採点し、結果を標準出力に出す。
@@ -157,6 +197,8 @@ pub fn run(args: &ScoreArgs) -> Result<(), Box<dyn std::error::Error>> {
                 MetricArg::Cer => Box::new(ErrorRate::cer(normalizer, cer_space)),
                 MetricArg::Cpwer => Box::new(CpErrorRate::cpwer(normalizer)),
                 MetricArg::Cpcer => Box::new(CpErrorRate::cpcer(normalizer, cer_space)),
+                MetricArg::Tcpwer => tcp_metric(true, normalizer, cer_space, args.collar),
+                MetricArg::Tcpcer => tcp_metric(false, normalizer, cer_space, args.collar),
                 // DER の引数は、DER を選んだときだけ検証する
                 MetricArg::Der => {
                     let der = Der::new(args.der_collar_width, der_overlap).unwrap_or_else(|e| {
@@ -176,6 +218,7 @@ pub fn run(args: &ScoreArgs) -> Result<(), Box<dyn std::error::Error>> {
         })
         .collect();
     let metrics: Vec<&dyn Metric> = metrics.iter().map(Box::as_ref).collect();
+    check_collar(args.collar, &metrics);
 
     let mut report = report::evaluate(&reference, &hypothesis, &metrics)?;
     report.warnings.splice(0..0, load_warnings);
