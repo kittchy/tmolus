@@ -99,9 +99,17 @@ pub(super) fn check_column<'a>(value: &'a str, key: &str, index: usize) -> Resul
     Ok(value)
 }
 
-/// 書き出しで必ず要る時刻を取り出す。
-pub(super) fn required_time(time: Option<Time>, key: &str, index: usize) -> Result<Time> {
-    time.ok_or_else(|| Error::Format(format!("segment {index}: missing key `{key}`")))
+/// 書き出しで必ず要る始まりと終わりの時刻を取り出す。終わりが始まりより前なら error。
+pub(super) fn required_span(seg: &Segment, index: usize) -> Result<(Time, Time)> {
+    let missing = |key: &str| Error::Format(format!("segment {index}: missing key `{key}`"));
+    let start = seg.start_time.ok_or_else(|| missing("start_time"))?;
+    let end = seg.end_time.ok_or_else(|| missing("end_time"))?;
+    if end < start {
+        return Err(Error::Format(format!(
+            "segment {index}: end_time is before start_time"
+        )));
+    }
+    Ok((start, end))
 }
 
 /// 書き出しで必ず要る話者を取り出す。

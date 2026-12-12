@@ -6,8 +6,8 @@ use std::fmt::Write as _;
 use serde_json::Map;
 
 use super::text::{self, Source};
+use crate::Result;
 use crate::model::{Segment, Time};
-use crate::{Error, Result};
 
 /// RTTM の文字列を読む。`SPEAKER` 以外の type の行は飛ばし、その行数を一緒に返す。
 pub(super) fn parse(input: &str, src: Source<'_>) -> Result<(Vec<Segment>, usize)> {
@@ -58,13 +58,7 @@ pub(super) fn to_string(segments: &[Segment]) -> Result<String> {
         let session = text::check_column(&seg.session_id, "session_id", i)?;
         let channel = text::channel(seg, i)?;
         let speaker = text::required_speaker(seg, i)?;
-        let start = text::required_time(seg.start_time, "start_time", i)?;
-        let end = text::required_time(seg.end_time, "end_time", i)?;
-        if end < start {
-            return Err(Error::Format(format!(
-                "segment {i}: end_time is before start_time"
-            )));
-        }
+        let (start, end) = text::required_span(seg, i)?;
         let duration = Time::from_micros(end.as_micros() - start.as_micros());
         // String への書き込みは失敗しない
         let _ = writeln!(
@@ -80,6 +74,7 @@ pub(super) fn to_string(segments: &[Segment]) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Error;
 
     #[test]
     fn speaker_lines_become_segments() {

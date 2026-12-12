@@ -60,8 +60,7 @@ pub(super) fn to_string(segments: &[Segment]) -> Result<String> {
         let session = text::check_column(&seg.session_id, "session_id", i)?;
         let channel = text::channel(seg, i)?;
         let speaker = text::required_speaker(seg, i)?;
-        let start = text::required_time(seg.start_time, "start_time", i)?;
-        let end = text::required_time(seg.end_time, "end_time", i)?;
+        let (start, end) = text::required_span(seg, i)?;
         let words = seg.words.as_deref().unwrap_or("");
         if words.contains(['\n', '\r']) {
             return Err(Error::Format(format!(
@@ -162,12 +161,15 @@ mod tests {
     fn write_rejects_what_stm_cannot_hold() {
         let base = parse("s 1 A 0 1 a\n", Source(None)).unwrap().0;
         type Change = fn(&mut Segment);
-        let cases: [(&str, Change); 6] = [
+        let cases: [(&str, Change); 7] = [
             ("`session_id`", |s| s.session_id = "a b".into()),
             ("`speaker`", |s| s.speaker = Some(String::new())),
             ("missing key `speaker`", |s| s.speaker = None),
             ("missing key `start_time`", |s| s.start_time = None),
             ("line break", |s| s.words = Some("a\nb".into())),
+            ("before start_time", |s| {
+                s.start_time = Some(Time::from_micros(2_000_000))
+            }),
             ("`channel`", |s| {
                 s.extra.insert("channel".into(), true.into());
             }),
