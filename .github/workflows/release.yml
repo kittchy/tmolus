@@ -122,7 +122,6 @@ jobs:
           path: dist
 
   # compiler の無い環境で、build 済みの wheel だけを使って install できることを確かめる。
-  # aarch64 は private repo で使える arm の runner が無いため、install の確認をしていない。
   test-wheels:
     name: install 確認 (${{ matrix.name }})
     needs: [linux, macos, windows]
@@ -136,6 +135,12 @@ jobs:
             image: python:3.12-slim
           - name: musllinux x86_64
             runner: ubuntu-latest
+            image: python:3.12-alpine
+          - name: manylinux aarch64
+            runner: ubuntu-24.04-arm
+            image: python:3.12-slim
+          - name: musllinux aarch64
+            runner: ubuntu-24.04-arm
             image: python:3.12-alpine
           - name: macos x86_64
             runner: macos-15-intel
