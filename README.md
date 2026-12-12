@@ -5,17 +5,14 @@
 **誰が、いつ、何を言ったか。会議の音声認識を 1 回の呼び出しで評価する。**
 
 [![CI](https://github.com/kittchy/tmolus/actions/workflows/ci.yml/badge.svg)](https://github.com/kittchy/tmolus/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/tmolus)](https://pypi.org/project/tmolus/)
+[![crates.io](https://img.shields.io/crates/v/tmolus)](https://crates.io/crates/tmolus)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
 [![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
-[![Rust](https://img.shields.io/badge/core-Rust-B7410E?logo=rust&logoColor=white)](crates/tmolus-core)
 
-WER / CER ・ cpWER / cpCER ・ tcpWER / tcpCER ・ DER
+WER / CER ・ cpWER / cpCER
 
 </div>
-
-> [!WARNING]
-> 開発中です。まだ PyPI にも crates.io にも出していません。
-> 下に書いた API と CLI は設計上の予定です（[DD](docs/dd.html)）。
 
 ## なぜ作るのか
 
@@ -25,28 +22,35 @@ WER / CER ・ cpWER / cpCER ・ tcpWER / tcpCER ・ DER
 | 測りたいもの | いま使う道具 | 困ること |
 | --- | --- | --- |
 | 文字の誤り | sclite、jiwer | 話者と時刻を扱わない |
-| 話者つきの誤り | MeetEval | install のたびに C++ の build が走る |
+| 話者つきの誤り | MeetEval | PyPI に wheel が無く、install のたびに C++ の build が走る |
 | 話者分離の誤り | pyannote.metrics、md-eval | 必須依存が多い。collar の意味がツールで 2 倍違う |
 
 tmolus は、これを 1 つの package にまとめます。
 
 - **1 行で入る。** `uv add tmolus` だけ。compiler も必須依存も要りません（core は Rust、wheel は abi3）。
-- **1 回で全部測る。** 同じ入力から CER、cpCER、tcpCER、DER をまとめて出します。
-- **条件が数字に付いてくる。** 正規化、文字の単位、collar を 1 行の signature として結果に付けます。
+- **条件が数字に付いてくる。** 正規化と文字の単位を 1 行の signature として結果に付けます。
 - **数字から原因に戻れる。** 誤りの位置を、元の発話に戻れる形で出します。
 - **日本語の CER を標準で扱う。** 空白で区切る前処理は要りません。
 - **数値は MeetEval 0.4.3 に合わせる。** 新しい定義は作らず、同じ数字を軽く出します。
 
-## 指標を並べると、原因が見える
+0.1.0 で測れるのは WER、CER、cpWER、cpCER です。時刻と話者分離の指標は、まだありません（[0.1.0 に無いもの](#010-に無いもの)）。
 
-| 指標の出方 | 読み取れること |
+## install
+
+| 使い方 | command |
 | --- | --- |
-| CER は低いが cpCER が高い | 文字は合っている。発言者を取り違えている |
-| cpCER は低いが tcpCER が高い | 文字と発言者は合っている。時刻がずれている |
-| DER は低いが cpCER が高い | 誰がいつ話したかは合っている。認識した文字が誤っている |
-| cpCER は低いが DER が高い | 内容と発言者は合っている。発話の区間の切り方が粗い |
+| Python | `uv add tmolus`（または `pip install tmolus`） |
+| CLI | `cargo install tmolus-cli`（binary 名は `tmolus`） |
+| Rust の library | `cargo add tmolus` |
 
-## 使い方（予定）
+Python の wheel には CLI は入っていません。
+
+crate 名と directory 名は違います。計算の crate `tmolus` は `crates/tmolus-core` に、CLI の crate `tmolus-cli` は `crates/tmolus-cli` にあります。
+
+## 使い方
+
+下の例は、repo の [`examples/`](examples) にある 2 session の入力で動きます。
+`mtg-001` は、hyp が 3 つ目の発話（A の「資料は送ります」）を別の話者 `spk1` にしている例です。文字はほぼ合っているので CER は低く、話者の取り違えで cpCER が上がります。
 
 ### Python
 
@@ -54,24 +58,79 @@ tmolus は、これを 1 つの package にまとめます。
 import tmolus
 
 result = tmolus.evaluate(
-    "ref.seglst.json",
-    "hyp.seglst.json",
-    metrics=["cer", "cpcer", "tcpcer", "der"],
-    collar=5,
+    "examples/ref.seglst.json",
+    "examples/hyp.seglst.json",
+    metrics=["cer", "cpcer"],
 )
-print(result["tcpcer"])  # 全体の値
+print(result["cpcer"].rate)  # 0.3114754098360656（全体の値）
+print(result["cpcer"].signature)  # cpCER | tok=char | norm=none | tmolus 0.1.0
 for s in result.sessions:  # session ごとの内訳
-    print(s)
+    print(s["session_id"], s["cpcer"]["rate"], s["cpcer"]["assignment"])
+print(result.warnings)  # 採点は続けたが知らせたい事柄（str の list）
 
 tmolus.cer("きょうはいい天気", "きょうはいい天気だ")
+# Score(rate=0.125, errors=1, n=8, substitutions=0, deletions=0, insertions=1)
 ```
+
+- `evaluate` の `metrics` に選べるのは `"wer"`、`"cer"`、`"cpwer"`、`"cpcer"` です。
+- 全体の値（`result["cpcer"]`）は、全 session の件数を足してから割った率です。
+- 話者の対応（ref の話者 → hyp の話者）は、`sessions` の cp 系の内訳にだけ載ります。`unmatched_ref`、`unmatched_hyp` は相手のいない話者です。
+- `result.to_dict()` は `{"metrics", "sessions", "warnings"}` の `dict` を、`result.to_json()` は同じ中身の JSON を返します。
+- ref の token 数が 0 のとき、`rate` は `None` です（件数は返します）。
+
+入力には、file の path のほかに、`tmolus.load()` で読んだ `Segments`、SegLST と同じ形の `list[dict]`、session の id と文字列の `dict` も渡せます。
+
+```python
+tmolus.evaluate({"s1": "a b c"}, {"s1": "a x c"}, metrics=["wer"])["wer"].rate  # 0.333…
+```
+
+誤りの位置は `align()` で取り出せます。
+
+```python
+alignments = tmolus.align("examples/ref.seglst.json", "examples/hyp.seglst.json", metric="cpcer")
+a = alignments[0]
+print(a.session_id, a.assignment)  # mtg-001 {'A': 'spk0', 'B': 'spk1'}
+print(next(op for op in a.ops if op["op"] != "match"))  # 最初の誤り
+# {'op': 'sub', 'ref': [0, 14], 'hyp': [0, 14], 'ref_token': 'っ', 'hyp_token': 'か'}
+```
+
+`ref` と `hyp` の組は、session の中での segment の番号（入力の順）と、その segment の中での token の番号です。形式の詳細は [DD 8 章](docs/dd.html#align-json) にあります。
 
 ### CLI
 
 ```console
-$ tmolus score ref.seglst.json hyp.seglst.json --metrics cer,cpcer,tcpcer,der --collar 5
-$ tmolus align ref.seglst.json hyp.seglst.json --metric cpcer --only-errors
+$ tmolus score examples/ref.seglst.json examples/hyp.seglst.json --metrics cer,cpcer
+metric    rate  errors   n  sub  del  ins
+cer      8.20%       5  61    2    2    1
+cpcer   31.15%      19  61    2    9    8
+
+cer    CER | tok=char | norm=none | tmolus 0.1.0
+cpcer  cpCER | tok=char | norm=none | tmolus 0.1.0
 ```
+
+`--per-session` で session ごとの行も出ます。`--format json` で JSON になります。
+
+```console
+$ tmolus align examples/ref.seglst.json examples/hyp.seglst.json --metric cpcer --only-errors
+mtg-001   cpCER 55.2%   (S 1 / D 8 / I 7 / N 29)
+ 0.0s A     来週の定例って何時からでした[っ→か][-け-]
+ 5.3s A     [-資料は送ります-]
+ 5.4s spk1  {+資料は送ります+}
+
+mtg-002   cpCER 9.4%   (S 1 / D 1 / I 1 / N 32)
+ 0.0s C  [t→T]hebudgetisready{+.+}
+ 2.6s D  great[-,-]sendittome
+
+cpCER | tok=char | norm=none | tmolus 0.1.0
+```
+
+`[a→b]` は置換、`[-a-]` は削除、`{+a+}` は挿入です。`--session` で 1 session だけ、`--format json` で JSON を出します。
+
+```console
+$ tmolus convert examples/ref.seglst.json ref.jsonl
+```
+
+`convert` は SegLST と JSONL を相互に変換します。読み込み時と同じ検証を通します。
 
 ### 正規化
 
@@ -87,11 +146,11 @@ $ tmolus align ref.seglst.json hyp.seglst.json --metric cpcer --only-errors
 適用の順は、指定の順に依らず `nfkc` → `lower` → `punct` です。signature には `norm=nfkc+lower+punct` のように出ます。
 
 ```console
-$ tmolus score ref.seglst.json hyp.seglst.json --metrics wer,cpwer --normalizer nfkc,lower,punct
+$ tmolus score examples/ref.seglst.json examples/hyp.seglst.json --metrics wer,cpwer --normalizer nfkc,lower,punct
 ```
 
 ```python
-tmolus.wer(ref, hyp, normalizer="nfkc,lower,punct")
+tmolus.wer("Hello, World!", "hello world", normalizer="nfkc,lower,punct").rate  # 0.0
 ```
 
 Python の `normalizer` には関数も渡せます（signature は `norm=custom`）。
@@ -99,31 +158,93 @@ Python の `normalizer` には関数も渡せます（signature は `norm=custom
 ### 単語の区切り
 
 WER 系の指標は、Python の `str.isspace` が空白とする文字すべてで単語を区切ります（MeetEval と同じ）。tab や全角空白（U+3000）も区切りです。
+日本語の WER は、空白で分かち書きした text を渡してください。形態素解析は tmolus に入っていません。
 
-jiwer 4.0.0 は半角 space だけで区切ります（2 文字以上続く空白は 1 つにまとめます）。そのため、tab や全角空白が 1 つだけ挟まった `a\tb` は、jiwer では 1 単語、tmolus では 2 単語になり、WER が合いません。jiwer の数字と比べるときは、入力の空白を半角 space に揃えてください。
+### CER の空白
 
-### signature
+CER 系の指標は、既定では空白を数えません（signature は `tok=char`）。
+`--cer-space count`（Python は `cer_space="count"`）で空白も 1 文字として数えます（signature は `tok=char+space`）。
+このとき、発話の両端の空白は数えず、間の空白は続いていても 1 つずつ数えます。jiwer 4.0.0 の CER と同じです。
 
-結果に影響する設定は、既定値のままでも必ず出します。
+### signature の読み方
+
+結果に影響する設定は、既定値のままでも必ず出します。数字を比べるときは、signature が同じかを先に確かめてください。
 
 ```text
-tcpCER | tok=char | norm=nfkc | collar=5.0s | tmolus 0.1.0
-DER    | collar=0.50s(±0.25s) | overlap=include | tmolus 0.1.0
+cpCER | tok=char+space | norm=nfkc+lower | tmolus 0.1.0
 ```
 
-> [!NOTE]
-> DER の collar は、pyannote.metrics と同じ「全幅の秒数」です。
-> md-eval の `-c 0.25` を再現するときは `der_collar_width=0.5` と書きます。
+| 欄 | 意味 |
+| --- | --- |
+| 1 つ目 | 指標の名前 |
+| `tok` | token の単位。`word`（空白で区切る）、`char`（空白を除いた文字）、`char+space`（空白も数える文字） |
+| `norm` | 正規化。`none`、`+` でつないだ名前、関数なら `custom` |
+| 最後 | tmolus の版 |
+
+指標の定義は [DD 5 章](docs/dd.html#metrics) にあります。
 
 ## 入力
 
-[SegLST](https://github.com/fgnt/meeteval) を中心に、JSONL、STM、RTTM、CTM を読みます。形式は拡張子で決めます。
+0.1.0 で読めるのは [SegLST](https://github.com/fgnt/meeteval) と JSONL です。CLI は拡張子（`.seglst.json`、`.jsonl`）で形式を決めます。
 
 ```json
 {"session_id": "mtg-001", "speaker": "A",
  "start_time": 12.30, "end_time": 15.82,
  "words": "えっと来週の定例って何時からでしたっけ"}
 ```
+
+`speaker` は cp 系の指標で、`start_time` は発話を並べるのに使います。`words` は文字列です（単語ごとの時刻を持つ list は、まだ読めません）。
+
+## 他のツールとの違い
+
+同じ入力でも、ツールによって数え方が違います。下の表は、各ツールの公式の source と文書を読んで確かめた違いです。
+
+| | tmolus 0.1.0 | jiwer 4.0.0 | MeetEval 0.4.3 | ESPnet（v.202612 の `asr.sh`） |
+| --- | --- | --- | --- | --- |
+| 指標 | WER、CER、cpWER、cpCER | WER、CER（MER、WIL、WIP も） | WER、cpWER、ORC WER、MIMO WER、tcpWER など。CER は無い | WER、CER、TER（BPE の token） |
+| 話者の扱い | cp 系は session ごとに話者を 1 対 1 で対応させる（Hungarian 法） | 扱わない | cp 系は session ごとに話者を 1 対 1 で対応させる（tmolus はこれに合わせている） | 扱わない。複数話者の分離 model では、発話ごとに出力と ref の最良の順列を選ぶ |
+| alignment の cost（一致・挿入・削除・置換） | 0・1・1・1 | 0・1・1・1（rapidfuzz の Levenshtein） | 0・1・1・1（kaldialign） | 0・3・3・4（sclite） |
+| 単語の区切り | `str.isspace` の空白すべて | 半角 space だけ（続く空白は 1 つにまとめる） | `str.split()`（空白すべて） | `str.split()` で区切り直して半角 space でつなぐ |
+| CER の空白 | 既定は数えない。`count` で、両端を除き 1 つずつ数える | 両端を除き 1 つずつ数える | ― | 単語の間を `<space>` という 1 token として数える。続く空白は 1 つにまとめる |
+| 既定の正規化 | なし | なし（空白の整理だけ） | なし。`--normalizer` で `lower,rm(.?!,)`、`chime6` などを選べる | recipe の `cleaner`（既定 `none`）と、非言語記号の除去 |
+| ref が空のときの率 | `None` | 挿入数 | `None` | 確かめていない |
+| install | abi3 の wheel | pure Python（rapidfuzz に依存） | sdist だけ。install 時に Cython と C++ の build が走る | toolkit 全体と SCTK（sclite） |
+
+tmolus と数字が一致するもの:
+
+- **jiwer**: WER と CER（`cer_space="count"`）の件数。[`tests/parity/jiwer/`](tests/parity/jiwer) で確かめています。
+- **MeetEval**: cpWER の件数、内訳、話者の対応。[`tests/parity/meeteval-cpwer/`](tests/parity/meeteval-cpwer) で、MeetEval の example と AMI の 1 会議を使って確かめています。
+
+一致しない条件と理由は [`tests/parity/README.md` の「分かっている差」](tests/parity/README.md#分かっている差) にあります。主なものは次のとおりです。
+
+- **jiwer と単語の区切り**: tab や全角空白が 1 つだけ挟まった `a\tb` は、jiwer では 1 単語、tmolus では 2 単語です。jiwer と比べるときは、入力の空白を半角 space に揃えてください。
+- **jiwer と ref が空のとき**: jiwer は挿入数を率として返し、tmolus は `None` を返します。件数は同じです。
+- **MeetEval の WER**: MeetEval の WER は、1 session に発話が 2 つ以上あると error にします。tmolus は `start_time` の順につないで比べます。
+- **ESPnet（sclite）**: alignment の cost が違うので、S / D / I の内訳が合わないことがあります。CER では、続く空白を 1 つにまとめる点も違います。ESPnet とは数字を突き合わせていません。
+
+出典:
+[jiwer 4.0.0 の transformations.py](https://github.com/jitsi/jiwer/blob/v4.0.0/src/jiwer/transformations.py)、
+[process.py](https://github.com/jitsi/jiwer/blob/v4.0.0/src/jiwer/process.py)、
+[MeetEval 0.4.3 の README](https://github.com/fgnt/meeteval/blob/v0.4.3/README.md)、
+[normalizer.py](https://github.com/fgnt/meeteval/blob/v0.4.3/meeteval/wer/normalizer.py)、
+[preprocess.py](https://github.com/fgnt/meeteval/blob/v0.4.3/meeteval/wer/preprocess.py)、
+[PyPI の meeteval 0.4.3](https://pypi.org/project/meeteval/0.4.3/#files)、
+[ESPnet の asr.sh](https://github.com/espnet/espnet/blob/v.202612/egs2/TEMPLATE/asr1/asr.sh)、
+[tokenize_text.py](https://github.com/espnet/espnet/blob/v.202612/espnet2/bin/tokenize_text.py)、
+[char_tokenizer.py](https://github.com/espnet/espnet/blob/v.202612/espnet2/text/char_tokenizer.py)、
+[eval_perm_free_error.py](https://github.com/espnet/espnet/blob/v.202612/egs2/TEMPLATE/asr1/pyscripts/utils/eval_perm_free_error.py)、
+[sclite の文書](https://github.com/usnistgov/SCTK/blob/master/doc/sclite.htm)
+
+## 0.1.0 に無いもの
+
+次のものは、まだありません。設計は [PRD](docs/prd.html) と [DD](docs/dd.html) にあります。
+
+- tcpWER / tcpCER（時刻つきの指標）
+- DER（話者分離の指標）
+- STM、RTTM、CTM、Lhotse の読み込み
+- 単語ごとの時刻を持つ入力
+- 信頼区間
+- HTML のレポート
 
 ## 構成
 
@@ -144,6 +265,8 @@ tmolus/
 │   └── tmolus-py/     # Python binding
 ├── python/tmolus/     # Python package と型 stub
 ├── tests/python/      # Python の test
+├── tests/parity/      # 他のツールとの突き合わせの data
+├── examples/          # README の例の入力
 └── docs/              # PRD と DD
 ```
 
