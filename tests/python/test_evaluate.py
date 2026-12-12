@@ -123,7 +123,7 @@ def test_errors() -> None:
     with pytest.raises(tmolus.ConfigError):
         tmolus.evaluate(REF, HYP, metrics=[])
     with pytest.raises(tmolus.ConfigError):
-        tmolus.evaluate(REF, HYP, metrics=["wer"], normalizer="lower")  # type: ignore[arg-type]
+        tmolus.evaluate(REF, HYP, metrics=["wer"], normalizer="upper")
     with pytest.raises(tmolus.ConfigError):
         tmolus.cer("a", "b", cer_space="all")  # type: ignore[arg-type]
     with pytest.raises(tmolus.ConfigError):
@@ -146,6 +146,27 @@ def test_errors() -> None:
         tmolus.evaluate(1, HYP, metrics=["wer"])  # type: ignore[arg-type]
     with pytest.raises(TypeError):
         tmolus.wer("a", "b", normalizer=lambda s: 1)  # type: ignore[arg-type, return-value]
+
+
+def test_builtin_normalizers_combine() -> None:
+    # 全角の WORLD
+    ref, hyp = "Hello, \uff37\uff2f\uff32\uff2c\uff24.", "hello world"
+    assert tmolus.wer(ref, hyp).errors == 2
+    # 名前の順に依らず nfkc → lower → punct の順に適用し、signature もその順に出す
+    score = tmolus.wer(ref, hyp, normalizer="punct,lower,nfkc")
+    assert score.errors == 0
+    assert "norm=nfkc+lower+punct" in score.signature
+    assert "norm=lower" in tmolus.wer("A", "a", normalizer="lower").signature
+    assert tmolus.wer("a.", "a", normalizer="punct").errors == 0
+    # 今までの指定もそのまま使える
+    assert "norm=nfkc" in tmolus.wer("\uff21", "A", normalizer="nfkc").signature
+    assert "norm=none" in tmolus.wer("a", "a", normalizer="none").signature
+
+
+@pytest.mark.parametrize("name", ["none,lower", "lower,", "", "nfkc, lower"])
+def test_invalid_normalizer_names(name: str) -> None:
+    with pytest.raises(tmolus.ConfigError):
+        tmolus.wer("a", "a", normalizer=name)
 
 
 def test_normalizer_exception_propagates() -> None:

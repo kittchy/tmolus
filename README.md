@@ -75,7 +75,7 @@ $ tmolus align ref.seglst.json hyp.seglst.json --metric cpcer --only-errors
 
 ### 正規化
 
-既定は `none`（何もしない）です。CLI の `--normalizer` は `,` で区切って組み合わせられます。
+既定は `none`（何もしない）です。CLI の `--normalizer` と Python の `normalizer` は、`,` で区切って組み合わせられます。
 
 | 名前 | 内容 |
 | --- | --- |
@@ -90,7 +90,11 @@ $ tmolus align ref.seglst.json hyp.seglst.json --metric cpcer --only-errors
 $ tmolus score ref.seglst.json hyp.seglst.json --metrics wer,cpwer --normalizer nfkc,lower,punct
 ```
 
-Python の `normalizer` に渡せるのは `"none"`、`"nfkc"`、関数です（関数の signature は `norm=custom`）。`lower` と `punct` は CLI だけです。
+```python
+tmolus.wer(ref, hyp, normalizer="nfkc,lower,punct")
+```
+
+Python の `normalizer` には関数も渡せます（signature は `norm=custom`）。
 
 ### 単語の区切り
 
