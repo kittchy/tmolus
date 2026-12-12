@@ -1,0 +1,472 @@
+//! cost が S、D、I とも 1 の Levenshtein。表は対角線の近くの帯だけを計算する（Ukkonen）。
+//!
+//! 内訳の選び方は kaldialign 0.12.0 の `LevenshteinEditDistance` と同じにする。
+//! 各マスで、置換（一致）の cost が削除と挿入の両方より小さければ置換、
+//! そうでなく削除が挿入より小さければ削除、それ以外は挿入を選ぶ。
+//! 同点では置換より挿入と削除を、削除より挿入を選ぶことになる。
+
+use super::Alignment;
+use crate::model::{Counts, Op};
+
+/// 帯の外のマスの cost。足しても溢れない大きさにする。
+const INF: u32 = u32::MAX / 2;
+
+/// 誤りの件数だけを求める。表は帯の 2 行ぶんだけ持つ。
+pub fn counts(reference: &[u32], hypothesis: &[u32]) -> Counts {
+    let cell = with_growing_band(reference, hypothesis, |band| {
+        forward_counts(reference, hypothesis, band)
+    });
+    Counts {
+        n: reference.len() as u64,
+        sub: u64::from(cell.sub),
+        del: u64::from(cell.del),
+        ins: u64::from(cell.ins),
+    }
+}
+
+/// 編集操作の列まで求める。帯の中だけ、各マスでどこから来たかを記録する。
+pub fn align(reference: &[u32], hypothesis: &[u32]) -> Alignment {
+    let (band, dirs) = with_growing_band(reference, hypothesis, |band| {
+        let (cost, dirs) = forward_dirs(reference, hypothesis, band);
+        (cost, (band, dirs))
+    });
+    Alignment {
+        ops: trace_back(reference, hypothesis, band, &dirs),
+    }
+}
+
+/// 帯。行 `r` では列 `h` が `r + lo ..= r + hi` の範囲だけを計算する。
+#[derive(Debug, Clone, Copy)]
+struct Band {
+    lo: i64,
+    hi: i64,
+}
+
+impl Band {
+    /// 誤りの総数が `t` 以下の経路をすべて含む帯を作る。
+    ///
+    /// 対角線から `d = h - r` だけ離れたマスを通る経路の cost は、少なくとも
+    /// `|d| + |delta - d|` になる（`delta` は長さの差）。これが `t` 以下の `d` を含める。
+    fn new(t: u64, delta: i64) -> Self {
+        let extra = (t.saturating_sub(delta.unsigned_abs()) / 2) as i64;
+        Self {
+            lo: delta.min(0) - extra,
+            hi: delta.max(0) + extra,
+        }
+    }
+
+    fn width(self) -> usize {
+        (self.hi - self.lo + 1) as usize
+    }
+
+    /// 行 `r` で計算する列の範囲。
+    fn columns(self, r: usize, n: usize) -> std::ops::Range<usize> {
+        let start = (r as i64 + self.lo).max(0);
+        let end = (r as i64 + self.hi + 1).min(n as i64 + 1).max(start);
+        start as usize..end as usize
+    }
+
+    /// 行 `r`、列 `h` のマスの、行の中での番号。
+    fn index(self, r: usize, h: usize) -> usize {
+        (h as i64 - r as i64 - self.lo) as usize
+    }
+
+    /// 行 `r`、列 `h` のマスが帯の中にあれば `true` を返す。
+    fn contains(self, r: usize, h: usize) -> bool {
+        let d = h as i64 - r as i64;
+        self.lo <= d && d <= self.hi
+    }
+}
+
+/// 帯を広げながら計算し、総数が帯の想定に収まった結果を返す。
+///
+/// 帯の外を `INF` とみなして求めた総数が `t` 以下なら、最適な経路はすべて帯の中にあり、
+/// 帯の中の最適な経路上のマスの値も正しい。だから内訳も帯なしの計算と一致する。
+fn with_growing_band<T>(
+    reference: &[u32],
+    hypothesis: &[u32],
+    mut run: impl FnMut(Band) -> (u32, T),
+) -> T {
+    let delta = hypothesis.len() as i64 - reference.len() as i64;
+    let max = (reference.len() + hypothesis.len()) as u64;
+    let mut t = delta.unsigned_abs().max(8);
+    loop {
+        let (cost, result) = run(Band::new(t, delta));
+        if u64::from(cost) <= t || t >= max {
+            return result;
+        }
+        t = (t * 2).min(max);
+    }
+}
+
+/// 1 マスの cost と、そこまでの内訳。
+#[derive(Debug, Clone, Copy)]
+struct Cell {
+    cost: u32,
+    sub: u32,
+    del: u32,
+    ins: u32,
+}
+
+const INF_CELL: Cell = Cell {
+    cost: INF,
+    sub: 0,
+    del: 0,
+    ins: 0,
+};
+
+/// どのマスから来たか。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Dir {
+    /// 左上（一致または置換）
+    Diag,
+    /// 上（削除）
+    Up,
+    /// 左（挿入）
+    Left,
+}
+
+/// kaldialign と同じ規則で、3 つの候補から 1 つを選ぶ。
+fn choose(diag: u32, up: u32, left: u32) -> Dir {
+    if diag < up && diag < left {
+        Dir::Diag
+    } else if up < left {
+        Dir::Up
+    } else {
+        Dir::Left
+    }
+}
+
+/// 帯の 2 行ぶんで前から計算し、終点の cost と内訳を返す。
+fn forward_counts(reference: &[u32], hypothesis: &[u32], band: Band) -> (u32, Cell) {
+    let (m, n) = (reference.len(), hypothesis.len());
+    let w = band.width();
+    let mut prev = vec![INF_CELL; w];
+    let mut cur = vec![INF_CELL; w];
+    for r in 0..=m {
+        cur.fill(INF_CELL);
+        for h in band.columns(r, n) {
+            let j = band.index(r, h);
+            cur[j] = if r == 0 {
+                Cell {
+                    cost: h as u32,
+                    ins: h as u32,
+                    ..INF_CELL
+                }
+            } else if h == 0 {
+                Cell {
+                    cost: r as u32,
+                    del: r as u32,
+                    ..INF_CELL
+                }
+            } else {
+                // 左上は前の行の同じ番号、上は前の行の次の番号、左は同じ行の前の番号
+                let diag = prev[j];
+                let up = if j + 1 < w { prev[j + 1] } else { INF_CELL };
+                let left = if j > 0 { cur[j - 1] } else { INF_CELL };
+                let mismatch = reference[r - 1] != hypothesis[h - 1];
+                let diag_cost = diag.cost + u32::from(mismatch);
+                match choose(diag_cost, up.cost + 1, left.cost + 1) {
+                    Dir::Diag => Cell {
+                        cost: diag_cost,
+                        sub: diag.sub + u32::from(mismatch),
+                        ..diag
+                    },
+                    Dir::Up => Cell {
+                        cost: up.cost + 1,
+                        del: up.del + 1,
+                        ..up
+                    },
+                    Dir::Left => Cell {
+                        cost: left.cost + 1,
+                        ins: left.ins + 1,
+                        ..left
+                    },
+                }
+            };
+        }
+        std::mem::swap(&mut prev, &mut cur);
+    }
+    let cell = if band.contains(m, n) {
+        prev[band.index(m, n)]
+    } else {
+        INF_CELL
+    };
+    (cell.cost, cell)
+}
+
+/// 帯の中で前から計算し、終点の cost と各マスの向きを返す。向きは行ごとに `width` 個並ぶ。
+fn forward_dirs(reference: &[u32], hypothesis: &[u32], band: Band) -> (u32, Vec<Dir>) {
+    let (m, n) = (reference.len(), hypothesis.len());
+    let w = band.width();
+    let mut dirs = vec![Dir::Diag; (m + 1) * w];
+    let mut prev = vec![INF; w];
+    let mut cur = vec![INF; w];
+    for r in 0..=m {
+        cur.fill(INF);
+        for h in band.columns(r, n) {
+            let j = band.index(r, h);
+            let (cost, dir) = if r == 0 {
+                (h as u32, Dir::Left)
+            } else if h == 0 {
+                (r as u32, Dir::Up)
+            } else {
+                let diag = prev[j] + u32::from(reference[r - 1] != hypothesis[h - 1]);
+                let up = if j + 1 < w { prev[j + 1] } else { INF } + 1;
+                let left = if j > 0 { cur[j - 1] } else { INF } + 1;
+                let dir = choose(diag, up, left);
+                let cost = match dir {
+                    Dir::Diag => diag,
+                    Dir::Up => up,
+                    Dir::Left => left,
+                };
+                (cost, dir)
+            };
+            cur[j] = cost;
+            dirs[r * w + j] = dir;
+        }
+        std::mem::swap(&mut prev, &mut cur);
+    }
+    let cost = if band.contains(m, n) {
+        prev[band.index(m, n)]
+    } else {
+        INF
+    };
+    (cost, dirs)
+}
+
+/// 終点から向きをたどり、先頭からの編集操作の列にする。
+fn trace_back(reference: &[u32], hypothesis: &[u32], band: Band, dirs: &[Dir]) -> Vec<Op> {
+    let w = band.width();
+    let (mut r, mut h) = (reference.len(), hypothesis.len());
+    let mut ops = Vec::with_capacity(r.max(h));
+    while r > 0 || h > 0 {
+        let dir = if r == 0 {
+            Dir::Left
+        } else if h == 0 {
+            Dir::Up
+        } else {
+            dirs[r * w + band.index(r, h)]
+        };
+        match dir {
+            Dir::Diag => {
+                r -= 1;
+                h -= 1;
+                let (ri, hi) = (r as u32, h as u32);
+                ops.push(if reference[r] == hypothesis[h] {
+                    Op::Match { r: ri, h: hi }
+                } else {
+                    Op::Sub { r: ri, h: hi }
+                });
+            }
+            Dir::Up => {
+                r -= 1;
+                ops.push(Op::Del { r: r as u32 });
+            }
+            Dir::Left => {
+                h -= 1;
+                ops.push(Op::Ins { h: h as u32 });
+            }
+        }
+    }
+    ops.reverse();
+    ops
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// kaldialign の `LevenshteinEditDistance` をそのまま移した、帯なしの計算。
+    fn naive_counts(reference: &[u32], hypothesis: &[u32]) -> Counts {
+        let m = reference.len();
+        let mut e: Vec<Cell> = (0..=m)
+            .map(|r| Cell {
+                cost: r as u32,
+                sub: 0,
+                del: r as u32,
+                ins: 0,
+            })
+            .collect();
+        for &hyp in hypothesis {
+            let mut cur = e.clone();
+            cur[0].ins += 1;
+            cur[0].cost += 1;
+            for r in 1..=m {
+                let ins = e[r].cost + 1;
+                let del = cur[r - 1].cost + 1;
+                let mismatch = u32::from(hyp != reference[r - 1]);
+                let sub = e[r - 1].cost + mismatch;
+                cur[r] = if sub < ins && sub < del {
+                    Cell {
+                        cost: sub,
+                        sub: e[r - 1].sub + mismatch,
+                        ..e[r - 1]
+                    }
+                } else if del < ins {
+                    Cell {
+                        cost: del,
+                        del: cur[r - 1].del + 1,
+                        ..cur[r - 1]
+                    }
+                } else {
+                    Cell {
+                        cost: ins,
+                        ins: e[r].ins + 1,
+                        ..e[r]
+                    }
+                };
+            }
+            e = cur;
+        }
+        Counts {
+            n: m as u64,
+            sub: u64::from(e[m].sub),
+            del: u64::from(e[m].del),
+            ins: u64::from(e[m].ins),
+        }
+    }
+
+    /// 再現できる疑似乱数（xorshift）。
+    struct Rng(u64);
+
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+
+        fn below(&mut self, n: u64) -> u64 {
+            self.next() % n
+        }
+
+        /// 長さと語彙の大きさを乱数で決めた token 列。
+        fn tokens(&mut self, max_len: u64, vocab: u64) -> Vec<u32> {
+            let len = self.below(max_len + 1);
+            (0..len).map(|_| self.below(vocab) as u32).collect()
+        }
+
+        /// `base` を少しだけ変えた token 列。誤りの少ない、帯が狭く済む入力を作る。
+        fn mutate(&mut self, base: &[u32], vocab: u64, rate: u64) -> Vec<u32> {
+            let mut out = Vec::new();
+            for &t in base {
+                match self.below(100) {
+                    x if x < rate => {}
+                    x if x < 2 * rate => out.push(self.below(vocab) as u32),
+                    x if x < 3 * rate => {
+                        out.push(t);
+                        out.push(self.below(vocab) as u32);
+                    }
+                    _ => out.push(t),
+                }
+            }
+            out
+        }
+    }
+
+    fn check(reference: &[u32], hypothesis: &[u32]) {
+        let expected = naive_counts(reference, hypothesis);
+        assert_eq!(
+            counts(reference, hypothesis),
+            expected,
+            "{reference:?} {hypothesis:?}"
+        );
+        let alignment = align(reference, hypothesis);
+        assert_eq!(alignment.counts(), expected, "{reference:?} {hypothesis:?}");
+        assert_valid(&alignment.ops, reference, hypothesis);
+    }
+
+    /// 編集操作の列が ref と hyp の token を 1 回ずつ順に使い、一致と置換が正しいことを確かめる。
+    fn assert_valid(ops: &[Op], reference: &[u32], hypothesis: &[u32]) {
+        let (mut r, mut h) = (0u32, 0u32);
+        for op in ops {
+            match *op {
+                Op::Match { r: a, h: b } => {
+                    assert_eq!((a, b), (r, h));
+                    assert_eq!(reference[a as usize], hypothesis[b as usize]);
+                    (r, h) = (r + 1, h + 1);
+                }
+                Op::Sub { r: a, h: b } => {
+                    assert_eq!((a, b), (r, h));
+                    assert_ne!(reference[a as usize], hypothesis[b as usize]);
+                    (r, h) = (r + 1, h + 1);
+                }
+                Op::Del { r: a } => {
+                    assert_eq!(a, r);
+                    r += 1;
+                }
+                Op::Ins { h: b } => {
+                    assert_eq!(b, h);
+                    h += 1;
+                }
+            }
+        }
+        assert_eq!(
+            (r as usize, h as usize),
+            (reference.len(), hypothesis.len())
+        );
+    }
+
+    #[test]
+    fn empty_inputs() {
+        check(&[], &[]);
+        assert_eq!(align(&[], &[]).ops, []);
+        assert_eq!(counts(&[], &[]), Counts::default());
+    }
+
+    #[test]
+    fn one_side_empty() {
+        assert_eq!(
+            align(&[1, 2], &[]).ops,
+            [Op::Del { r: 0 }, Op::Del { r: 1 }]
+        );
+        assert_eq!(
+            align(&[], &[1, 2]).ops,
+            [Op::Ins { h: 0 }, Op::Ins { h: 1 }]
+        );
+        check(&[1, 2, 3], &[]);
+        check(&[], &[1, 2, 3]);
+    }
+
+    #[test]
+    fn identical() {
+        let tokens: Vec<u32> = (0..100).collect();
+        let ops = align(&tokens, &tokens).ops;
+        assert!(ops.iter().all(|op| matches!(op, Op::Match { .. })));
+        assert_eq!(counts(&tokens, &tokens).errors(), 0);
+    }
+
+    #[test]
+    fn breakdown_follows_kaldialign() {
+        // ref「あい」と hyp「いあ」。総数 2 で、kaldialign は置換より挿入と削除を選ぶ
+        let c = counts(&[0, 1], &[1, 0]);
+        assert_eq!(c.errors(), 2);
+        assert_eq!(c, naive_counts(&[0, 1], &[1, 0]));
+        check(&[0, 1], &[1, 0]);
+    }
+
+    #[test]
+    fn random_short_inputs_match_naive() {
+        let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
+        for _ in 0..3000 {
+            let vocab = 1 + rng.below(4);
+            let reference = rng.tokens(12, vocab);
+            let hypothesis = rng.tokens(12, vocab);
+            check(&reference, &hypothesis);
+        }
+    }
+
+    #[test]
+    fn random_long_inputs_with_few_errors_match_naive() {
+        let mut rng = Rng(0x2545_f491_4f6c_dd1d);
+        for i in 0..40 {
+            let vocab = 2 + rng.below(30);
+            let reference = rng.tokens(400, vocab);
+            let rate = 1 + (i % 10);
+            let hypothesis = rng.mutate(&reference, vocab, rate);
+            check(&reference, &hypothesis);
+        }
+    }
+}
