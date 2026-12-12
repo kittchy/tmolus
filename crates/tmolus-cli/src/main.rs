@@ -1,5 +1,79 @@
 //! tmolus の command line。
+//!
+//! 終了 code は、成功が 0、実行時の error が 1、引数の誤りが 2。
+//! 引数の誤り（形式が決まらない、未対応の形式を含む）は、file を読む前に 2 で終了する。
 
-fn main() {
-    println!("tmolus {}", env!("CARGO_PKG_VERSION"));
+mod convert;
+mod score;
+
+use std::path::Path;
+use std::process::ExitCode;
+
+use clap::error::ErrorKind;
+use clap::{CommandFactory, Parser, Subcommand};
+use tmolus_core::io::Format;
+
+/// Meeting 音声の書き起こしと話者分離を評価する。
+#[derive(Debug, Parser)]
+#[command(name = "tmolus", version)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// ref と hyp を採点する。
+    Score(score::ScoreArgs),
+    /// 入力 file の形式を変換する。
+    Convert(convert::ConvertArgs),
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let result = match cli.command {
+        Command::Score(args) => score::run(&args),
+        Command::Convert(args) => convert::run(&args).map_err(Into::into),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("tmolus: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// 拡張子から、いま読み書きできる形式を決める。
+///
+/// 形式が決まらないときと、まだ読み書きできない形式のときは、引数の誤りとして 2 で終了する。
+/// `flag` を渡すと、形式を指定する option を error 文で案内する。
+fn format_from_path(path: &Path, flag: Option<&str>) -> Format {
+    let message = match Format::from_path(path) {
+        Ok(f @ (Format::SegLst | Format::Jsonl)) => return f,
+        Ok(f) => format!("format {f:?} is not supported yet: {}", path.display()),
+        Err(_) => format!(
+            "cannot tell the format from the extension: {}",
+            path.display()
+        ),
+    };
+    let message = match flag {
+        Some(flag) => {
+            format!("{message}\n\nuse {flag} seglst or {flag} jsonl to specify the format")
+        }
+        None => format!("{message}\n\nuse .seglst.json or .jsonl"),
+    };
+    Cli::command()
+        .error(ErrorKind::InvalidValue, message)
+        .exit()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cli_definition_is_valid() {
+        Cli::command().debug_assert();
+    }
 }
