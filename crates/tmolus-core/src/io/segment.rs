@@ -12,8 +12,17 @@ pub(super) fn from_value(value: Value, at: &str) -> Result<Segment> {
     let Value::Object(mut obj) = value else {
         return Err(err(at, "segment must be an object"));
     };
-    let session_id = take_string(&mut obj, "session_id", at)?
-        .ok_or_else(|| err(at, "missing key `session_id`"))?;
+    let session_id = take_string(&mut obj, "session_id", at)?.ok_or_else(|| {
+        if obj.contains_key("recording_id") {
+            err(
+                at,
+                "missing key `session_id`; it has `recording_id`, so it may be a Lhotse manifest: \
+                 specify the format `lhotse`",
+            )
+        } else {
+            err(at, "missing key `session_id`")
+        }
+    })?;
     let speaker = take_string(&mut obj, "speaker", at)?;
     let start_time = take_time(&mut obj, "start_time", at)?;
     let end_time = take_time(&mut obj, "end_time", at)?;
@@ -75,7 +84,11 @@ pub(super) fn to_value(segment: &Segment) -> Value {
     Value::Object(obj)
 }
 
-fn take_string(obj: &mut Map<String, Value>, key: &str, at: &str) -> Result<Option<String>> {
+pub(super) fn take_string(
+    obj: &mut Map<String, Value>,
+    key: &str,
+    at: &str,
+) -> Result<Option<String>> {
     match obj.shift_remove(key) {
         None => Ok(None),
         Some(Value::String(s)) => Ok(Some(s)),
@@ -83,7 +96,7 @@ fn take_string(obj: &mut Map<String, Value>, key: &str, at: &str) -> Result<Opti
     }
 }
 
-fn take_time(obj: &mut Map<String, Value>, key: &str, at: &str) -> Result<Option<Time>> {
+pub(super) fn take_time(obj: &mut Map<String, Value>, key: &str, at: &str) -> Result<Option<Time>> {
     match obj.shift_remove(key) {
         None => Ok(None),
         Some(Value::Number(n)) => seconds(n.as_f64(), key, at),
@@ -132,7 +145,7 @@ fn from_label(value: &LabelValue) -> Value {
     }
 }
 
-fn err(at: &str, msg: &str) -> Error {
+pub(super) fn err(at: &str, msg: &str) -> Error {
     Error::Format(format!("{at}: {msg}"))
 }
 

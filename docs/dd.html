@@ -280,6 +280,7 @@ ES2004a 1 12.30 0.41 okay 0.93</code></pre>
     <li>file の中身が <code>[</code> で始まれば JSON の配列、そうでなければ 1 行 1 object として読みます。Lhotse はどちらでも保存できます。</li>
     <li>gzip（<code>.jsonl.gz</code>）は読みません。Lhotse の manifest は gzip で配られることが多いので、利用者に先に解いてもらいます。<code>.gz</code> など知らない拡張子は、形式が決まらないときと同じく引数の誤り（CLI の終了 code 2）にし、<code>.gz</code> のときは error の文面で先に解くよう勧めます。必要になれば別の Issue で gzip を読む crate を足します。</li>
     <li><code>alignment["word"]</code>（単語ごとの <code>[symbol, start, duration, score]</code>）は使いません。<code>text</code> と単語の分け方が一致する保証が無いためです。<code>extra</code> に残すので、SegLST に変換しても失いません。</li>
+    <li>SegLST の key（<code>session_id</code>、<code>start_time</code>、<code>end_time</code>、<code>words</code>、<code>labels</code>）を含む行は error です。<code>extra</code> に入れると、SegLST に書き出すときに本来の値を上書きするためです。Lhotse の <code>SupervisionSegment.from_dict</code> は field 名の引数で object を作るので、正しい manifest にはこれらの key が現れません。SegLST の file を誤って <code>lhotse</code> で読んだときにも気づけます。</li>
     <li>Lhotse への書き出しはしません。</li>
   </ul>
 </section>

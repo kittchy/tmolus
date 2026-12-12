@@ -103,7 +103,7 @@ fn runtime_errors_exit_with_1() {
 
 #[test]
 fn argument_errors_exit_with_2() {
-    let cases: [&[&str]; 6] = [
+    let cases: [&[&str]; 8] = [
         &[],
         &["convert", "a.jsonl"],
         &["convert", "a.jsonl", "b.jsonl", "--to", "xml"],
@@ -112,6 +112,10 @@ fn argument_errors_exit_with_2() {
         &["convert", "a.txt", "b.jsonl"],
         // まだ対応していない形式
         &["convert", "a.jsonl", "b.stm"],
+        // Lhotse は読むだけ
+        &["convert", "a.jsonl", "b.jsonl", "--to", "lhotse"],
+        // 知らない形式の名前
+        &["convert", "a.jsonl", "b.jsonl", "--from", "supervisions"],
     ];
     for args in cases {
         assert_eq!(tmolus(args).status.code(), Some(2), "{args:?}");
@@ -167,5 +171,24 @@ fn speaker_overlap_warns_and_still_converts() {
         "tmolus: warning: session `s`: utterances of speaker `A` overlap for 0.5s\n"
     );
     assert!(out.exists());
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn lhotse_to_seglst_keeps_lhotse_keys() {
+    let dir = temp_dir("from-lhotse");
+    let out = dir.join("out.seglst.json");
+    let output = tmolus(&[
+        "convert",
+        path_str(&data("ref_lhotse.jsonl")),
+        path_str(&out),
+        "--from",
+        "lhotse",
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(&out).unwrap(),
+        fs::read_to_string(data("ref_lhotse.seglst.json")).unwrap()
+    );
     fs::remove_dir_all(&dir).unwrap();
 }
