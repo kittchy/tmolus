@@ -320,6 +320,8 @@ fn format_hint_lists_values_only_when_extension_is_unknown() {
         unknown.contains("use --ref-format seglst, --ref-format jsonl or --ref-format lhotse"),
         "{unknown}"
     );
+    let gzip = run("ref.jsonl.gz");
+    assert!(gzip.contains("decompress it first"), "{gzip}");
     let unsupported = run("ref.stm");
     assert!(unsupported.contains("not supported yet"), "{unsupported}");
     assert!(!unsupported.contains("--ref-format"), "{unsupported}");
