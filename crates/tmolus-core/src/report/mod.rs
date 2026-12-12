@@ -278,7 +278,7 @@ mod tests {
         // a: 1 語中 1 語の誤り、b: 9 語中 0 語の誤り。率の平均（50%）ではなく 10%
         let reference = [seg("a", "x"), seg("b", "1 2 3 4 5 6 7 8 9")];
         let hypothesis = [seg("b", "1 2 3 4 5 6 7 8 9"), seg("a", "y")];
-        let wer = ErrorRate::wer(Normalizer::None);
+        let wer = ErrorRate::wer(Normalizer::NONE);
         let report = evaluate(&reference, &hypothesis, &[&wer]).unwrap();
         let m = &report.metrics[0];
         assert_eq!(m.name, "wer");
@@ -294,7 +294,7 @@ mod tests {
     fn empty_reference_has_no_rate() {
         let reference = [seg("a", "")];
         let hypothesis = [seg("a", "x y")];
-        let wer = ErrorRate::wer(Normalizer::None);
+        let wer = ErrorRate::wer(Normalizer::NONE);
         let report = evaluate(&reference, &hypothesis, &[&wer]).unwrap();
         let total = total_counts(&report.metrics[0]);
         assert_eq!(total.rate(), None);
@@ -305,7 +305,7 @@ mod tests {
     fn rate_can_exceed_one() {
         let reference = [seg("a", "あ")];
         let hypothesis = [seg("a", "いうえ")];
-        let cer = ErrorRate::cer(Normalizer::None, CerSpace::Ignore);
+        let cer = ErrorRate::cer(Normalizer::NONE, CerSpace::Ignore);
         let report = evaluate(&reference, &hypothesis, &[&cer]).unwrap();
         assert_eq!(total_counts(&report.metrics[0]).rate(), Some(3.0));
     }
@@ -314,8 +314,8 @@ mod tests {
     fn missing_hyp_session_is_scored_as_empty() {
         let reference = [seg("a", "x y"), seg("b", "z")];
         let hypothesis = [seg("a", "x y")];
-        let wer = ErrorRate::wer(Normalizer::None);
-        let cer = ErrorRate::cer(Normalizer::None, CerSpace::Ignore);
+        let wer = ErrorRate::wer(Normalizer::NONE);
+        let cer = ErrorRate::cer(Normalizer::NONE, CerSpace::Ignore);
         let report = evaluate(&reference, &hypothesis, &[&wer, &cer]).unwrap();
         assert_eq!(counts(&report.metrics[0].sessions[1].1).del, 1);
         assert_eq!(total_counts(&report.metrics[1]).n, 3);
@@ -333,7 +333,7 @@ mod tests {
         let hypothesis: Vec<Segment> = (0..200)
             .map(|i| seg(&format!("{i:03}"), if i % 2 == 0 { "a b" } else { "a" }))
             .collect();
-        let wer = ErrorRate::wer(Normalizer::None);
+        let wer = ErrorRate::wer(Normalizer::NONE);
         let report = evaluate(&reference, &hypothesis, &[&wer]).unwrap();
         let m = &report.metrics[0];
         assert_eq!(m.sessions.len(), 200);
@@ -344,7 +344,7 @@ mod tests {
 
     #[test]
     fn errors_are_reported() {
-        let wer = ErrorRate::wer(Normalizer::None);
+        let wer = ErrorRate::wer(Normalizer::NONE);
         let mut no_words = seg("a", "");
         no_words.words = None;
         assert_eq!(

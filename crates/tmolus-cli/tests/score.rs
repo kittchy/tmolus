@@ -162,10 +162,54 @@ fn cp_metrics_report_the_speaker_assignment() {
 }
 
 #[test]
+fn normalizers_combine_in_fixed_order() {
+    let dir = temp_dir("normalizer");
+    let reference = dir.join("ref.jsonl");
+    let hyp = dir.join("hyp.jsonl");
+    fs::write(
+        &reference,
+        "{\"session_id\": \"s\", \"words\": \"Hello, ＷＯＲＬＤ.\"}\n",
+    )
+    .unwrap();
+    fs::write(
+        &hyp,
+        "{\"session_id\": \"s\", \"words\": \"hello world\"}\n",
+    )
+    .unwrap();
+    let run = |normalizer: &str| -> serde_json::Value {
+        let output = Command::new(env!("CARGO_BIN_EXE_tmolus"))
+            .arg("score")
+            .arg(&reference)
+            .arg(&hyp)
+            .args(["--metrics", "wer", "--format", "json"])
+            .args(["--normalizer", normalizer])
+            .output()
+            .unwrap();
+        serde_json::from_str(&stdout(&output)).unwrap()
+    };
+
+    let none = run("none");
+    assert_eq!(none["metrics"][0]["errors"], 2);
+
+    // 指定の順に依らず nfkc → lower → punct の順に適用し、signature もその順に出す
+    let all = run("punct,lower,nfkc");
+    let wer = &all["metrics"][0];
+    assert_eq!(wer["errors"], 0);
+    assert_eq!(
+        wer["signature"],
+        format!(
+            "WER | tok=word | norm=nfkc+lower+punct | tmolus {}",
+            env!("CARGO_PKG_VERSION")
+        )
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn argument_errors_exit_with_2() {
     let ref_path = data("ref.jsonl");
     let reference = ref_path.to_str().unwrap();
-    let cases: [&[&str]; 5] = [
+    let cases: [&[&str]; 7] = [
         // --metrics が無い
         &["score", reference, reference],
         // まだ実装していない指標
@@ -182,6 +226,26 @@ fn argument_errors_exit_with_2() {
         // 拡張子から形式が決まらない
         &["score", reference, "hyp.txt", "--metrics", "wer"],
         &["score", reference, "hyp.stm", "--metrics", "wer"],
+        // none は他の normalizer と組み合わせられない
+        &[
+            "score",
+            reference,
+            reference,
+            "--metrics",
+            "wer",
+            "--normalizer",
+            "none,lower",
+        ],
+        // 未対応の normalizer
+        &[
+            "score",
+            reference,
+            reference,
+            "--metrics",
+            "wer",
+            "--normalizer",
+            "upper",
+        ],
     ];
     for args in cases {
         let output = Command::new(env!("CARGO_BIN_EXE_tmolus"))

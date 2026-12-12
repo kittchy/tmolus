@@ -11,7 +11,10 @@ use tmolus::model::Counts;
 use tmolus::report::{self, MetricReport, Report, Total, assignment_json, counts_json};
 use tmolus::text::{CerSpace, Normalizer};
 
-use crate::{format_from_path, warning_message};
+use clap::CommandFactory;
+use clap::error::ErrorKind;
+
+use crate::{Cli, format_from_path, warning_message};
 
 #[derive(Debug, clap::Args)]
 pub struct ScoreArgs {
@@ -22,9 +25,9 @@ pub struct ScoreArgs {
     /// 採点する指標。`,` で区切って複数選べる
     #[arg(long, value_enum, value_delimiter = ',', required = true)]
     metrics: Vec<MetricArg>,
-    /// text の正規化
-    #[arg(long, value_enum, default_value = "none")]
-    normalizer: NormalizerArg,
+    /// text の正規化。`,` で区切って組み合わせられる。適用の順は nfkc、lower、punct で固定
+    #[arg(long, value_enum, value_delimiter = ',', default_value = "none")]
+    normalizer: Vec<NormalizerArg>,
     /// CER で空白を数えるか
     #[arg(long, value_enum, default_value = "ignore")]
     cer_space: CerSpaceArg,
@@ -45,10 +48,16 @@ enum MetricArg {
     Cpcer,
 }
 
-#[derive(Debug, Clone, Copy, ValueEnum)]
-enum NormalizerArg {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum NormalizerArg {
+    /// 何もしない
     None,
+    /// Unicode の NFKC 正規化
     Nfkc,
+    /// 小文字化
+    Lower,
+    /// 句読点（Unicode の General Category が P で始まる文字）を消す
+    Punct,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -63,19 +72,38 @@ enum OutputFormat {
     Json,
 }
 
+/// `--normalizer` の値を組み合わせる。`none` を他と一緒に選ぶと、引数の誤りとして 2 で終了する。
+pub(crate) fn parse_normalizer(args: &[NormalizerArg]) -> Normalizer {
+    if args.len() > 1 && args.contains(&NormalizerArg::None) {
+        Cli::command()
+            .error(
+                ErrorKind::ArgumentConflict,
+                "--normalizer: `none` cannot be combined with other normalizers",
+            )
+            .exit()
+    }
+    let mut normalizer = Normalizer::NONE;
+    for arg in args {
+        match arg {
+            NormalizerArg::None => {}
+            NormalizerArg::Nfkc => normalizer = normalizer.with_nfkc(),
+            NormalizerArg::Lower => normalizer = normalizer.with_lower(),
+            NormalizerArg::Punct => normalizer = normalizer.with_punct(),
+        }
+    }
+    normalizer
+}
+
 /// file を読んで採点し、結果を標準出力に出す。
 ///
 /// 警告は、表では標準 error に、JSON では `warnings` に出す。
 pub fn run(args: &ScoreArgs) -> Result<(), Box<dyn std::error::Error>> {
+    let normalizer = parse_normalizer(&args.normalizer);
     let ref_format = format_from_path(&args.reference, None);
     let hyp_format = format_from_path(&args.hypothesis, None);
     let reference = io::read_as(&args.reference, ref_format)?;
     let hypothesis = io::read_as(&args.hypothesis, hyp_format)?;
 
-    let normalizer = match args.normalizer {
-        NormalizerArg::None => Normalizer::None,
-        NormalizerArg::Nfkc => Normalizer::Nfkc,
-    };
     let cer_space = match args.cer_space {
         CerSpaceArg::Ignore => CerSpace::Ignore,
         CerSpaceArg::Count => CerSpace::Count,

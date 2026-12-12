@@ -16,6 +16,7 @@ pyo3 = { version = "0.30.1", features = ["abi3-py312"] }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 clap = { version = "4.6.10", features = ["derive"] }
 unicode-normalization = "0.1.26"
+unicode-properties = { version = "0.1.5", default-features = false, features = ["general-category"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
