@@ -1,0 +1,4 @@
+{"session_id": "mtg-001", "speaker": "A", "start_time": 12.3, "end_time": 15.82, "words": "えっと来週の定例って何時からでしたっけ", "labels": {"emotion": "neutral", "dialog_act": "question", "topic": ["schedule", "time"], "filler": true, "score": 0.75}, "segment_id": "u1", "audio_path": "mtg-001.wav", "meta": {"channel": 1, "tags": ["a", null]}}
+{"session_id": "mtg-001", "speaker": "B", "start_time": 15.1, "end_time": 17.45, "words": "資料は明日までに共有しますね"}
+{"session_id": "mtg-002", "speaker": "A", "start_time": 0, "end_time": 3.000001, "words": ""}
+{"session_id": "mtg-002", "speaker": "B", "start_time": 1.5, "end_time": 2.5}
