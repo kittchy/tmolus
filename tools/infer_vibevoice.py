@@ -4,8 +4,8 @@
 #     "transformers==5.27.1",
 #     "accelerate==1.16.0",
 #     "bitsandbytes==0.51.0",
-#     "torch",
-#     "librosa",
+#     "torch==2.15.0",
+#     "librosa==1.0.1",
 # ]
 # ///
 """VibeVoice-ASR で話者つきの書き起こしを推論し、仮説を SegLST と RTTM で書き出す。
@@ -78,7 +78,7 @@ def is_speech(u: dict) -> bool:
     """発話の要素なら True を返す。"""
     # VibeVoice は無音や環境音の区間を Speaker なしで出すので、それを除く
     keys = ("Speaker", "Start", "End")
-    return all(u.get(k) is not None for k in keys) and bool(u.get("Content", "").strip())
+    return all(u.get(k) is not None for k in keys) and bool((u.get("Content") or "").strip())
 
 
 def to_seglst(session_id: str, utterances: list[dict]) -> list[dict]:
