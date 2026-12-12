@@ -7,7 +7,7 @@ use clap::ValueEnum;
 use serde_json::{Value, json};
 use tmolus_core::io::validate::{Side, Warning};
 use tmolus_core::io::{self};
-use tmolus_core::metric::{ErrorRate, Metric, SessionScore};
+use tmolus_core::metric::{CpErrorRate, ErrorRate, Metric, SessionScore};
 use tmolus_core::model::Counts;
 use tmolus_core::report::{self, MetricReport, Report, Total};
 use tmolus_core::text::{CerSpace, Normalizer};
@@ -42,6 +42,8 @@ pub struct ScoreArgs {
 enum MetricArg {
     Wer,
     Cer,
+    Cpwer,
+    Cpcer,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -85,14 +87,18 @@ pub fn run(args: &ScoreArgs) -> Result<(), Box<dyn std::error::Error>> {
             selected.push(*m);
         }
     }
-    let metrics: Vec<ErrorRate> = selected
+    let metrics: Vec<Box<dyn Metric>> = selected
         .iter()
-        .map(|m| match m {
-            MetricArg::Wer => ErrorRate::wer(normalizer),
-            MetricArg::Cer => ErrorRate::cer(normalizer, cer_space),
+        .map(|m| -> Box<dyn Metric> {
+            match m {
+                MetricArg::Wer => Box::new(ErrorRate::wer(normalizer)),
+                MetricArg::Cer => Box::new(ErrorRate::cer(normalizer, cer_space)),
+                MetricArg::Cpwer => Box::new(CpErrorRate::cpwer(normalizer)),
+                MetricArg::Cpcer => Box::new(CpErrorRate::cpcer(normalizer, cer_space)),
+            }
         })
         .collect();
-    let metrics: Vec<&dyn Metric> = metrics.iter().map(|m| m as &dyn Metric).collect();
+    let metrics: Vec<&dyn Metric> = metrics.iter().map(Box::as_ref).collect();
 
     let report = report::evaluate(&reference, &hypothesis, &metrics)?;
     let output = match args.format {
@@ -233,6 +239,7 @@ fn counts_json(c: &Counts) -> serde_json::Map<String, Value> {
 }
 
 /// 結果を JSON にする。session ごとの結果は `per_session` のときだけ入れる。
+/// cp 系の session には、話者の対応（ref の話者 → hyp の話者）と、余った話者も入れる。
 fn to_json(report: &Report, per_session: bool) -> String {
     let metrics: Vec<Value> = report
         .metrics
@@ -250,6 +257,18 @@ fn to_json(report: &Report, per_session: bool) -> String {
                         let mut s = serde_json::Map::new();
                         s.insert("session_id".into(), id.clone().into());
                         s.extend(counts_json(&session_counts(score)));
+                        if let SessionScore::Text(t) = score {
+                            if let Some(a) = &t.assignment {
+                                let pairs: serde_json::Map<String, Value> = a
+                                    .pairs
+                                    .iter()
+                                    .map(|(r, h)| (r.clone(), h.clone().into()))
+                                    .collect();
+                                s.insert("assignment".into(), pairs.into());
+                                s.insert("unmatched_ref".into(), a.unmatched_ref.clone().into());
+                                s.insert("unmatched_hyp".into(), a.unmatched_hyp.clone().into());
+                            }
+                        }
                         Value::Object(s)
                     })
                     .collect();

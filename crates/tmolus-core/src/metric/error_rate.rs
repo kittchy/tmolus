@@ -50,20 +50,7 @@ impl Metric for ErrorRate {
     }
 
     fn signature(&self) -> String {
-        let (name, tok) = match self.tokenizer {
-            Tokenizer::Word => ("WER", "word"),
-            Tokenizer::Char(CerSpace::Ignore) => ("CER", "char"),
-            Tokenizer::Char(CerSpace::Count) => ("CER", "char+space"),
-        };
-        let norm = match self.normalizer {
-            Normalizer::None => "none",
-            Normalizer::Nfkc => "nfkc",
-            Normalizer::Custom => "custom",
-        };
-        format!(
-            "{name} | tok={tok} | norm={norm} | tmolus {}",
-            env!("CARGO_PKG_VERSION")
-        )
+        text_signature("", self.normalizer, self.tokenizer)
     }
 
     fn score(&self, ctx: &SessionContext<'_>) -> Result<SessionScore> {
@@ -90,10 +77,28 @@ impl Metric for ErrorRate {
     }
 }
 
+/// text の指標の signature を作る。`prefix` は `cp` のように指標の名前の前に付ける文字列。
+pub(super) fn text_signature(prefix: &str, normalizer: Normalizer, tokenizer: Tokenizer) -> String {
+    let (name, tok) = match tokenizer {
+        Tokenizer::Word => ("WER", "word"),
+        Tokenizer::Char(CerSpace::Ignore) => ("CER", "char"),
+        Tokenizer::Char(CerSpace::Count) => ("CER", "char+space"),
+    };
+    let norm = match normalizer {
+        Normalizer::None => "none",
+        Normalizer::Nfkc => "nfkc",
+        Normalizer::Custom => "custom",
+    };
+    format!(
+        "{prefix}{name} | tok={tok} | norm={norm} | tmolus {}",
+        env!("CARGO_PKG_VERSION")
+    )
+}
+
 /// 発話を `start_time` の順に並べる。1 つでも `start_time` が無ければ入力の順のまま。
 /// 始まりと終わりの時刻がそろっていて、どこかの発話どうしが重なれば `true` も返す。
 /// 端が接するだけなら重ならない。
-fn order(segments: &[Segment]) -> (Vec<Segment>, bool) {
+pub(super) fn order(segments: &[Segment]) -> (Vec<Segment>, bool) {
     let mut ordered = segments.to_vec();
     if ordered.iter().any(|s| s.start_time.is_none()) {
         return (ordered, false);

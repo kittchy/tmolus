@@ -4,3 +4,6 @@ __pycache__/
 *.pyd
 .venv/
 dist/
+
+# tools/fetch_data.py と tools/infer.py が音声と中間ファイルを置く場所
+/data/
