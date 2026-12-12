@@ -18,7 +18,7 @@ pub enum Side {
 }
 
 /// 採点は続けるが、利用者に知らせる事柄。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Warning {
     /// ref にある session が hyp に無い。hyp を空として採点する
     MissingHypSession {

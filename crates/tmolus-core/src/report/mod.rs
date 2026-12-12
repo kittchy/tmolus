@@ -1,8 +1,8 @@
 //! 集計、signature、alignment の出力。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use crate::io::validate::{self, Side, Warning};
 use crate::metric::{DerScore, Metric, SessionContext, SessionScore};
@@ -52,6 +52,9 @@ pub fn evaluate(
     if metrics.is_empty() {
         return Err(Error::Config("no metric is selected".into()));
     }
+    if reference.is_empty() {
+        return Err(Error::Format("reference has no segments".into()));
+    }
     for metric in metrics {
         let requires = metric.requires();
         requires.check(metric.name(), reference)?;
@@ -73,6 +76,7 @@ pub fn evaluate(
         .collect();
 
     let scores = score_parallel(&sessions, metrics)?;
+    let mut seen: HashSet<Warning> = warnings.iter().cloned().collect();
     let mut reports = Vec::with_capacity(metrics.len());
     for (m, metric) in metrics.iter().enumerate() {
         let per_session: Vec<(String, SessionScore)> = sessions
@@ -83,7 +87,7 @@ pub fn evaluate(
         for (_, score) in &per_session {
             if let SessionScore::Text(text) = score {
                 for w in &text.warnings {
-                    if !warnings.contains(w) {
+                    if seen.insert(w.clone()) {
                         warnings.push(w.clone());
                     }
                 }
@@ -123,6 +127,8 @@ fn score_parallel(
         .min(sessions.len())
         .max(1);
     let next = AtomicUsize::new(0);
+    // 1 つの session で error が出たら、残りの session は採点しない
+    let failed = AtomicBool::new(false);
     let results: Mutex<Vec<Option<Result<Vec<SessionScore>>>>> =
         Mutex::new(vec![None; sessions.len()]);
     std::thread::scope(|scope| {
@@ -133,17 +139,25 @@ fn score_parallel(
                     let Some(ctx) = sessions.get(i) else {
                         break;
                     };
-                    let row = metrics.iter().map(|m| m.score(ctx)).collect();
+                    if failed.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let row: Result<Vec<SessionScore>> =
+                        metrics.iter().map(|m| m.score(ctx)).collect();
+                    if row.is_err() {
+                        failed.store(true, Ordering::Relaxed);
+                    }
                     results.lock().expect("a scoring thread panicked")[i] = Some(row);
                 }
             });
         }
     });
-    results
-        .into_inner()
-        .expect("a scoring thread panicked")
-        .into_iter()
-        .map(|row| row.expect("every session is scored"))
+    let rows = results.into_inner().expect("a scoring thread panicked");
+    if let Some(err) = rows.iter().flatten().find_map(|r| r.as_ref().err()) {
+        return Err(err.clone());
+    }
+    rows.into_iter()
+        .map(|row| row.expect("every session is scored when no error occurs"))
         .collect()
 }
 
@@ -174,7 +188,7 @@ fn total<'a>(scores: impl Iterator<Item = &'a SessionScore>) -> Total {
 }
 
 fn add(a: Time, b: Time) -> Time {
-    Time::from_micros(a.as_micros() + b.as_micros())
+    Time::from_micros(a.as_micros().saturating_add(b.as_micros()))
 }
 
 #[cfg(test)]
@@ -298,5 +312,6 @@ mod tests {
             evaluate(&[seg("a", "x")], &[seg("a", "x")], &[]),
             Err(Error::Config(_))
         ));
+        assert!(matches!(evaluate(&[], &[], &[&wer]), Err(Error::Format(_))));
     }
 }

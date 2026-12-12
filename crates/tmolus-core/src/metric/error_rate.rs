@@ -92,13 +92,17 @@ impl Metric for ErrorRate {
 }
 
 /// 発話を `start_time` の順に並べる。1 つでも `start_time` が無ければ入力の順のまま。
-/// 時刻がそろっていて、どこかの発話どうしが重なれば `true` も返す。端が接するだけなら重ならない。
+/// 始まりと終わりの時刻がそろっていて、どこかの発話どうしが重なれば `true` も返す。
+/// 端が接するだけなら重ならない。
 fn order(segments: &[Segment]) -> (Vec<Segment>, bool) {
     let mut ordered = segments.to_vec();
     if ordered.iter().any(|s| s.start_time.is_none()) {
         return (ordered, false);
     }
     ordered.sort_by_key(|s| s.start_time);
+    if ordered.iter().any(|s| s.end_time.is_none()) {
+        return (ordered, false);
+    }
     let mut overlap = false;
     let mut last_end = None;
     for seg in &ordered {
@@ -182,6 +186,17 @@ mod tests {
                 session_id: "s".into()
             }]
         );
+    }
+
+    #[test]
+    fn missing_end_time_skips_overlap_check() {
+        let mut first = seg("a", Some((0, 10)));
+        first.end_time = None;
+        let reference = [seg("b", Some((5, 6))), first];
+        let hypothesis = [seg("a b", None)];
+        let score = run(ErrorRate::wer(Normalizer::None), &reference, &hypothesis);
+        assert_eq!(score.counts.errors(), 0);
+        assert!(score.warnings.is_empty());
     }
 
     #[test]
