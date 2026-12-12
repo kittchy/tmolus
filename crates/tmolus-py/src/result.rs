@@ -175,8 +175,9 @@ impl EvalResult {
             .ok_or_else(|| PyKeyError::new_err(name.to_owned()))
     }
 
-    fn __contains__(&self, name: &str) -> bool {
-        self.scores.iter().any(|(n, _)| n == name)
+    fn __contains__(&self, name: &Bound<'_, PyAny>) -> bool {
+        name.extract::<&str>()
+            .is_ok_and(|name| self.scores.iter().any(|(n, _)| n == name))
     }
 
     fn __str__(&self) -> String {

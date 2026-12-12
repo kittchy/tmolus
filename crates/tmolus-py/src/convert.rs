@@ -82,6 +82,17 @@ fn py_to_json(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
             .collect::<PyResult<_>>()
             .map(Value::Array);
     }
+    // numpy の整数や小数は int や float の部分型ではないので、__index__ と __float__ で読む
+    if obj.hasattr("__index__")? {
+        if let Ok(i) = obj.extract::<i64>() {
+            return Ok(i.into());
+        }
+    }
+    if obj.hasattr("__float__")? {
+        if let Some(n) = obj.extract::<f64>().ok().and_then(Number::from_f64) {
+            return Ok(Value::Number(n));
+        }
+    }
     Err(FormatError::new_err(format!(
         "cannot convert {} to JSON",
         obj.get_type().name()?
@@ -97,6 +108,12 @@ pub fn to_segments(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Vec<Segme
         return Ok(segments.get().inner.clone());
     }
     if let Ok(dict) = obj.cast::<PyDict>() {
+        // 1 segment の dict を list に包み忘れると、key が session として採点されてしまう
+        if dict.contains("session_id")? {
+            return Err(FormatError::new_err(
+                "got a single segment dict; wrap segments in a list",
+            ));
+        }
         let items = dict
             .iter()
             .map(|(id, words)| {

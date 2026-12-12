@@ -1,5 +1,5 @@
 import os
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from typing import Any, Literal, final
 
 __version__: str
@@ -25,7 +25,8 @@ def load(path: str | os.PathLike[str], *, format: _Format | None = None) -> Segm
         ConfigError: `format` が未知の名前。
     """
 
-_Input = str | os.PathLike[str] | Segments | Sequence[Mapping[str, Any]] | Mapping[str, str]
+_Segment = dict[str, Any]
+_Input = str | os.PathLike[str] | Segments | list[_Segment] | tuple[_Segment, ...] | dict[str, str]
 
 @final
 class Score:

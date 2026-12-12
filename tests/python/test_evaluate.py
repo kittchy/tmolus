@@ -80,6 +80,8 @@ def test_to_dict_and_to_json() -> None:
     assert json.loads(result.to_json()) == d
     with pytest.raises(KeyError):
         result["cer"]
+    assert "wer" in result
+    assert None not in result
 
 
 def test_missing_hyp_session_is_warning() -> None:
@@ -136,6 +138,10 @@ def test_errors() -> None:
         tmolus.evaluate([{"words": "a"}], HYP, metrics=["wer"])
     with pytest.raises(tmolus.FormatError):
         tmolus.evaluate([{"session_id": "s", "x": object()}], HYP, metrics=["wer"])
+    with pytest.raises(tmolus.FormatError, match="wrap segments in a list"):
+        tmolus.evaluate(REF[0], HYP, metrics=["wer"])  # type: ignore[arg-type]
+    with pytest.raises(tmolus.FormatError):
+        tmolus.evaluate({"u": 1}, HYP, metrics=["wer"])  # type: ignore[dict-item]
     with pytest.raises(TypeError):
         tmolus.evaluate(1, HYP, metrics=["wer"])  # type: ignore[arg-type]
     with pytest.raises(TypeError):
@@ -165,3 +171,17 @@ def test_runs_in_threads() -> None:
     for t in threads:
         t.join()
     assert rates == [pytest.approx(0.25)] * 4
+
+
+def test_numeric_like_values_are_accepted() -> None:
+    """numpy の数値のように int や float の部分型でない数も時刻に使える。"""
+
+    class Seconds:
+        def __init__(self, value: float) -> None:
+            self.value = value
+
+        def __float__(self) -> float:
+            return self.value
+
+    segs = [{"session_id": "s", "start_time": Seconds(0.5), "end_time": Seconds(1.0), "words": "a"}]
+    assert tmolus.evaluate(segs, segs, metrics=["wer"])["wer"].errors == 0

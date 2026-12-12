@@ -17,7 +17,8 @@ pub enum Normalizer {
     None,
     /// Unicode の NFKC 正規化
     Nfkc,
-    /// 呼び出し側の関数。core に入る前に適用済みなので、ここでは text を変えない
+    /// 呼び出し側が core に入る前に自前の関数で正規化した印。signature に `norm=custom` と出すために使い、
+    /// ここでは text を変えない。正規化せずに選ぶと、signature と実際の処理が食い違う
     Custom,
 }
 
