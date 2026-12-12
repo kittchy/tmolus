@@ -113,7 +113,7 @@ fn cpwer_matches_meeteval() {
         assert_eq!(actual.len(), expected_sessions.len(), "{id}: session の数");
         for session in expected_sessions {
             let session_id = session["session_id"].as_str().unwrap();
-            let want = Summary {
+            let mut want = Summary {
                 n: session["n"].as_u64().unwrap(),
                 errors: session["errors"].as_u64().unwrap(),
                 sub: session["substitutions"].as_u64().unwrap(),
@@ -131,6 +131,7 @@ fn cpwer_matches_meeteval() {
                 unmatched_ref: strings(&session["unmatched_ref"]),
                 unmatched_hyp: strings(&session["unmatched_hyp"]),
             };
+            want.assignment.sort();
             match actual.get(session_id) {
                 Some(got) if *got == want => {}
                 got => mismatches.push(format!(

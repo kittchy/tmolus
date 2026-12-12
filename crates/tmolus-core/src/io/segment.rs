@@ -88,7 +88,7 @@ fn take_time(obj: &mut Map<String, Value>, key: &str, at: &str) -> Result<Option
         None => Ok(None),
         Some(Value::Number(n)) => seconds(n.as_f64(), key, at),
         // MeetEval は Decimal を保つため、時刻を "1.25" のような文字列で書く
-        Some(Value::String(s)) => match s.parse::<f64>() {
+        Some(Value::String(s)) => match s.trim().parse::<f64>() {
             Ok(secs) if secs.is_finite() => seconds(Some(secs), key, at),
             _ => Err(err(at, &format!("`{key}` must be a number of seconds"))),
         },
@@ -184,7 +184,7 @@ mod tests {
     #[test]
     fn string_times_are_seconds() {
         let seg = from_value(
-            json!({"session_id": "s", "start_time": "1.25", "end_time": "2"}),
+            json!({"session_id": "s", "start_time": "1.25", "end_time": " 2 "}),
             "segment 0",
         )
         .unwrap();

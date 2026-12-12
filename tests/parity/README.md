@@ -65,4 +65,5 @@ S / D / I の内訳は、総数が同じでも実装の規則で変わるため�
 - `assignment`（`[ref の話者, hyp の話者]` の組）、`unmatched_ref`、`unmatched_hyp`
 
 今ある case では、内訳と話者の対応も MeetEval と一致するので、test はすべてを比べます。
-MeetEval の SegLST は時刻を `"1.25"` のような文字列で書くので、tmolus は数値の文字列も秒として読みます。
+MeetEval の SegLST は時刻を `"1.25"` のような文字列で書くので、tmolus は数値の文字列も秒として読みます（SegLST と JSONL の両方）。
+tmolus は時刻をマイクロ秒に丸めるので、1 マイクロ秒未満しか違わない時刻は同じとみなします。MeetEval は Decimal のまま比べるので、そうした入力では発話の並びが変わることがあります。
