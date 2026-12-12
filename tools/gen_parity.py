@@ -7,6 +7,8 @@
 #     "kaldialign==0.12.0",
 #     "simplejson==4.3.0",
 #     "pyannote.metrics==4.3.0",
+#     "pyannote.core==6.1.0",
+#     "scipy==1.18.1",
 # ]
 # ///
 """既存ツールの出力を、突き合わせ test の期待値 JSON にする。
@@ -31,6 +33,9 @@ DEFAULT_PARITY_DIR = REPO_ROOT / "tests" / "parity"
 JIWER_VERSION = "4.0.0"
 MEETEVAL_VERSION = "0.4.3"
 PYANNOTE_METRICS_VERSION = "4.3.0"
+# 長さ 0 の区間を捨てる判定は pyannote.core、話者の対応は scipy が決めるので、これも固定する
+PYANNOTE_CORE_VERSION = "6.1.0"
+SCIPY_VERSION = "1.18.1"
 
 # MeetEval 0.4.3 が取りに行くのと同じ file。中身は sha256 で固定する
 MD_EVAL_URL = "https://raw.githubusercontent.com/nryant/dscore/master/scorelib/md-eval-22.pl"
@@ -151,6 +156,8 @@ def gen_pyannote_der(parity_dir: Path) -> None:
     from pyannote.metrics.diarization import DiarizationErrorRate
 
     check_version("pyannote.metrics", PYANNOTE_METRICS_VERSION)
+    check_version("pyannote.core", PYANNOTE_CORE_VERSION)
+    check_version("scipy", SCIPY_VERSION)
     case_dir = parity_dir / "der"
     cases = read_cases(case_dir)
 
@@ -188,7 +195,12 @@ def gen_pyannote_der(parity_dir: Path) -> None:
             )
         results.append({"id": case["id"], "sessions": sessions})
 
-    expected = {"tool": "pyannote.metrics", "version": PYANNOTE_METRICS_VERSION, "cases": results}
+    expected = {
+        "tool": "pyannote.metrics",
+        "version": PYANNOTE_METRICS_VERSION,
+        "dependencies": {"pyannote.core": PYANNOTE_CORE_VERSION, "scipy": SCIPY_VERSION},
+        "cases": results,
+    }
     write_expected(case_dir, expected, "expected.pyannote.json")
 
 
@@ -224,8 +236,10 @@ def gen_md_eval(parity_dir: Path) -> None:
                     files[name].write_text(text, encoding="utf-8")
                 command = ["perl", str(script), "-c", str(case["collar_width"] / 2)]
                 command += ["-r", str(files["ref"]), "-s", str(files["hyp"])]
-                if uem_lines.get(session_id):
-                    command += ["-u", str(files["uem"])]
+                # UEM が無いと md-eval は ref の範囲だけを採点し、tmolus と範囲が食い違う
+                if not uem_lines.get(session_id):
+                    raise SystemExit(f"{case['id']}: session {session_id} が UEM にありません")
+                command += ["-u", str(files["uem"])]
                 if case["overlap"] == "exclude":
                     command.append("-1")
                 out = subprocess.run(command, capture_output=True, text=True, check=True).stdout

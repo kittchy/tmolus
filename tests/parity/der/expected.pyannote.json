@@ -1,6 +1,10 @@
 {
   "tool": "pyannote.metrics",
   "version": "4.3.0",
+  "dependencies": {
+    "pyannote.core": "6.1.0",
+    "scipy": "1.18.1"
+  },
   "cases": [
     {
       "id": "u3/uem=none/collar=0.0/include",
