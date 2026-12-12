@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["jiwer==4.0.0"]
+# dependencies = ["jiwer==4.0.0", "rapidfuzz==3.14.7"]
 # ///
 """既存ツールの出力を、突き合わせ test の期待値 JSON にする。
 

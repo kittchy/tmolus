@@ -12,6 +12,9 @@ use tmolus_core::model::{Counts, Segment};
 use tmolus_core::report::{self, Total};
 use tmolus_core::text::{CerSpace, Normalizer};
 
+/// 期待値を作った jiwer の版。`tools/gen_parity.py` の `JIWER_VERSION` と揃える
+const JIWER_VERSION: &str = "4.0.0";
+
 fn load(name: &str) -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/parity/jiwer")
@@ -62,8 +65,22 @@ fn check(metric: &dyn Metric, key: &str) {
         .map(|(id, score)| (id.as_str(), counts(score)))
         .collect();
 
+    assert_eq!(expected["tool"], "jiwer");
+    assert_eq!(
+        expected["version"], JIWER_VERSION,
+        "expected.json を tools/gen_parity.py で作り直してください"
+    );
     let expected_cases = expected["cases"].as_array().unwrap();
-    assert_eq!(actual.len(), expected_cases.len());
+    let mut expected_ids: Vec<&str> = expected_cases
+        .iter()
+        .map(|c| c["id"].as_str().unwrap())
+        .collect();
+    expected_ids.sort_unstable();
+    assert_eq!(
+        actual.keys().copied().collect::<Vec<_>>(),
+        expected_ids,
+        "cases.json と expected.json の case が違います。tools/gen_parity.py で作り直してください"
+    );
     let (mut n_total, mut errors_total) = (0, 0);
     let mut mismatches = Vec::new();
     for case in expected_cases {
