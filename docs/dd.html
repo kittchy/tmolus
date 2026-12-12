@@ -376,9 +376,9 @@ def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></
   <table>
     <thead><tr><th style="width:7em">型</th><th>中身</th></tr></thead>
     <tbody>
-      <tr><td><code>Score</code></td><td><code>rate</code>、<code>errors</code>、<code>n</code>、<code>substitutions</code>、<code>deletions</code>、<code>insertions</code>、<code>signature</code>。cp 系は <code>assignment</code>（話者の対応表）も持つ</td></tr>
+      <tr><td><code>Score</code></td><td><code>rate</code>、<code>errors</code>、<code>n</code>、<code>substitutions</code>、<code>deletions</code>、<code>insertions</code>、<code>signature</code>。全 session の合計で、話者の対応は持たない</td></tr>
       <tr><td><code>DerScore</code></td><td><code>rate</code>、<code>miss</code>、<code>false_alarm</code>、<code>confusion</code>、<code>total</code>（秒）、<code>signature</code></td></tr>
-      <tr><td><code>Result</code></td><td><code>result["tcpcer"]</code> で全体の値。<code>result.sessions</code> で session ごとの内訳。<code>to_dict()</code>、<code>to_json()</code></td></tr>
+      <tr><td><code>Result</code></td><td><code>result["tcpcer"]</code> で全体の値。<code>result.sessions</code> で session ごとの内訳。cp 系の内訳は <code>assignment</code>（ref の話者 → hyp の話者）、<code>unmatched_ref</code>、<code>unmatched_hyp</code> も持つ（CLI の JSON と同じ形）。<code>result.warnings</code> で警告。<code>to_dict()</code>、<code>to_json()</code></td></tr>
       <tr><td><code>Alignment</code></td><td>8 章の形式。<code>session_id</code>、<code>ops</code>、<code>assignment</code></td></tr>
     </tbody>
   </table>
