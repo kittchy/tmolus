@@ -20,3 +20,14 @@ unicode-normalization = "0.1.26"
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"
+
+# 本番コードはパニックせず Error で返す。テストでの使用は clippy.toml で許す
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+allow_attributes_without_reason = "deny"
+missing_errors_doc = "warn"

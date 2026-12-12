@@ -3,6 +3,13 @@
 //! 期待値は `tools/gen_parity.py jiwer` で作った `tests/parity/jiwer/expected.json`。
 //! 比べるのは誤りの総数と ref の token 数だけで、置換・削除・挿入の内訳は比べない。
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "テストの helper では失敗をその場で止めてよい"
+)]
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 

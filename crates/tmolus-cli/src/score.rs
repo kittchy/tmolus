@@ -107,7 +107,7 @@ pub fn run(args: &ScoreArgs) -> Result<(), Box<dyn std::error::Error>> {
             }
             to_table(&report, args.per_session)
         }
-        OutputFormat::Json => to_json(&report, args.per_session),
+        OutputFormat::Json => to_json(&report, args.per_session)?,
     };
     match std::io::stdout().lock().write_all(output.as_bytes()) {
         // `| head` のように読み手が先に閉じたときは、正常に終える
@@ -224,7 +224,7 @@ fn to_table(report: &Report, per_session: bool) -> String {
 
 /// 結果を JSON にする。session ごとの結果は `per_session` のときだけ入れる。
 /// cp 系の session には、話者の対応（ref の話者 → hyp の話者）と、余った話者も入れる。
-fn to_json(report: &Report, per_session: bool) -> String {
+fn to_json(report: &Report, per_session: bool) -> serde_json::Result<String> {
     let metrics: Vec<Value> = report
         .metrics
         .iter()
@@ -260,7 +260,7 @@ fn to_json(report: &Report, per_session: bool) -> String {
         .map(|w| warning_message(w, true))
         .collect();
     let value = json!({ "metrics": metrics, "warnings": warnings });
-    let mut out = serde_json::to_string_pretty(&value).expect("a JSON value always serializes");
+    let mut out = serde_json::to_string_pretty(&value)?;
     out.push('\n');
-    out
+    Ok(out)
 }

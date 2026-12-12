@@ -1,5 +1,12 @@
 //! 読んで書いた file が元と同じ内容になることを確かめる。
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "テストの helper では失敗をその場で止めてよい"
+)]
+
 use std::path::Path;
 
 use serde_json::Value;
