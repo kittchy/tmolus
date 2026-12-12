@@ -90,7 +90,7 @@ $ tmolus align ref.seglst.json hyp.seglst.json --metric cpcer --only-errors
 $ tmolus score ref.seglst.json hyp.seglst.json --metrics wer,cpwer --normalizer nfkc,lower,punct
 ```
 
-Python では `normalizer` に関数も渡せます（signature は `norm=custom`）。
+Python の `normalizer` に文字列で渡せるのは、今は `none` と `nfkc` だけです。`lower` や `punct` に当たる処理は関数で渡します（signature は `norm=custom`）。
 
 ### 単語の区切り
 

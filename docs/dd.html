@@ -193,7 +193,7 @@ pub struct Counts { pub n: u64, pub sub: u64, pub del: u64, pub ins: u64 }</code
     </tbody>
   </table>
   </div>
-  <p>Python からは関数も渡せます。関数は core に入る前に全 segment へ適用します。signature には <code>norm=custom</code> と出します。</p>
+  <p>Python の <code>normalizer</code> に文字列で渡せるのは、今は <code>none</code> と <code>nfkc</code> だけです。Python からは関数も渡せます。関数は core に入る前に全 segment へ適用します。signature には <code>norm=custom</code> と出します。</p>
   <p class="note">MeetEval 付属の正規化は英語向けです。<code>lower,rm([^a-z0-9 ])</code> は日本語の文字をすべて消します。互換機能としては持ち込みません。</p>
   <h3>tokenizer</h3>
   <div class="scroll">
