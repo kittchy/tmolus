@@ -1,0 +1,19 @@
+[package]
+name = "tmolus-py"
+description = "tmolus の Python binding"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+name = "_tmolus"
+crate-type = ["cdylib"]
+
+[dependencies]
+tmolus-core.workspace = true
+pyo3.workspace = true
+
+[lints]
+workspace = true
