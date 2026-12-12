@@ -71,28 +71,45 @@ impl From<ReadFormatArg> for Format {
 
 /// 読む file の形式を決める。option の指定があればそれを使い、無ければ拡張子で決める。
 fn read_format(path: &Path, arg: Option<ReadFormatArg>, flag: &str) -> Format {
-    arg.map_or_else(|| format_from_path(path, flag), Format::from)
+    arg.map_or_else(
+        || format_from_path::<ReadFormatArg>(path, flag),
+        Format::from,
+    )
 }
 
 /// 拡張子から、いま読み書きできる形式を決める。
 ///
 /// 形式が決まらないときと、まだ読み書きできない形式のときは、引数の誤りとして 2 で終了する。
-/// error 文では、形式を指定する option `flag` を案内する。
-fn format_from_path(path: &Path, flag: &str) -> Format {
+/// 形式が決まらないときは、option `flag` と、その option に渡せる値（`T` の候補）を案内する。
+fn format_from_path<T: ValueEnum>(path: &Path, flag: &str) -> Format {
     let message = match Format::from_path(path) {
         Ok(f @ (Format::SegLst | Format::Jsonl)) => return f,
         Ok(f) => format!("format {f:?} is not supported yet: {}", path.display()),
-        Err(_) => format!(
-            "cannot tell the format from the extension: {}",
-            path.display()
-        ),
+        Err(_) => {
+            let choices: Vec<String> = T::value_variants()
+                .iter()
+                .filter_map(ValueEnum::to_possible_value)
+                .map(|v| format!("{flag} {}", v.get_name()))
+                .collect();
+            format!(
+                "cannot tell the format from the extension: {}\n\nuse {} to specify the format",
+                path.display(),
+                join_choices(&choices)
+            )
+        }
     };
     Cli::command()
-        .error(
-            ErrorKind::InvalidValue,
-            format!("{message}\n\nuse {flag} to specify the format"),
-        )
+        .error(ErrorKind::InvalidValue, message)
         .exit()
+}
+
+/// 候補を `a, b or c` の形につなぐ。
+fn join_choices(choices: &[String]) -> String {
+    match choices.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+        Some((last, _)) => last.clone(),
+        None => String::new(),
+    }
 }
 
 /// 警告を 1 行の文にする。`with_side` が偽なら ref / hyp を書かない（convert は区別しないため）。
@@ -131,5 +148,13 @@ mod tests {
     #[test]
     fn cli_definition_is_valid() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn choices_are_joined_with_or() {
+        let names = |n: &[&str]| n.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert_eq!(join_choices(&names(&["a", "b", "c"])), "a, b or c");
+        assert_eq!(join_choices(&names(&["a"])), "a");
+        assert_eq!(join_choices(&[]), "");
     }
 }

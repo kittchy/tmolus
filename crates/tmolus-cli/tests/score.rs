@@ -301,3 +301,26 @@ fn unknown_format_flag_exits_with_2() {
     let output = score(&["--metrics", "wer", "--hyp-format", "xml"]);
     assert_eq!(output.status.code(), Some(2), "{output:?}");
 }
+
+#[test]
+fn format_hint_lists_values_only_when_extension_is_unknown() {
+    let hyp = data("hyp.jsonl");
+    let run = |reference: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_tmolus"))
+            .args(["score", reference])
+            .arg(&hyp)
+            .args(["--metrics", "wer"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        String::from_utf8(output.stderr).unwrap()
+    };
+    let unknown = run("ref.txt");
+    assert!(
+        unknown.contains("use --ref-format seglst, --ref-format jsonl or --ref-format lhotse"),
+        "{unknown}"
+    );
+    let unsupported = run("ref.stm");
+    assert!(unsupported.contains("not supported yet"), "{unsupported}");
+    assert!(!unsupported.contains("--ref-format"), "{unsupported}");
+}
