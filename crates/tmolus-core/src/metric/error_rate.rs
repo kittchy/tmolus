@@ -68,7 +68,7 @@ impl Metric for ErrorRate {
     fn score(&self, ctx: &SessionContext<'_>) -> Result<SessionScore> {
         let mut warnings = Vec::new();
         let mut vocab = Vocab::new();
-        let mut ids = |segments: &[Segment], side: Side| -> Vec<u32> {
+        let mut ids = |segments: &[Segment], side: Side| -> Result<Vec<u32>> {
             let (ordered, overlap) = order(segments);
             if overlap {
                 warnings.push(Warning::SegmentOverlap {
@@ -76,13 +76,11 @@ impl Metric for ErrorRate {
                     session_id: ctx.session_id.into(),
                 });
             }
-            tokenize(&ordered, self.normalizer, self.tokenizer, &mut vocab)
-                .into_iter()
-                .map(|t| t.id)
-                .collect()
+            let tokens = tokenize(&ordered, self.normalizer, self.tokenizer, &mut vocab)?;
+            Ok(tokens.into_iter().map(|t| t.id).collect())
         };
-        let reference = ids(ctx.reference, Side::Reference);
-        let hypothesis = ids(ctx.hypothesis, Side::Hypothesis);
+        let reference = ids(ctx.reference, Side::Reference)?;
+        let hypothesis = ids(ctx.hypothesis, Side::Hypothesis)?;
         Ok(SessionScore::Text(TextScore {
             counts: align::counts(&reference, &hypothesis),
             assignment: None,

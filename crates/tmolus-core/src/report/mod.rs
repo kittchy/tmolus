@@ -1,8 +1,8 @@
 //! 集計、signature、alignment の出力。
 
 use std::collections::{BTreeMap, HashSet};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use crate::io::validate::{self, Side, Warning};
 use crate::metric::{DerScore, Metric, SessionContext, SessionScore};
@@ -147,17 +147,18 @@ fn score_parallel(
                     if row.is_err() {
                         failed.store(true, Ordering::Relaxed);
                     }
-                    results.lock().expect("a scoring thread panicked")[i] = Some(row);
+                    // thread の panic は thread::scope が呼び出し元へ伝えるので、poison は無視してよい
+                    results.lock().unwrap_or_else(PoisonError::into_inner)[i] = Some(row);
                 }
             });
         }
     });
-    let rows = results.into_inner().expect("a scoring thread panicked");
+    let rows = results.into_inner().unwrap_or_else(PoisonError::into_inner);
     if let Some(err) = rows.iter().flatten().find_map(|r| r.as_ref().err()) {
         return Err(err.clone());
     }
     rows.into_iter()
-        .map(|row| row.expect("every session is scored when no error occurs"))
+        .map(|row| row.ok_or_else(|| Error::Config("a session was not scored".into()))?)
         .collect()
 }
 
