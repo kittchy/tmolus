@@ -373,3 +373,67 @@ fn der_arguments_are_checked_only_for_der() {
     let output = score(&["--metrics", "wer", "--der-collar-width=-1"]);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
 }
+
+#[test]
+fn lhotse_inputs_are_read_with_format_flags() {
+    let output = Command::new(env!("CARGO_BIN_EXE_tmolus"))
+        .arg("score")
+        .arg(data("ref_lhotse.jsonl"))
+        .arg(data("hyp_lhotse.jsonl"))
+        .args([
+            "--ref-format",
+            "lhotse",
+            "--hyp-format",
+            "lhotse",
+            "--metrics",
+            "wer,cer",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(stdout(&output), expected("score_table.txt"));
+}
+
+#[test]
+fn lhotse_without_format_flag_suggests_lhotse() {
+    let output = Command::new(env!("CARGO_BIN_EXE_tmolus"))
+        .arg("score")
+        .arg(data("ref_lhotse.jsonl"))
+        .arg(data("hyp.jsonl"))
+        .args(["--metrics", "wer"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("format `lhotse`"), "{stderr}");
+}
+
+#[test]
+fn unknown_format_flag_exits_with_2() {
+    let output = score(&["--metrics", "wer", "--hyp-format", "xml"]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+}
+
+#[test]
+fn format_hint_lists_values_only_when_extension_is_unknown() {
+    let hyp = data("hyp.jsonl");
+    let run = |reference: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_tmolus"))
+            .args(["score", reference])
+            .arg(&hyp)
+            .args(["--metrics", "wer"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        String::from_utf8(output.stderr).unwrap()
+    };
+    let unknown = run("ref.txt");
+    assert!(
+        unknown.contains("use --ref-format seglst, --ref-format jsonl or --ref-format lhotse"),
+        "{unknown}"
+    );
+    let gzip = run("ref.jsonl.gz");
+    assert!(gzip.contains("decompress it first"), "{gzip}");
+    let unsupported = run("ref.stm");
+    assert!(unsupported.contains("not supported yet"), "{unsupported}");
+    assert!(!unsupported.contains("--ref-format"), "{unsupported}");
+}
