@@ -17,7 +17,7 @@ const SEGLST_KEYS: [&str; 5] = ["session_id", "start_time", "end_time", "words",
 /// そうでなければ 1 行 1 object（error の位置は 1 から数えた `line N`、空行は飛ばす）として読む。
 pub(super) fn parse(text: &str) -> Result<Vec<Segment>> {
     if text.trim_start().starts_with('[') {
-        seglst::parse_with(text, from_value)
+        seglst::parse_with(text, "Lhotse manifest", from_value)
     } else {
         jsonl::parse_with(text, from_value)
     }
