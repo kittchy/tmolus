@@ -15,5 +15,6 @@ pub mod metric;
 pub mod model;
 pub mod report;
 pub mod text;
+pub mod timeline;
 
 pub use error::{Error, Result};

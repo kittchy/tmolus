@@ -5,11 +5,13 @@ from typing import Any, Literal, final
 __version__: str
 
 _Format = Literal["seglst", "jsonl", "stm", "rttm", "ctm", "lhotse"]
-_Metric = Literal["wer", "cer", "cpwer", "cpcer"]
+_Metric = Literal["wer", "cer", "cpwer", "cpcer", "der"]
+_AlignMetric = Literal["wer", "cer", "cpwer", "cpcer"]
 # "none" か、"nfkc" "lower" "punct" を "," でつないだ文字列。例は "nfkc,lower,punct"
 # 組み合わせを Literal では書き切れないので str にしている
 _Normalizer = str | Callable[[str], str]
 _CerSpace = Literal["ignore", "count"]
+_DerOverlap = Literal["include", "exclude"]
 
 @final
 class Segments:
@@ -56,10 +58,34 @@ class Score:
         """結果に影響する設定を表す 1 行。"""
 
 @final
+class DerScore:
+    """DER の全体の結果。時間は秒で、全 session の合計。率は合計から求める。"""
+
+    @property
+    def rate(self) -> float | None:
+        """(miss + false_alarm + confusion) / total。ref の発話時間が 0 のときは `None`。"""
+    @property
+    def miss(self) -> float:
+        """話しているのに検出されなかった時間。秒で、同時に話す人数ぶんを足す。"""
+    @property
+    def false_alarm(self) -> float:
+        """話していないのに検出された時間。秒で、同時に話す人数ぶんを足す。"""
+    @property
+    def confusion(self) -> float:
+        """検出はされたが、別の話者とされた時間。秒で、同時に話す人数ぶんを足す。"""
+    @property
+    def total(self) -> float:
+        """ref の発話時間の合計。秒で、同時に話す人数ぶんを足す。"""
+    @property
+    def signature(self) -> str:
+        """結果に影響する設定を表す 1 行。"""
+
+@final
 class Result:
     """`evaluate` の結果。`result["cer"]` で指標ごとの全体の値を引く。"""
 
-    def __getitem__(self, name: str) -> Score: ...
+    def __getitem__(self, name: str) -> Score | DerScore:
+        """指標の全体の値。DER は `DerScore`、それ以外は `Score`。"""
     def __contains__(self, name: object) -> bool: ...
     @property
     def sessions(self) -> list[dict[str, Any]]:
@@ -67,6 +93,7 @@ class Result:
 
         cp 系の指標の内訳は、ref の話者から hyp の話者への対応 `assignment` と、
         対応する相手のいない `unmatched_ref`、`unmatched_hyp` も持つ。
+        DER の内訳は `rate`、`miss`、`false_alarm`、`confusion`、`total` を秒で持つ。
         """
     @property
     def warnings(self) -> list[str]:
@@ -83,11 +110,18 @@ def evaluate(
     metrics: Sequence[_Metric],
     normalizer: _Normalizer | None = None,
     cer_space: _CerSpace = "ignore",
+    der_collar_width: float = 0.0,
+    der_overlap: _DerOverlap = "include",
 ) -> Result:
     """ref と hyp を、選んだ指標で全体と session ごとに採点する。
 
     ref と hyp には file の path、`Segments`、`list[dict]`、session の id と文字列の
     `dict` を渡せる。計算中は GIL を手放す。
+
+    `der_collar_width` は DER の collar の全幅の秒数。ref の発話の境界の前後に半分ずつを
+    採点から外す。pyannote.metrics の `collar` と同じ意味で、md-eval の `-c 0.25` は 0.5 に当たる。
+    `der_overlap="exclude"` で、ref の発話が重なる時間を採点から外す。同じ話者の発話どうしの
+    重なりも外す。pyannote.metrics の `skip_overlap=True` と同じ。
 
     Raises:
         FormatError: 入力が読めない、形式が正しくない、または検証に通らない。
@@ -143,7 +177,7 @@ def align(
     reference: _Input,
     hypothesis: _Input,
     *,
-    metric: _Metric,
+    metric: _AlignMetric,
     normalizer: _Normalizer | None = None,
     cer_space: _CerSpace = "ignore",
 ) -> Alignments:

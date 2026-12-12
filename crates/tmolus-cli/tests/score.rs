@@ -263,6 +263,117 @@ fn argument_errors_exit_with_2() {
     }
 }
 
+/// DD 5.6 の計算例を書いた ref と hyp を一時 directory に置く。
+fn der_example(name: &str) -> (PathBuf, PathBuf) {
+    let dir = temp_dir(name);
+    let reference = dir.join("ref.jsonl");
+    let hypothesis = dir.join("hyp.jsonl");
+    fs::write(
+        &reference,
+        "{\"session_id\": \"s\", \"speaker\": \"A\", \"start_time\": 0, \"end_time\": 10}\n\
+         {\"session_id\": \"s\", \"speaker\": \"B\", \"start_time\": 10, \"end_time\": 20}\n",
+    )
+    .unwrap();
+    fs::write(
+        &hypothesis,
+        "{\"session_id\": \"s\", \"speaker\": \"X\", \"start_time\": 0, \"end_time\": 12}\n\
+         {\"session_id\": \"s\", \"speaker\": \"Y\", \"start_time\": 12, \"end_time\": 18}\n",
+    )
+    .unwrap();
+    (reference, hypothesis)
+}
+
+#[test]
+fn der_table_and_json() {
+    let (reference, hypothesis) = der_example("der");
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_tmolus"))
+            .arg("score")
+            .arg(&reference)
+            .arg(&hypothesis)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let table = stdout(&run(&["--metrics", "der", "--der-collar-width", "0.5"]));
+    let version = env!("CARGO_PKG_VERSION");
+    assert_eq!(
+        table,
+        format!(
+            "metric    rate  miss    fa  confusion  total\n\
+             der     18.42%  1.75  0.00       1.75  19.00\n\
+             \n\
+             der  DER | collar=0.50s(±0.25s) | overlap=include | tmolus {version}\n"
+        )
+    );
+
+    let json = stdout(&run(&[
+        "--metrics",
+        "der",
+        "--format",
+        "json",
+        "--per-session",
+    ]));
+    let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let der = &value["metrics"][0];
+    assert_eq!(der["rate"], 0.2);
+    assert_eq!(der["miss"], 2.0);
+    assert_eq!(der["false_alarm"], 0.0);
+    assert_eq!(der["confusion"], 2.0);
+    assert_eq!(der["total"], 20.0);
+    assert_eq!(der["sessions"][0]["session_id"], "s");
+    assert_eq!(der["sessions"][0]["total"], 20.0);
+}
+
+#[test]
+fn der_and_text_metrics_get_separate_tables() {
+    let output = score(&["--metrics", "wer,der"]);
+    let text = stdout(&output);
+    let headers: Vec<&str> = text.lines().filter(|l| l.starts_with("metric")).collect();
+    assert_eq!(headers.len(), 2, "{text}");
+    assert!(headers[1].contains("confusion"), "{text}");
+}
+
+#[test]
+fn der_argument_errors_exit_with_2() {
+    let ref_path = data("ref.jsonl");
+    let reference = ref_path.to_str().unwrap();
+    let cases: [&[&str]; 3] = [
+        &[
+            "score",
+            reference,
+            reference,
+            "--metrics",
+            "der",
+            "--der-collar-width=-1",
+        ],
+        &[
+            "score",
+            reference,
+            reference,
+            "--metrics",
+            "der",
+            "--der-overlap",
+            "skip",
+        ],
+        // DER は alignment を持たない
+        &["align", reference, reference, "--metric", "der"],
+    ];
+    for args in cases {
+        let output = Command::new(env!("CARGO_BIN_EXE_tmolus"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+    }
+}
+
+#[test]
+fn der_arguments_are_checked_only_for_der() {
+    let output = score(&["--metrics", "wer", "--der-collar-width=-1"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+}
+
 #[test]
 fn lhotse_inputs_are_read_with_format_flags() {
     let output = Command::new(env!("CARGO_BIN_EXE_tmolus"))

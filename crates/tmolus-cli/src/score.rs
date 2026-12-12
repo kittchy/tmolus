@@ -6,9 +6,9 @@ use std::path::PathBuf;
 use clap::ValueEnum;
 use serde_json::{Value, json};
 use tmolus::io::{self};
-use tmolus::metric::{CpErrorRate, ErrorRate, Metric, SessionScore};
+use tmolus::metric::{CpErrorRate, Der, DerOverlap, DerScore, ErrorRate, Metric, SessionScore};
 use tmolus::model::Counts;
-use tmolus::report::{self, MetricReport, Report, Total, assignment_json, counts_json};
+use tmolus::report::{self, Report, Total, session_score_json, total_json};
 use tmolus::text::{CerSpace, Normalizer};
 
 use clap::CommandFactory;
@@ -37,6 +37,12 @@ pub struct ScoreArgs {
     /// CER で空白を数えるか
     #[arg(long, value_enum, default_value = "ignore")]
     cer_space: CerSpaceArg,
+    /// DER の collar の全幅（秒）。ref の発話の境界の前後に半分ずつを採点から外す
+    #[arg(long, default_value_t = 0.0)]
+    der_collar_width: f64,
+    /// DER で、ref の発話が重なる時間を採点するか。exclude は同じ話者の発話どうしの重なりも外す
+    #[arg(long, value_enum, default_value = "include")]
+    der_overlap: DerOverlapArg,
     /// session ごとの結果も出す
     #[arg(long)]
     per_session: bool,
@@ -52,6 +58,7 @@ pub(crate) enum MetricArg {
     Cer,
     Cpwer,
     Cpcer,
+    Der,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -70,6 +77,12 @@ pub(crate) enum NormalizerArg {
 pub(crate) enum CerSpaceArg {
     Ignore,
     Count,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub(crate) enum DerOverlapArg {
+    Include,
+    Exclude,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -107,6 +120,10 @@ pub fn run(args: &ScoreArgs) -> Result<(), Box<dyn std::error::Error>> {
         CerSpaceArg::Ignore => CerSpace::Ignore,
         CerSpaceArg::Count => CerSpace::Count,
     };
+    let der_overlap = match args.der_overlap {
+        DerOverlapArg::Include => DerOverlap::Include,
+        DerOverlapArg::Exclude => DerOverlap::Exclude,
+    };
     let mut selected: Vec<MetricArg> = Vec::new();
     for m in &args.metrics {
         if !selected.contains(m) {
@@ -121,6 +138,17 @@ pub fn run(args: &ScoreArgs) -> Result<(), Box<dyn std::error::Error>> {
                 MetricArg::Cer => Box::new(ErrorRate::cer(normalizer, cer_space)),
                 MetricArg::Cpwer => Box::new(CpErrorRate::cpwer(normalizer)),
                 MetricArg::Cpcer => Box::new(CpErrorRate::cpcer(normalizer, cer_space)),
+                // DER の引数は、DER を選んだときだけ検証する
+                MetricArg::Der => Box::new(
+                    Der::new(args.der_collar_width, der_overlap).unwrap_or_else(|e| {
+                        Cli::command()
+                            .error(
+                                ErrorKind::ValueValidation,
+                                format!("--der-collar-width: {e}"),
+                            )
+                            .exit()
+                    }),
+                ),
             }
         })
         .collect();
@@ -145,65 +173,98 @@ pub fn run(args: &ScoreArgs) -> Result<(), Box<dyn std::error::Error>> {
     }
 }
 
-/// 合計の件数を返す。CLI は DER をまだ選べないので、text の指標だけが来る。
-fn total_counts(m: &MetricReport) -> Counts {
-    match m.total {
-        Total::Text(c) => c,
-        Total::Der(_) => unreachable!("the CLI does not offer DER yet"),
-    }
+/// 誤り率を百分率の文字列にする。率が無いときは `-` にする。
+fn format_rate(rate: Option<f64>) -> String {
+    rate.map_or_else(|| "-".to_owned(), |r| format!("{:.2}%", r * 100.0))
 }
 
-/// session の件数を返す。CLI は DER をまだ選べないので、text の指標だけが来る。
-fn session_counts(score: &SessionScore) -> Counts {
-    match score {
-        SessionScore::Text(t) => t.counts,
-        SessionScore::Der(_) => unreachable!("the CLI does not offer DER yet"),
-    }
+/// text の指標の 1 行。
+fn text_row(name: &str, c: &Counts) -> Vec<String> {
+    vec![
+        name.to_owned(),
+        format_rate(c.rate()),
+        c.errors().to_string(),
+        c.n.to_string(),
+        c.sub.to_string(),
+        c.del.to_string(),
+        c.ins.to_string(),
+    ]
 }
 
-/// 誤り率を百分率の文字列にする。ref が空で率が無いときは `-` にする。
-fn format_rate(counts: &Counts) -> String {
-    counts
-        .rate()
-        .map_or_else(|| "-".to_owned(), |r| format!("{:.2}%", r * 100.0))
+/// DER の 1 行。時間は秒。
+fn der_row(name: &str, d: &DerScore) -> Vec<String> {
+    let secs = |t: tmolus::model::Time| format!("{:.2}", t.as_secs_f64());
+    vec![
+        name.to_owned(),
+        format_rate(d.rate()),
+        secs(d.miss),
+        secs(d.false_alarm),
+        secs(d.confusion),
+        secs(d.total),
+    ]
 }
 
-/// 指標ごとの表と、各指標の signature を返す。
+/// 指標ごとの表と、各指標の signature を返す。text の指標と DER は列が違うので、表を分ける。
 fn to_table(report: &Report, per_session: bool) -> String {
-    // session の id は全角文字を含みうるので、桁揃えの要らない最後の列に置く
-    let mut header = vec!["metric", "rate", "errors", "n", "sub", "del", "ins"];
-    if per_session {
-        header.push("session");
-    }
-    let mut rows: Vec<Vec<String>> = Vec::new();
-    let mut push = |name: &str, session: Option<&str>, c: &Counts| {
-        let mut row = vec![
-            name.to_owned(),
-            format_rate(c),
-            c.errors().to_string(),
-            c.n.to_string(),
-            c.sub.to_string(),
-            c.del.to_string(),
-            c.ins.to_string(),
-        ];
-        if let Some(s) = session {
-            row.push(s.to_owned());
-        }
-        rows.push(row);
-    };
+    let mut text_rows: Vec<Vec<String>> = Vec::new();
+    let mut der_rows: Vec<Vec<String>> = Vec::new();
     for m in &report.metrics {
-        push(&m.name, per_session.then_some("(all)"), &total_counts(m));
+        let session_col = |mut row: Vec<String>, id: &str| {
+            if per_session {
+                row.push(id.to_owned());
+            }
+            row
+        };
+        match &m.total {
+            Total::Text(c) => text_rows.push(session_col(text_row(&m.name, c), "(all)")),
+            Total::Der(d) => der_rows.push(session_col(der_row(&m.name, d), "(all)")),
+        }
         if per_session {
             for (id, score) in &m.sessions {
-                push(&m.name, Some(id), &session_counts(score));
+                match score {
+                    SessionScore::Text(t) => {
+                        text_rows.push(session_col(text_row(&m.name, &t.counts), id));
+                    }
+                    SessionScore::Der(d) => der_rows.push(session_col(der_row(&m.name, d), id)),
+                }
             }
         }
     }
 
+    let mut tables = Vec::new();
+    if !text_rows.is_empty() {
+        let header = ["metric", "rate", "errors", "n", "sub", "del", "ins"];
+        tables.push(table(&header, &text_rows, per_session));
+    }
+    if !der_rows.is_empty() {
+        let header = ["metric", "rate", "miss", "fa", "confusion", "total"];
+        tables.push(table(&header, &der_rows, per_session));
+    }
+    let mut out = tables.join("\n");
+    out += "\n";
+    let name_width = report
+        .metrics
+        .iter()
+        .map(|m| m.name.len())
+        .max()
+        .unwrap_or(0);
+    for m in &report.metrics {
+        out += &format!("{:name_width$}  {}\n", m.name, m.signature);
+    }
+    out
+}
+
+/// 列を揃えた表を作る。`per_session` なら、最後の列に session の id を置く。
+fn table(header: &[&str], rows: &[Vec<String>], per_session: bool) -> String {
+    // session の id は全角文字を含みうるので、桁揃えの要らない最後の列に置く
+    let mut header: Vec<&str> = header.to_vec();
+    if per_session {
+        header.push("session");
+    }
     let widths: Vec<usize> = (0..header.len())
         .map(|i| {
             rows.iter()
-                .map(|r| r[i].len())
+                .filter_map(|r| r.get(i).map(String::len))
                 .chain([header[i].len()])
                 .max()
                 .unwrap_or(0)
@@ -232,25 +293,16 @@ fn to_table(report: &Report, per_session: bool) -> String {
     };
 
     let mut out = line(&header);
-    for row in &rows {
+    for row in rows {
         let cells: Vec<&str> = row.iter().map(String::as_str).collect();
         out += &line(&cells);
-    }
-    out += "\n";
-    let name_width = report
-        .metrics
-        .iter()
-        .map(|m| m.name.len())
-        .max()
-        .unwrap_or(0);
-    for m in &report.metrics {
-        out += &format!("{:name_width$}  {}\n", m.name, m.signature);
     }
     out
 }
 
 /// 結果を JSON にする。session ごとの結果は `per_session` のときだけ入れる。
 /// cp 系の session には、話者の対応（ref の話者 → hyp の話者）と、余った話者も入れる。
+/// DER は件数の代わりに miss、false_alarm、confusion、total（秒）を入れる。
 fn to_json(report: &Report, per_session: bool) -> serde_json::Result<String> {
     let metrics: Vec<Value> = report
         .metrics
@@ -259,7 +311,7 @@ fn to_json(report: &Report, per_session: bool) -> serde_json::Result<String> {
             let mut obj = serde_json::Map::new();
             obj.insert("name".into(), m.name.clone().into());
             obj.insert("signature".into(), m.signature.clone().into());
-            obj.extend(counts_json(&total_counts(m)));
+            obj.extend(total_json(&m.total));
             if per_session {
                 let sessions: Vec<Value> = m
                     .sessions
@@ -267,12 +319,7 @@ fn to_json(report: &Report, per_session: bool) -> serde_json::Result<String> {
                     .map(|(id, score)| {
                         let mut s = serde_json::Map::new();
                         s.insert("session_id".into(), id.clone().into());
-                        s.extend(counts_json(&session_counts(score)));
-                        if let SessionScore::Text(t) = score {
-                            if let Some(a) = &t.assignment {
-                                s.extend(assignment_json(a));
-                            }
-                        }
+                        s.extend(session_score_json(score));
                         Value::Object(s)
                     })
                     .collect();
