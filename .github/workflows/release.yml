@@ -4,7 +4,9 @@ name: Release
 # 作ってから PyPI に公開する。同じ版で tmolus（計算の library）と tmolus-cli を crates.io に公開する。
 # tag は GITHUB_TOKEN で作るので、tag の push では別の run は起きない。build から公開までこの run の中で行う。
 # 手で v で始まる tag を push したときも、同じく公開する。
-# main で workflow_dispatch を実行すると、tag が無い版について同じことを行う（失敗した公開のやり直し用）。
+# main への push では、前の commit から版が変わったときだけ公開する（依存の更新などで Cargo.toml が変わっても公開しない）。
+# やり直し: build か install の確認で失敗したときは tag を作らないので、修正を main に入れてから main で
+# workflow_dispatch を実行する（tag が無い版を公開する）。tag を作った後の公開で失敗したときは「Re-run failed jobs」を使う。
 # PR でこの file を変えたときと、main 以外での workflow_dispatch は、build と install の確認までを行い、公開はしない。
 on:
   push:
@@ -46,6 +48,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
           REF_NAME: ${{ github.ref_name }}
+          BEFORE: ${{ github.event.before }}
         run: |
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -57,7 +60,17 @@ jobs:
             echo "build=true" >> "$GITHUB_OUTPUT"
             echo "publish=true" >> "$GITHUB_OUTPUT"
           elif [ "$EVENT" != "pull_request" ] && [ "$REF" = "refs/heads/main" ]; then
-            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" > /dev/null 2>&1; then
+            before_version=""
+            if [ "$EVENT" = "push" ]; then
+              before_version=$(gh api -H "Accept: application/vnd.github.raw+json" \
+                "repos/$GITHUB_REPOSITORY/contents/Cargo.toml?ref=$BEFORE" \
+                | python3 -c 'import sys, tomllib; print(tomllib.loads(sys.stdin.read())["workspace"]["package"]["version"])')
+            fi
+            if [ "$before_version" = "$version" ]; then
+              echo "版 $version は前の commit から変わっていないので公開しない"
+              echo "build=false" >> "$GITHUB_OUTPUT"
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+            elif gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" > /dev/null 2>&1; then
               echo "tag v$version はすでにあるので公開しない"
               echo "build=false" >> "$GITHUB_OUTPUT"
               echo "publish=false" >> "$GITHUB_OUTPUT"
