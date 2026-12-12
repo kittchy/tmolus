@@ -10,6 +10,11 @@ use crate::{Error, Result};
 pub(super) fn parse(text: &str) -> Result<Vec<Segment>> {
     let value: Value =
         serde_json::from_str(text).map_err(|e| Error::Format(format!("invalid JSON: {e}")))?;
+    from_value(value)
+}
+
+/// SegLST の JSON の値を読む。
+pub(super) fn from_value(value: Value) -> Result<Vec<Segment>> {
     let Value::Array(items) = value else {
         return Err(Error::Format("SegLST must be a JSON array".into()));
     };

@@ -89,6 +89,11 @@ pub fn to_string(segments: &[Segment], format: Format) -> Result<String> {
     }
 }
 
+/// SegLST と同じ形の JSON の配列を segment の列にする。検証はしない。
+pub fn from_json(value: Value) -> Result<Vec<Segment>> {
+    seglst::from_value(value)
+}
+
 /// segment の列を SegLST と同じ形の JSON の配列にする。
 pub fn to_json(segments: &[Segment]) -> Value {
     Value::Array(segments.iter().map(segment::to_value).collect())
@@ -167,6 +172,8 @@ mod tests {
         let segments = seglst::parse(src).unwrap();
         let expected: Value = serde_json::from_str(src).unwrap();
         assert_eq!(to_json(&segments), expected);
+        assert_eq!(from_json(expected).unwrap(), segments);
+        assert!(from_json(Value::Null).is_err());
     }
 
     #[test]

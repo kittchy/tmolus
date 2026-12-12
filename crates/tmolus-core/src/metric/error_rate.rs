@@ -58,6 +58,7 @@ impl Metric for ErrorRate {
         let norm = match self.normalizer {
             Normalizer::None => "none",
             Normalizer::Nfkc => "nfkc",
+            Normalizer::Custom => "custom",
         };
         format!(
             "{name} | tok={tok} | norm={norm} | tmolus {}",
@@ -207,6 +208,10 @@ mod tests {
         assert_eq!(
             ErrorRate::cer(Normalizer::Nfkc, CerSpace::Count).signature(),
             format!("CER | tok=char+space | norm=nfkc | tmolus {version}")
+        );
+        assert_eq!(
+            ErrorRate::wer(Normalizer::Custom).signature(),
+            format!("WER | tok=word | norm=custom | tmolus {version}")
         );
         assert_eq!(
             ErrorRate::cer(Normalizer::None, CerSpace::Ignore).name(),

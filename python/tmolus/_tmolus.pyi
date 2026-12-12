@@ -1,9 +1,13 @@
 import os
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal, final
 
 __version__: str
 
 _Format = Literal["seglst", "jsonl", "stm", "rttm", "ctm", "lhotse"]
+_Metric = Literal["wer", "cer"]
+_Normalizer = Literal["none", "nfkc"] | Callable[[str], str]
+_CerSpace = Literal["ignore", "count"]
 
 @final
 class Segments:
@@ -20,6 +24,84 @@ def load(path: str | os.PathLike[str], *, format: _Format | None = None) -> Segm
         FormatError: file が読めない、形式が正しくない、または検証に通らない。
         ConfigError: `format` が未知の名前。
     """
+
+_Input = str | os.PathLike[str] | Segments | Sequence[Mapping[str, Any]] | Mapping[str, str]
+
+@final
+class Score:
+    """1 つの指標の全体の結果。件数は全 session の合計で、率は合計から求める。"""
+
+    @property
+    def rate(self) -> float | None:
+        """誤り率。ref の token 数が 0 のときは `None`。"""
+    @property
+    def errors(self) -> int:
+        """置換・削除・挿入の件数の合計。"""
+    @property
+    def n(self) -> int:
+        """ref の token 数。"""
+    @property
+    def substitutions(self) -> int: ...
+    @property
+    def deletions(self) -> int: ...
+    @property
+    def insertions(self) -> int: ...
+    @property
+    def signature(self) -> str:
+        """結果に影響する設定を表す 1 行。"""
+
+@final
+class Result:
+    """`evaluate` の結果。`result["cer"]` で指標ごとの全体の値を引く。"""
+
+    def __getitem__(self, name: str) -> Score: ...
+    def __contains__(self, name: object) -> bool: ...
+    @property
+    def sessions(self) -> list[dict[str, Any]]:
+        """session ごとの内訳。1 session 1 要素で、session の id の順。"""
+    @property
+    def warnings(self) -> list[str]:
+        """採点は続けたが、利用者に知らせる事柄。"""
+    def to_dict(self) -> dict[str, Any]:
+        """`metrics`、`sessions`、`warnings` を持つ `dict` にする。"""
+    def to_json(self) -> str:
+        """`to_dict` と同じ中身の JSON の文字列にする。"""
+
+def evaluate(
+    reference: _Input,
+    hypothesis: _Input,
+    *,
+    metrics: Sequence[_Metric],
+    normalizer: _Normalizer | None = None,
+    cer_space: _CerSpace = "ignore",
+) -> Result:
+    """ref と hyp を、選んだ指標で全体と session ごとに採点する。
+
+    ref と hyp には file の path、`Segments`、`list[dict]`、session の id と文字列の
+    `dict` を渡せる。計算中は GIL を手放す。
+
+    Raises:
+        FormatError: 入力が読めない、形式が正しくない、または検証に通らない。
+        MissingKeyError: 選んだ指標に必要な key が入力に無い。
+        ConfigError: 引数の値や組み合わせが不正。
+    """
+
+def wer(
+    reference: str | Sequence[str],
+    hypothesis: str | Sequence[str],
+    *,
+    normalizer: _Normalizer | None = None,
+) -> Score:
+    """文字列どうし、または同じ長さの文字列の list どうしの WER を求める。"""
+
+def cer(
+    reference: str | Sequence[str],
+    hypothesis: str | Sequence[str],
+    *,
+    normalizer: _Normalizer | None = None,
+    cer_space: _CerSpace = "ignore",
+) -> Score:
+    """文字列どうし、または同じ長さの文字列の list どうしの CER を求める。"""
 
 class TmolusError(Exception):
     """tmolus の例外の親。"""
