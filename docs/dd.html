@@ -180,13 +180,16 @@ pub struct Counts { pub n: u64, pub sub: u64, pub del: u64, pub ins: u64 }</code
   <h2>4. 正規化と tokenize</h2>
   <h3>normalizer</h3>
   <p>既定は <code>none</code>（何もしない）です。黙って text を書き換えると、何を測った数字か分からなくなるためです。選んだ名前は signature に出します。</p>
-  <p>tmolus の責任は SegLST を受け取って評価するところまでです（U9）。表記ゆれを揃える処理は持ちません。本体が持つのは、言語に依らない NFKC だけです。</p>
+  <p>tmolus の責任は SegLST を受け取って評価するところまでです（U9）。言語ごとの表記ゆれを揃える処理は持ちません。本体が持つのは、言語に依らない NFKC、小文字化、句読点除去だけです。</p>
+  <p>CLI では <code>,</code> で区切って組み合わせられます。適用の順は指定の順に依らず <code>nfkc</code> → <code>lower</code> → <code>punct</code> です。signature には <code>norm=nfkc+lower+punct</code> のように <code>+</code> でつないで出します。<code>none</code> は他と組み合わせられません。</p>
   <div class="scroll">
   <table>
     <thead><tr><th style="width:8em">名前</th><th>内容</th></tr></thead>
     <tbody>
       <tr><td><code>none</code></td><td>何もしない</td></tr>
       <tr><td><code>nfkc</code></td><td>Unicode の NFKC 正規化。全角英数と半角カナを揃える</td></tr>
+      <tr><td><code>lower</code></td><td>小文字にする（Unicode の小文字の対応）</td></tr>
+      <tr><td><code>punct</code></td><td>Unicode の General Category が <code>P</code> で始まる文字を消す。jiwer 4.0.0 の <code>RemovePunctuation</code> と同じ。<code>don't</code> は <code>dont</code> になる</td></tr>
     </tbody>
   </table>
   </div>
@@ -197,7 +200,7 @@ pub struct Counts { pub n: u64, pub sub: u64, pub del: u64, pub ins: u64 }</code
   <table>
     <thead><tr><th style="width:5em">単位</th><th>分け方</th><th>指標名</th></tr></thead>
     <tbody>
-      <tr><td><code>word</code></td><td>空白で区切る。MeetEval と同じ</td><td><code>wer</code>、<code>cpwer</code>、<code>tcpwer</code></td></tr>
+      <tr><td><code>word</code></td><td>Python の <code>str.isspace</code> が空白とする文字すべて（tab、全角空白を含む）で区切る。MeetEval と同じ。jiwer 4.0.0 は半角 space だけで区切るので、tab や全角空白が 1 つだけ挟まった入力では WER が合わない（#37）</td><td><code>wer</code>、<code>cpwer</code>、<code>tcpwer</code></td></tr>
       <tr><td><code>char</code></td><td>既定では空白を除き（U2）、code point ごとに分ける（U5）</td><td><code>cer</code>、<code>cpcer</code>、<code>tcpcer</code></td></tr>
     </tbody>
   </table>
