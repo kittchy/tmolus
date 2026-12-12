@@ -319,7 +319,7 @@ hyp = tmolus.load("hyp.seglst.json")
 result = tmolus.evaluate(
     ref, hyp,
     metrics=["cer", "cpcer", "tcpcer", "der"],
-    normalizer="nfkc",       # none、nfkc、または関数
+    normalizer="nfkc",       # none、nfkc,lower,punct のような組み合わせ、または関数
     collar=5.0,              # tcp 系で許す時刻のずれ（秒）
 )
 
