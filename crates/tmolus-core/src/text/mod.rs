@@ -5,32 +5,83 @@ use std::collections::HashMap;
 
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::{IsNormalized, is_nfkc_quick};
+use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
 
 use crate::model::{Segment, Token};
 use crate::{Error, Result};
 
 /// text の正規化の方法。既定は何もしない。
+///
+/// 組み込みの処理は、選んだものを `nfkc` → `lower` → `punct` の順に適用する。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub enum Normalizer {
-    /// 何もしない
-    #[default]
-    None,
+pub struct Normalizer {
     /// Unicode の NFKC 正規化
-    Nfkc,
-    /// 呼び出し側が core に入る前に自前の関数で正規化した印。signature に `norm=custom` と出すために使い、
+    pub nfkc: bool,
+    /// 小文字化（Unicode の小文字の対応）
+    pub lower: bool,
+    /// Unicode の General Category が `P` で始まる文字を消す。jiwer 4.0.0 の `RemovePunctuation` と同じ
+    pub punct: bool,
+    /// 呼び出し側が core に入る前に自前の関数で正規化した印。signature に `custom` と出すために使い、
     /// ここでは text を変えない。正規化せずに選ぶと、signature と実際の処理が食い違う
-    Custom,
+    pub custom: bool,
 }
 
 impl Normalizer {
-    /// text を正規化する。変わらないときは借りたまま返す。
-    pub fn apply<'a>(&self, text: &'a str) -> Cow<'a, str> {
-        match self {
-            Self::None | Self::Custom => Cow::Borrowed(text),
-            Self::Nfkc if is_nfkc_quick(text.chars()) == IsNormalized::Yes => Cow::Borrowed(text),
-            Self::Nfkc => Cow::Owned(text.nfkc().collect()),
+    /// 何もしない。
+    pub const NONE: Self = Self {
+        nfkc: false,
+        lower: false,
+        punct: false,
+        custom: false,
+    };
+    /// NFKC 正規化だけをする。
+    pub const NFKC: Self = Self {
+        nfkc: true,
+        ..Self::NONE
+    };
+    /// 呼び出し側の関数で正規化した。
+    pub const CUSTOM: Self = Self {
+        custom: true,
+        ..Self::NONE
+    };
+
+    /// signature に出す名前を返す。選んだ処理を適用の順に `+` でつなぐ。何も選ばなければ `none`。
+    pub fn name(&self) -> String {
+        let steps: Vec<&str> = [
+            (self.nfkc, "nfkc"),
+            (self.lower, "lower"),
+            (self.punct, "punct"),
+            (self.custom, "custom"),
+        ]
+        .into_iter()
+        .filter_map(|(on, name)| on.then_some(name))
+        .collect();
+        if steps.is_empty() {
+            "none".into()
+        } else {
+            steps.join("+")
         }
     }
+
+    /// text を正規化する。変わらないときは借りたまま返す。
+    pub fn apply<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        let mut text = Cow::Borrowed(text);
+        if self.nfkc && is_nfkc_quick(text.chars()) != IsNormalized::Yes {
+            text = Cow::Owned(text.nfkc().collect());
+        }
+        if self.lower && text.chars().any(|c| c.to_lowercase().ne([c])) {
+            text = Cow::Owned(text.to_lowercase());
+        }
+        if self.punct && text.chars().any(is_punct) {
+            text = Cow::Owned(text.chars().filter(|&c| !is_punct(c)).collect());
+        }
+        text
+    }
+}
+
+/// Unicode の General Category が `P` で始まる文字（句読点）なら `true` を返す。
+fn is_punct(c: char) -> bool {
+    c.general_category_group() == GeneralCategoryGroup::Punctuation
 }
 
 /// CER で空白を数えるかどうか。
@@ -159,14 +210,14 @@ mod tests {
     #[test]
     fn none_keeps_text() {
         assert!(matches!(
-            Normalizer::None.apply("ＡＢｶﾞ"),
+            Normalizer::NONE.apply("ＡＢｶﾞ"),
             Cow::Borrowed("ＡＢｶﾞ")
         ));
     }
 
     #[test]
     fn nfkc_folds_width_and_composes() {
-        let nfkc = Normalizer::Nfkc;
+        let nfkc = Normalizer::NFKC;
         // 全角英数は半角に
         assert_eq!(nfkc.apply("ＡＢＣ１２３"), "ABC123");
         // 半角カナは全角に。濁点も 1 文字に合わさる
@@ -177,6 +228,57 @@ mod tests {
         assert_eq!(nfkc.apply("a\u{3000}b"), "a b");
         // 既に NFKC なら借りたまま返す
         assert!(matches!(nfkc.apply("今日は晴れ"), Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn lower_folds_case() {
+        let lower = Normalizer {
+            lower: true,
+            ..Normalizer::NONE
+        };
+        assert_eq!(lower.apply("Hello ÄÖ"), "hello äö");
+        // 大文字が無ければ借りたまま返す
+        assert!(matches!(lower.apply("今日は hi"), Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn punct_removes_punctuation_only() {
+        let punct = Normalizer {
+            punct: true,
+            ..Normalizer::NONE
+        };
+        // 句読点（P*）は消し、空白は残す。jiwer と同じく単語の中の `'` も消える
+        assert_eq!(punct.apply("Hello, world! don't"), "Hello world dont");
+        assert_eq!(punct.apply("今日は、晴れ。「です」"), "今日は晴れです");
+        // 記号（S*）は句読点ではないので残す
+        assert_eq!(punct.apply("1+1=2 $5"), "1+1=2 $5");
+        assert!(matches!(punct.apply("no marks"), Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn steps_apply_in_fixed_order() {
+        let all = Normalizer {
+            nfkc: true,
+            lower: true,
+            punct: true,
+            custom: false,
+        };
+        // 全角の Ａ と ！ は NFKC で半角になってから小文字化と句読点除去を受ける
+        assert_eq!(all.apply("ＡＢ！ Cd."), "ab cd");
+    }
+
+    #[test]
+    fn name_joins_steps() {
+        assert_eq!(Normalizer::NONE.name(), "none");
+        assert_eq!(Normalizer::NFKC.name(), "nfkc");
+        assert_eq!(Normalizer::CUSTOM.name(), "custom");
+        let n = Normalizer {
+            nfkc: true,
+            lower: true,
+            punct: true,
+            custom: false,
+        };
+        assert_eq!(n.name(), "nfkc+lower+punct");
     }
 
     #[test]
@@ -234,7 +336,7 @@ mod tests {
     fn tokens_keep_segment_index_and_share_ids() {
         let mut vocab = Vocab::new();
         let reference = [seg(Some("ａｂ")), seg(None), seg(Some("b c"))];
-        let tokens = tokenize(&reference, Normalizer::Nfkc, CHAR, &mut vocab).unwrap();
+        let tokens = tokenize(&reference, Normalizer::NFKC, CHAR, &mut vocab).unwrap();
         let pairs: Vec<(&str, u32)> = tokens
             .iter()
             .map(|t| (vocab.get(t.id).unwrap(), t.segment))
@@ -244,7 +346,7 @@ mod tests {
         assert!(tokens.iter().all(|t| t.span.is_none()));
 
         // hyp も同じ表を使うので、同じ文字列は同じ id になる
-        let hyp = tokenize(&[seg(Some("c a"))], Normalizer::None, CHAR, &mut vocab).unwrap();
+        let hyp = tokenize(&[seg(Some("c a"))], Normalizer::NONE, CHAR, &mut vocab).unwrap();
         assert_eq!(hyp[0].id, tokens[3].id);
         assert_eq!(hyp[1].id, tokens[0].id);
         assert_eq!(vocab.len(), 3);
