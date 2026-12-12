@@ -6,8 +6,7 @@ use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use serde_json::{Map, Number, Value};
-use tmolus::io;
-use tmolus::model::Segment;
+use tmolus::io::{self, Loaded};
 
 use crate::{FormatError, Segments, to_py_err};
 
@@ -107,9 +106,13 @@ fn py_int_to_json(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
 ///
 /// file の path、`Segments`、`list[dict]`、session の id と文字列の `dict` を受け付ける。
 /// file は読むだけで、検証は評価のときに行う。
-pub fn to_segments(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Vec<Segment>> {
+pub fn to_segments(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Loaded> {
     if let Ok(segments) = obj.cast::<Segments>() {
-        return Ok(segments.get().inner.clone());
+        let segments = segments.get();
+        return Ok(Loaded {
+            segments: segments.inner.clone(),
+            warnings: segments.warnings.clone(),
+        });
     }
     if let Ok(dict) = obj.cast::<PyDict>() {
         // 1 segment の dict を list に包み忘れると、key が session として採点されてしまう
@@ -127,16 +130,25 @@ pub fn to_segments(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Vec<Segme
                 Ok(Value::Object(seg))
             })
             .collect::<PyResult<_>>()?;
-        return io::from_json(Value::Array(items)).map_err(to_py_err);
+        return from_json(Value::Array(items));
     }
     if obj.is_instance_of::<PyList>() || obj.is_instance_of::<PyTuple>() {
-        return io::from_json(py_to_json(obj)?).map_err(to_py_err);
+        return from_json(py_to_json(obj)?);
     }
     if let Ok(path) = obj.extract::<PathBuf>() {
-        return py.detach(|| io::read(&path)).map_err(to_py_err);
+        return py.detach(|| io::load(&path, None)).map_err(to_py_err);
     }
     Err(PyTypeError::new_err(format!(
         "expected a path, Segments, list[dict] or dict[str, str], got {}",
         obj.get_type().name()?
     )))
+}
+
+/// SegLST と同じ形の JSON を、警告の無い読み込み結果にする。
+fn from_json(value: Value) -> PyResult<Loaded> {
+    let segments = io::from_json(value).map_err(to_py_err)?;
+    Ok(Loaded {
+        segments,
+        warnings: Vec::new(),
+    })
 }

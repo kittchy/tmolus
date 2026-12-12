@@ -232,7 +232,8 @@ fn argument_errors_exit_with_2() {
         ],
         // 拡張子から形式が決まらない
         &["score", reference, "hyp.txt", "--metrics", "wer"],
-        &["score", reference, "hyp.stm", "--metrics", "wer"],
+        // CLI ではまだ読めない形式（Lhotse は拡張子で決まらない）
+        &["score", reference, "hyp.lhotse", "--metrics", "wer"],
         // none は他の normalizer と組み合わせられない
         &[
             "score",
@@ -261,4 +262,56 @@ fn argument_errors_exit_with_2() {
             .unwrap();
         assert_eq!(output.status.code(), Some(2), "{args:?}");
     }
+}
+
+#[test]
+fn stm_ref_and_ctm_hyp_are_scored() {
+    let dir = temp_dir("stm-ctm");
+    let reference = dir.join("ref.stm");
+    fs::write(&reference, ";; ref\nmtg 1 A 0 2 a b c\nmtg 1 B 2.5 4 d e\n").unwrap();
+    // CTM は 1 file 1 話者。話者は file 名から拡張子を除いた spk1
+    let hypothesis = dir.join("spk1.ctm");
+    fs::write(
+        &hypothesis,
+        "mtg 1 0.1 0.3 a 0.9\nmtg 1 0.5 0.3 x\nmtg 1 1.0 0.3 c\nmtg 1 2.6 0.3 d\nmtg 1 3.0 0.3 e\n",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_tmolus"))
+        .arg("score")
+        .arg(&reference)
+        .arg(&hypothesis)
+        .args(["--metrics", "wer,cpwer", "--format", "json"])
+        .output()
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+    // WER は置換 1（b→x）。cpWER は A と spk1 が対応し、B の 2 語が削除、spk1 の d e が挿入になる
+    let (wer, cpwer) = (&json["metrics"][0], &json["metrics"][1]);
+    assert_eq!(
+        (&wer["errors"], &wer["n"]),
+        (&1.into(), &5.into()),
+        "{json}"
+    );
+    assert_eq!(cpwer["errors"], 5, "{json}");
+    assert_eq!(cpwer["deletions"], 2, "{json}");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn rttm_has_no_words_for_text_metrics() {
+    let dir = temp_dir("rttm");
+    let hyp = dir.join("hyp.rttm");
+    fs::write(&hyp, "SPEAKER mtg-001 1 0 2 <NA> <NA> A <NA> <NA>\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_tmolus"))
+        .arg("score")
+        .arg(data("ref.jsonl"))
+        .arg(&hyp)
+        .args(["--metrics", "wer"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "tmolus: metric `wer` requires key `words`\n"
+    );
+    fs::remove_dir_all(&dir).unwrap();
 }

@@ -103,15 +103,18 @@ fn runtime_errors_exit_with_1() {
 
 #[test]
 fn argument_errors_exit_with_2() {
-    let cases: [&[&str]; 6] = [
+    let cases: [&[&str]; 8] = [
         &[],
         &["convert", "a.jsonl"],
         &["convert", "a.jsonl", "b.jsonl", "--to", "xml"],
         // 拡張子から形式が決まらない
         &["convert", "a.jsonl", "b.txt"],
         &["convert", "a.txt", "b.jsonl"],
+        // CTM は書かない
+        &["convert", "a.jsonl", "b.ctm"],
+        &["convert", "a.jsonl", "b.jsonl", "--to", "ctm"],
         // まだ対応していない形式
-        &["convert", "a.jsonl", "b.stm"],
+        &["convert", "a.jsonl", "b.jsonl", "--from", "lhotse"],
     ];
     for args in cases {
         assert_eq!(tmolus(args).status.code(), Some(2), "{args:?}");
@@ -167,5 +170,70 @@ fn speaker_overlap_warns_and_still_converts() {
         "tmolus: warning: session `s`: utterances of speaker `A` overlap for 0.5s\n"
     );
     assert!(out.exists());
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn stm_rttm_ctm_convert_to_seglst() {
+    let dir = temp_dir("text-formats");
+    let cases = [
+        (
+            "ref.stm",
+            "s 1 A 0.5 1.25 hello  world\n",
+            r#"[{"session_id": "s", "speaker": "A", "start_time": 0.5, "end_time": 1.25,
+                 "words": "hello  world", "channel": "1"}]"#,
+        ),
+        (
+            "ref.rttm",
+            "SPKR-INFO s 1 <NA> <NA> <NA> unknown A <NA> <NA>\n\
+             SPEAKER s 2 0.5 0.75 <NA> <NA> A <NA> <NA>\n",
+            r#"[{"session_id": "s", "speaker": "A", "start_time": 0.5, "end_time": 1.25,
+                 "channel": "2"}]"#,
+        ),
+        (
+            "spk1.ctm",
+            "s 1 0.5 0.75 hello 0.9\n",
+            r#"[{"session_id": "s", "speaker": "spk1", "start_time": 0.5, "end_time": 1.25,
+                 "words": "hello", "channel": "1", "confidence": "0.9"}]"#,
+        ),
+    ];
+    for (name, body, expected) in cases {
+        let input = dir.join(name);
+        fs::write(&input, body).unwrap();
+        let out = dir.join(format!("{name}.seglst.json"));
+        let output = tmolus(&["convert", path_str(&input), path_str(&out)]);
+        assert_eq!(output.status.code(), Some(0), "{name}: {output:?}");
+        let got: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&out).unwrap()).unwrap();
+        let expected: serde_json::Value = serde_json::from_str(expected).unwrap();
+        assert_eq!(got, expected, "{name}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        if name.ends_with(".rttm") {
+            assert!(stderr.contains("skipped 1 RTTM line(s)"), "{stderr}");
+        } else {
+            assert_eq!(stderr, "", "{name}");
+        }
+    }
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn seglst_converts_to_stm_and_rttm() {
+    let dir = temp_dir("to-text-formats");
+    let input = dir.join("in.jsonl");
+    fs::write(
+        &input,
+        "{\"session_id\": \"s\", \"speaker\": \"A\", \"start_time\": 0.5, \"end_time\": 1.25, \"words\": \"a b\"}\n",
+    )
+    .unwrap();
+    for (name, expected) in [
+        ("out.stm", "s 1 A 0.5 1.25 a b\n"),
+        ("out.rttm", "SPEAKER s 1 0.5 0.75 <NA> <NA> A <NA> <NA>\n"),
+    ] {
+        let out = dir.join(name);
+        let output = tmolus(&["convert", path_str(&input), path_str(&out)]);
+        assert_eq!(output.status.code(), Some(0), "{name}: {output:?}");
+        assert_eq!(fs::read_to_string(&out).unwrap(), expected, "{name}");
+    }
     fs::remove_dir_all(&dir).unwrap();
 }

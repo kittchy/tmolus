@@ -44,6 +44,13 @@ pub enum Warning {
         /// session の id
         session_id: String,
     },
+    /// RTTM の `SPEAKER` 以外の type の行を読み飛ばした
+    SkippedRttmLines {
+        /// 読んだ file
+        file: String,
+        /// 飛ばした行数
+        count: usize,
+    },
 }
 
 impl fmt::Display for Side {
@@ -78,6 +85,10 @@ impl fmt::Display for Warning {
                 f,
                 "{side} session `{session_id}`: utterances overlap in time, so the joined order \
                  is ambiguous; consider cp metrics"
+            ),
+            Self::SkippedRttmLines { file, count } => write!(
+                f,
+                "{file}: skipped {count} RTTM line(s) whose type is not SPEAKER"
             ),
         }
     }

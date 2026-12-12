@@ -49,28 +49,53 @@ fn main() -> ExitCode {
     }
 }
 
-/// 拡張子から、いま読み書きできる形式を決める。
+/// 形式を何に使うか。読めるが書けない形式（CTM）があるので分ける。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Direction {
+    Read,
+    Write,
+}
+
+/// 拡張子から、読み書きできる形式を決める。
 ///
-/// 形式が決まらないときと、まだ読み書きできない形式のときは、引数の誤りとして 2 で終了する。
+/// 形式が決まらないときと、その向きに使えない形式のときは、引数の誤りとして 2 で終了する。
 /// `flag` を渡すと、形式を指定する option を error 文で案内する。
-fn format_from_path(path: &Path, flag: Option<&str>) -> Format {
+fn format_from_path(path: &Path, flag: Option<&str>, direction: Direction) -> Format {
     let message = match Format::from_path(path) {
-        Ok(f @ (Format::SegLst | Format::Jsonl)) => return f,
-        Ok(f) => format!("format {f:?} is not supported yet: {}", path.display()),
+        Ok(f) if supports(f, direction) => return f,
+        Ok(f) => {
+            let verb = match direction {
+                Direction::Read => "read",
+                Direction::Write => "written",
+            };
+            format!("format {f:?} cannot be {verb}: {}", path.display())
+        }
         Err(_) => format!(
             "cannot tell the format from the extension: {}",
             path.display()
         ),
     };
     let message = match flag {
-        Some(flag) => {
-            format!("{message}\n\nuse {flag} seglst or {flag} jsonl to specify the format")
-        }
-        None => format!("{message}\n\nuse .seglst.json or .jsonl"),
+        Some(flag) => format!("{message}\n\nuse {flag} to specify the format"),
+        None => match direction {
+            Direction::Read => {
+                format!("{message}\n\nuse .seglst.json, .jsonl, .stm, .rttm or .ctm")
+            }
+            Direction::Write => format!("{message}\n\nuse .seglst.json, .jsonl, .stm or .rttm"),
+        },
     };
     Cli::command()
         .error(ErrorKind::InvalidValue, message)
         .exit()
+}
+
+/// CLI がその向きに扱える形式か。Lhotse はまだ読めず、CTM は書かない。
+fn supports(format: Format, direction: Direction) -> bool {
+    match format {
+        Format::SegLst | Format::Jsonl | Format::Stm | Format::Rttm => true,
+        Format::Ctm => direction == Direction::Read,
+        Format::Lhotse => false,
+    }
 }
 
 /// 警告を 1 行の文にする。`with_side` が偽なら ref / hyp を書かない（convert は区別しないため）。
@@ -99,6 +124,9 @@ fn warning_message(w: &Warning, with_side: bool) -> String {
              consider cp metrics",
             prefix(*side)
         ),
+        Warning::SkippedRttmLines { file, count } => {
+            format!("{file}: skipped {count} RTTM line(s) whose type is not SPEAKER")
+        }
     }
 }
 

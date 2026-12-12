@@ -14,7 +14,7 @@ use tmolus::text::{CerSpace, Normalizer};
 use clap::CommandFactory;
 use clap::error::ErrorKind;
 
-use crate::{Cli, format_from_path, warning_message};
+use crate::{Cli, Direction, format_from_path, warning_message};
 
 #[derive(Debug, clap::Args)]
 pub struct ScoreArgs {
@@ -92,10 +92,16 @@ pub(crate) fn parse_normalizer(args: &[NormalizerArg]) -> Normalizer {
 /// 警告は、表では標準 error に、JSON では `warnings` に出す。
 pub fn run(args: &ScoreArgs) -> Result<(), Box<dyn std::error::Error>> {
     let normalizer = parse_normalizer(&args.normalizer);
-    let ref_format = format_from_path(&args.reference, None);
-    let hyp_format = format_from_path(&args.hypothesis, None);
-    let reference = io::read_as(&args.reference, ref_format)?;
-    let hypothesis = io::read_as(&args.hypothesis, hyp_format)?;
+    let ref_format = format_from_path(&args.reference, None, Direction::Read);
+    let hyp_format = format_from_path(&args.hypothesis, None, Direction::Read);
+    let reference = io::load(&args.reference, Some(ref_format))?;
+    let hypothesis = io::load(&args.hypothesis, Some(hyp_format))?;
+    let load_warnings: Vec<_> = reference
+        .warnings
+        .into_iter()
+        .chain(hypothesis.warnings)
+        .collect();
+    let (reference, hypothesis) = (reference.segments, hypothesis.segments);
 
     let cer_space = match args.cer_space {
         CerSpaceArg::Ignore => CerSpace::Ignore,
@@ -120,7 +126,8 @@ pub fn run(args: &ScoreArgs) -> Result<(), Box<dyn std::error::Error>> {
         .collect();
     let metrics: Vec<&dyn Metric> = metrics.iter().map(Box::as_ref).collect();
 
-    let report = report::evaluate(&reference, &hypothesis, &metrics)?;
+    let mut report = report::evaluate(&reference, &hypothesis, &metrics)?;
+    report.warnings.splice(0..0, load_warnings);
     let output = match args.format {
         OutputFormat::Table => {
             for w in &report.warnings {

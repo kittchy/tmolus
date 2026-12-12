@@ -14,7 +14,7 @@ use tmolus::report::{self, AlignReport, alignment_json};
 use tmolus::text::CerSpace;
 
 use crate::score::{CerSpaceArg, MetricArg, NormalizerArg, parse_normalizer};
-use crate::{Cli, format_from_path, warning_message};
+use crate::{Cli, Direction, format_from_path, warning_message};
 
 #[derive(Debug, clap::Args)]
 pub struct AlignArgs {
@@ -62,10 +62,16 @@ enum OutputFormat {
 ///
 /// 警告は、text では標準 error に、JSON では `warnings` に出す。
 pub fn run(args: &AlignArgs) -> Result<(), Box<dyn std::error::Error>> {
-    let ref_format = format_from_path(&args.reference, None);
-    let hyp_format = format_from_path(&args.hypothesis, None);
-    let reference = io::read_as(&args.reference, ref_format)?;
-    let hypothesis = io::read_as(&args.hypothesis, hyp_format)?;
+    let ref_format = format_from_path(&args.reference, None, Direction::Read);
+    let hyp_format = format_from_path(&args.hypothesis, None, Direction::Read);
+    let reference = io::load(&args.reference, Some(ref_format))?;
+    let hypothesis = io::load(&args.hypothesis, Some(hyp_format))?;
+    let load_warnings: Vec<_> = reference
+        .warnings
+        .into_iter()
+        .chain(hypothesis.warnings)
+        .collect();
+    let (reference, hypothesis) = (reference.segments, hypothesis.segments);
     if let Some(id) = &args.session {
         if !reference.iter().any(|s| &s.session_id == id) {
             Cli::command()
@@ -88,12 +94,13 @@ pub fn run(args: &AlignArgs) -> Result<(), Box<dyn std::error::Error>> {
         MetricArg::Cpwer => (Box::new(CpErrorRate::cpwer(normalizer)), true),
         MetricArg::Cpcer => (Box::new(CpErrorRate::cpcer(normalizer, cer_space)), false),
     };
-    let report = report::align(
+    let mut report = report::align(
         &reference,
         &hypothesis,
         metric.as_ref(),
         args.session.as_deref(),
     )?;
+    report.warnings.splice(0..0, load_warnings);
 
     let output = match args.format {
         OutputFormat::Text => {

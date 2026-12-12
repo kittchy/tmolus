@@ -2,11 +2,12 @@
 
 use std::path::PathBuf;
 
-use clap::ValueEnum;
+use clap::error::ErrorKind;
+use clap::{CommandFactory, ValueEnum};
 use tmolus::io::validate::{self, Side};
 use tmolus::io::{self, Format};
 
-use crate::{format_from_path, warning_message};
+use crate::{Cli, Direction, format_from_path, warning_message};
 
 #[derive(Debug, clap::Args)]
 pub struct ConvertArgs {
@@ -22,11 +23,14 @@ pub struct ConvertArgs {
     to: Option<FormatArg>,
 }
 
-/// `--from` と `--to` で指定できる形式。core が読み書きできるものだけを並べる。
+/// `--from` と `--to` で指定できる形式。CTM は `--from` だけで使える。
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum FormatArg {
     Seglst,
     Jsonl,
+    Stm,
+    Rttm,
+    Ctm,
 }
 
 impl From<FormatArg> for Format {
@@ -34,6 +38,9 @@ impl From<FormatArg> for Format {
         match arg {
             FormatArg::Seglst => Self::SegLst,
             FormatArg::Jsonl => Self::Jsonl,
+            FormatArg::Stm => Self::Stm,
+            FormatArg::Rttm => Self::Rttm,
+            FormatArg::Ctm => Self::Ctm,
         }
     }
 }
@@ -43,17 +50,25 @@ impl From<FormatArg> for Format {
 /// 検証の error では出力 file を書かない。警告は標準 error に出し、変換は続ける。
 pub fn run(args: &ConvertArgs) -> tmolus::Result<()> {
     let from = args.from.map_or_else(
-        || format_from_path(&args.input, Some("--from")),
+        || format_from_path(&args.input, Some("--from"), Direction::Read),
         Format::from,
     );
-    let to = args.to.map_or_else(
-        || format_from_path(&args.output, Some("--to")),
-        Format::from,
-    );
-    let segments = io::read_as(&args.input, from)?;
+    let to = match args.to {
+        Some(FormatArg::Ctm) => Cli::command()
+            .error(
+                ErrorKind::InvalidValue,
+                "--to: format ctm cannot be written",
+            )
+            .exit(),
+        Some(arg) => Format::from(arg),
+        None => format_from_path(&args.output, Some("--to"), Direction::Write),
+    };
+    let loaded = io::load(&args.input, Some(from))?;
+    let segments = loaded.segments;
     // ref か hyp かは convert では決まらない。Side は警告の文面にしか効かないので Reference を渡す
-    for w in validate::validate(&segments, Side::Reference)? {
-        eprintln!("tmolus: warning: {}", warning_message(&w, false));
+    let warnings = validate::validate(&segments, Side::Reference)?;
+    for w in loaded.warnings.iter().chain(&warnings) {
+        eprintln!("tmolus: warning: {}", warning_message(w, false));
     }
     io::write_as(&args.output, &segments, to)
 }

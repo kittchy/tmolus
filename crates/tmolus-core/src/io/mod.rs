@@ -1,8 +1,12 @@
 //! 入力 file の読み書き。形式は拡張子で決める。
 
+mod ctm;
 mod jsonl;
+mod rttm;
 mod seglst;
 mod segment;
+mod stm;
+mod text;
 pub mod validate;
 
 use std::fs;
@@ -11,6 +15,8 @@ use std::str::FromStr;
 
 use serde_json::Value;
 
+use self::text::Source;
+use self::validate::Warning;
 use crate::model::Segment;
 use crate::{Error, Result};
 
@@ -75,29 +81,73 @@ impl FromStr for Format {
     }
 }
 
+/// file から読んだ segment と、読み込みで出た警告。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Loaded {
+    /// 読んだ segment。file の中の順
+    pub segments: Vec<Segment>,
+    /// 読み込みで出た警告（RTTM で読み飛ばした行など）
+    pub warnings: Vec<Warning>,
+}
+
 /// 文字列を指定の形式として読む。
+///
+/// CTM は話者を file 名から決めるので、ここで読むと `speaker` は `None` になる。
+/// RTTM で読み飛ばした行の警告は捨てる。どちらも要るときは [`load`] を使う。
 ///
 /// # Errors
 ///
-/// 形式どおりに読めないときと、まだ読めない形式のときは [`Error::Format`] を返す。
+/// 形式どおりに読めないときと、読めない形式（Lhotse）のときは [`Error::Format`] を返す。
 pub fn parse(text: &str, format: Format) -> Result<Vec<Segment>> {
-    match format {
-        Format::SegLst => seglst::parse(text),
-        Format::Jsonl => jsonl::parse(text),
-        other => Err(unsupported(other)),
-    }
+    parse_from(text, format, None).map(|loaded| loaded.segments)
+}
+
+/// 文字列を読む。`path` は error の文面と警告に出す file 名と、CTM の話者に使う。
+fn parse_from(text: &str, format: Format, path: Option<&Path>) -> Result<Loaded> {
+    let name = path.map(|p| p.display().to_string());
+    let src = Source(name.as_deref());
+    let mut warnings = Vec::new();
+    let segments = match format {
+        Format::SegLst => seglst::parse(text)?,
+        Format::Jsonl => jsonl::parse(text)?,
+        Format::Stm => stm::parse(text, src)?,
+        Format::Rttm => {
+            let (segments, skipped) = rttm::parse(text, src)?;
+            if skipped > 0 {
+                warnings.push(Warning::SkippedRttmLines {
+                    file: name.clone().unwrap_or_else(|| "<input>".into()),
+                    count: skipped,
+                });
+            }
+            segments
+        }
+        Format::Ctm => {
+            // CTM には話者の列が無いので、1 file を 1 話者とし、file 名から最後の拡張子を除いたものを使う
+            let speaker = path
+                .and_then(Path::file_stem)
+                .map(|stem| stem.to_string_lossy().into_owned());
+            ctm::parse(text, src, speaker.as_deref())?
+        }
+        Format::Lhotse => return Err(unsupported(format)),
+    };
+    Ok(Loaded { segments, warnings })
 }
 
 /// segment の列を指定の形式の文字列にする。
 ///
 /// # Errors
 ///
-/// まだ書けない形式のときは [`Error::Format`] を返す。
+/// 書けない形式（CTM、Lhotse）のときと、STM・RTTM の列に入らない値（空白を含む id、
+/// 時刻や話者の無い segment など）があるときは [`Error::Format`] を返す。
 pub fn to_string(segments: &[Segment], format: Format) -> Result<String> {
     match format {
         Format::SegLst => Ok(seglst::to_string(segments)),
         Format::Jsonl => Ok(jsonl::to_string(segments)),
-        other => Err(unsupported(other)),
+        Format::Stm => stm::to_string(segments),
+        Format::Rttm => rttm::to_string(segments),
+        Format::Ctm | Format::Lhotse => Err(Error::Format(format!(
+            "format {format:?} cannot be written"
+        ))),
     }
 }
 
@@ -115,36 +165,53 @@ pub fn to_json(segments: &[Segment]) -> Value {
     Value::Array(segments.iter().map(segment::to_value).collect())
 }
 
-/// file を読む。形式は拡張子で決める。
+/// file を読み、読み込みで出た警告も返す。形式は `format` で指定し、無ければ拡張子で決める。
+///
+/// # Errors
+///
+/// 拡張子から形式が決まらないとき、file が読めないとき、形式どおりに読めないときは
+/// [`Error::Format`] を返す。
+pub fn load(path: impl AsRef<Path>, format: Option<Format>) -> Result<Loaded> {
+    let path = path.as_ref();
+    let format = match format {
+        Some(f) => f,
+        None => Format::from_path(path)?,
+    };
+    let text = fs::read_to_string(path)
+        .map_err(|e| Error::Format(format!("cannot read {}: {e}", path.display())))?;
+    // Windows の editor が付ける BOM は serde_json が受け付けないので外す
+    parse_from(
+        text.strip_prefix('\u{feff}').unwrap_or(&text),
+        format,
+        Some(path),
+    )
+}
+
+/// file を読む。形式は拡張子で決める。読み込みの警告は捨てる。警告が要るときは [`load`] を使う。
 ///
 /// # Errors
 ///
 /// 拡張子から形式が決まらないとき、file が読めないとき、形式どおりに読めないときは
 /// [`Error::Format`] を返す。
 pub fn read(path: impl AsRef<Path>) -> Result<Vec<Segment>> {
-    let path = path.as_ref();
-    read_as(path, Format::from_path(path)?)
+    load(path, None).map(|loaded| loaded.segments)
 }
 
-/// file を指定の形式として読む。拡張子は見ない。
+/// file を指定の形式として読む。拡張子は見ない。読み込みの警告は捨てる。
 ///
 /// # Errors
 ///
 /// file が読めないときと、形式どおりに読めないときは [`Error::Format`] を返す。
 pub fn read_as(path: impl AsRef<Path>, format: Format) -> Result<Vec<Segment>> {
-    let path = path.as_ref();
-    let text = fs::read_to_string(path)
-        .map_err(|e| Error::Format(format!("cannot read {}: {e}", path.display())))?;
-    // Windows の editor が付ける BOM は serde_json が受け付けないので外す
-    parse(text.strip_prefix('\u{feff}').unwrap_or(&text), format)
+    load(path, Some(format)).map(|loaded| loaded.segments)
 }
 
 /// file に書く。形式は拡張子で決める。
 ///
 /// # Errors
 ///
-/// 拡張子から形式が決まらないとき、まだ書けない形式のとき、file に書けないときは
-/// [`Error::Format`] を返す。
+/// 拡張子から形式が決まらないとき、書けない形式のとき、形式の列に入らない値があるとき、
+/// file に書けないときは [`Error::Format`] を返す。
 pub fn write(path: impl AsRef<Path>, segments: &[Segment]) -> Result<()> {
     let path = path.as_ref();
     write_as(path, segments, Format::from_path(path)?)
@@ -154,7 +221,8 @@ pub fn write(path: impl AsRef<Path>, segments: &[Segment]) -> Result<()> {
 ///
 /// # Errors
 ///
-/// まだ書けない形式のときと、file に書けないときは [`Error::Format`] を返す。
+/// 書けない形式のとき、形式の列に入らない値があるとき、file に書けないときは
+/// [`Error::Format`] を返す。
 pub fn write_as(path: impl AsRef<Path>, segments: &[Segment], format: Format) -> Result<()> {
     let path = path.as_ref();
     let text = to_string(segments, format)?;
@@ -218,19 +286,70 @@ mod tests {
 
     #[test]
     fn unsupported_format_is_error() {
-        assert!(matches!(parse("", Format::Stm), Err(Error::Format(_))));
+        assert!(matches!(parse("", Format::Lhotse), Err(Error::Format(_))));
+        assert!(matches!(to_string(&[], Format::Ctm), Err(Error::Format(_))));
         assert!(matches!(
-            to_string(&[], Format::Rttm),
+            to_string(&[], Format::Lhotse),
             Err(Error::Format(_))
         ));
+    }
+
+    #[test]
+    fn ctm_speaker_is_file_stem() {
+        let dir = std::env::temp_dir().join(format!("tmolus-ctm-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("spk1.ctm");
+        fs::write(&path, "s 1 0 0.5 a\n").unwrap();
+        assert_eq!(read(&path).unwrap()[0].speaker.as_deref(), Some("spk1"));
+        // 文字列から読むときは file 名が無いので話者も無い
+        assert_eq!(
+            parse("s 1 0 0.5 a\n", Format::Ctm).unwrap()[0].speaker,
+            None
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn skipped_rttm_lines_are_warned() {
+        let dir = std::env::temp_dir().join(format!("tmolus-rttm-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.rttm");
+        fs::write(
+            &path,
+            "SPKR-INFO s 1 <NA> <NA> <NA> unknown A <NA> <NA>\n\
+             SPEAKER s 1 0 1 <NA> <NA> A <NA> <NA>\n",
+        )
+        .unwrap();
+        let loaded = load(&path, None).unwrap();
+        assert_eq!(loaded.segments.len(), 1);
+        assert_eq!(
+            loaded.warnings,
+            [Warning::SkippedRttmLines {
+                file: path.display().to_string(),
+                count: 1
+            }]
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn text_format_errors_name_the_file() {
+        let dir = std::env::temp_dir().join(format!("tmolus-stm-err-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.stm");
+        fs::write(&path, "s 1 A 0\n").unwrap();
+        let expected = format!("{} line 1:", path.display());
+        assert!(matches!(read(&path), Err(Error::Format(m)) if m.starts_with(&expected)));
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn read_and_write_file() {
         let dir = std::env::temp_dir().join(format!("tmolus-io-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        let src = r#"[{"session_id": "s", "words": "a b", "audio_path": "x.wav"}]"#;
-        for name in ["a.seglst.json", "a.jsonl"] {
+        let src = r#"[{"session_id": "s", "speaker": "A", "start_time": 0.5, "end_time": 1.25, "words": "a b",
+                       "channel": "1"}]"#;
+        for name in ["a.seglst.json", "a.jsonl", "a.stm"] {
             let segments = seglst::parse(src).unwrap();
             let path = dir.join(name);
             write(&path, &segments).unwrap();
