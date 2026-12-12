@@ -182,7 +182,7 @@ pub struct Counts { pub n: u64, pub sub: u64, pub del: u64, pub ins: u64 }</code
     <li>空行と、先頭の空白を除いて <code>;</code> か <code>#</code> で始まる行は読み飛ばします。sclite の <code>;;</code> の注記もこれで飛びます。</li>
     <li>時刻の列は秒です。<code>12</code>、<code>12.345</code>、<code>1.2e1</code> のどれでも読み、SegLST と同じくマイクロ秒に丸めます。負の値は error です。</li>
     <li>列の数が足りない行、時刻が数値でない行は error です。error には file 名と行番号（1 から数える）を出します。</li>
-    <li>session の id と話者の名前は空白を含められません。これらの形式に書き出すとき、空白を含む id は error にします。</li>
+    <li>session の id と話者の名前は空白を含められません。これらの形式に書き出すとき、session の id・話者の名前・channel が空か空白を含むと error にします。</li>
   </ul>
   <h3>STM（読み書き）</h3>
 <pre><code>&lt;filename&gt; &lt;channel&gt; &lt;speaker&gt; &lt;begin&gt; &lt;end&gt; &lt;transcript...&gt;
@@ -203,7 +203,7 @@ ES2004a 1 A 12.30 15.82 okay let's start</code></pre>
   <ul>
     <li>NIST の STM には 6 列目に <code>&lt;o,f0,male&gt;</code> のような label を置ける版があります。MeetEval は区別せず transcript の一部として読むので、tmolus も同じにします。<code>&lt;unk&gt;</code> のような token と見分けられないためです。label を含む STM は、利用者が先に label を除いてください。</li>
     <li>sclite が特別に扱う <code>IGNORE_TIME_SEGMENT_IN_SCORING</code> も、ただの単語として読みます（MeetEval と同じ）。</li>
-    <li>書き出しは 1 segment を 1 行にし、入力の順を保ちます。<code>speaker</code>、<code>start_time</code>、<code>end_time</code> の無い segment があれば error です。<code>words</code> が無ければ空にします。時刻はマイクロ秒から、末尾の 0 を削った 10 進数で書きます（<code>1.25</code>、<code>3</code>）。</li>
+    <li>書き出しは 1 segment を 1 行にし、入力の順を保ちます。<code>speaker</code>、<code>start_time</code>、<code>end_time</code> の無い segment があれば error です。<code>words</code> が無ければ空にします。改行を含む <code>words</code> は行が割れるので error です。時刻はマイクロ秒から、末尾の 0 を削った 10 進数で書きます（<code>1.25</code>、<code>3</code>）。</li>
   </ul>
   <h3>RTTM（読み書き）</h3>
 <pre><code>&lt;type&gt; &lt;file&gt; &lt;chnl&gt; &lt;tbeg&gt; &lt;tdur&gt; &lt;ortho&gt; &lt;stype&gt; &lt;name&gt; &lt;conf&gt; [&lt;slat&gt;]
