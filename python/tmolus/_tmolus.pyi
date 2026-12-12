@@ -12,8 +12,8 @@ _AlignMetric = Literal["wer", "cer", "cpwer", "cpcer"]
 _Normalizer = str | Callable[[str], str]
 _CerSpace = Literal["ignore", "count"]
 _DerOverlap = Literal["include", "exclude"]
-# UEM の file の path か、session の id から (begin, end) の組（長さ 2 の tuple か list）の列への dict
-# 時刻は秒の数値か数値の文字列
+# UEM の file の path か、session の id から (begin, end) の組の列への dict
+# 組は長さ 2 の tuple か list で、時刻は秒の数値か数値の文字列
 _Uem = str | os.PathLike[str] | dict[str, Iterable[Sequence[float | str]]]
 
 @final
