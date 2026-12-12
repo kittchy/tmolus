@@ -8,6 +8,15 @@ use crate::{Error, Result};
 /// 1 session の話者の上限。MeetEval と同じ。
 pub const MAX_SPEAKERS: usize = 20;
 
+/// ref と hyp のどちらか。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Side {
+    /// ref（正解）
+    Reference,
+    /// hyp（推定）
+    Hypothesis,
+}
+
 /// 採点は続けるが、利用者に知らせる事柄。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Warning {
@@ -18,6 +27,8 @@ pub enum Warning {
     },
     /// 同じ話者の発話どうしが時間で重なる
     SpeakerOverlap {
+        /// ref と hyp のどちらか
+        side: Side,
         /// session の id
         session_id: String,
         /// 話者の名前
@@ -25,13 +36,20 @@ pub enum Warning {
         /// 重なった時間。発話の長さの合計から、発話が覆う時間の合計を引いた値
         overlap: Time,
     },
+    /// session 内の発話が時間で重なる。1 本につなぐ順に意味がなくなるので、cp 系を勧める
+    SegmentOverlap {
+        /// ref と hyp のどちらか
+        side: Side,
+        /// session の id
+        session_id: String,
+    },
 }
 
 /// 1 つの file の segment を検証する。
 ///
 /// `end_time` が `start_time` より前の segment と、話者が [`MAX_SPEAKERS`] を超える
 /// session は error にする。同じ話者の発話の重なりは警告として返す。
-pub fn validate(segments: &[Segment]) -> Result<Vec<Warning>> {
+pub fn validate(segments: &[Segment], side: Side) -> Result<Vec<Warning>> {
     for (i, seg) in segments.iter().enumerate() {
         // let chain は rust-version の 1.85 で使えないので match で書く
         match (seg.start_time, seg.end_time) {
@@ -75,6 +93,7 @@ pub fn validate(segments: &[Segment]) -> Result<Vec<Warning>> {
         .filter_map(|((session, speaker), spans)| {
             let overlap = overlap(spans);
             (overlap > Time::default()).then(|| Warning::SpeakerOverlap {
+                side,
                 session_id: session.into(),
                 speaker: speaker.into(),
                 overlap,
@@ -148,9 +167,11 @@ mod tests {
     #[test]
     fn end_before_start_is_error() {
         let segments = [seg("s", Some("A"), Some((2.0, 1.0)))];
-        assert!(matches!(validate(&segments), Err(Error::Format(m)) if m.contains("before")));
+        assert!(
+            matches!(validate(&segments, Side::Reference), Err(Error::Format(m)) if m.contains("before"))
+        );
         let zero = [seg("s", Some("A"), Some((1.0, 1.0)))];
-        assert_eq!(validate(&zero), Ok(vec![]));
+        assert_eq!(validate(&zero, Side::Reference), Ok(vec![]));
     }
 
     #[test]
@@ -187,8 +208,9 @@ mod tests {
             seg("t", Some("A"), Some((1.0, 2.0))),
         ];
         assert_eq!(
-            validate(&segments),
+            validate(&segments, Side::Reference),
             Ok(vec![Warning::SpeakerOverlap {
+                side: Side::Reference,
                 session_id: "s".into(),
                 speaker: "A".into(),
                 overlap: Time::from_micros(500_000),
@@ -200,8 +222,10 @@ mod tests {
     fn more_than_twenty_speakers_is_error() {
         let names: Vec<String> = (0..=MAX_SPEAKERS).map(|i| format!("spk{i}")).collect();
         let mut segments: Vec<Segment> = names.iter().map(|n| seg("s", Some(n), None)).collect();
-        assert!(matches!(validate(&segments), Err(Error::Format(m)) if m.contains("21 speakers")));
+        assert!(
+            matches!(validate(&segments, Side::Reference), Err(Error::Format(m)) if m.contains("21 speakers"))
+        );
         segments.pop();
-        assert_eq!(validate(&segments), Ok(vec![]));
+        assert_eq!(validate(&segments, Side::Reference), Ok(vec![]));
     }
 }

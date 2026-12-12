@@ -513,6 +513,7 @@ tmolus convert &lt;in&gt; &lt;out&gt;  [--from FORMAT] [--to FORMAT]</code></pre
 <pre><code>pub trait Metric {
     fn name(&amp;self) -&gt; &amp;str;
     fn requires(&amp;self) -&gt; Requirements;                        // 必要な key
+    fn signature(&amp;self) -&gt; String;                            // 設定を表す 1 行（5.7）
     fn score(&amp;self, ctx: &amp;SessionContext) -&gt; Result&lt;SessionScore&gt;;
 }</code></pre>
   <p><code>SessionContext</code> は 1 session ぶんの segment、token、話者の対応、alignment を持ちます。同じ alignment を複数の指標が使うとき、計算は 1 回です。</p>
