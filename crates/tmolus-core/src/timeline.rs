@@ -10,12 +10,14 @@ use crate::{Error, Result};
 
 /// 採点から外す時間の決め方。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub struct Exclusion {
+pub struct Exclusion<'a> {
     /// ref の区間の始まりと終わりの前後で、採点から外す片側の幅。0 なら外さない
     pub collar_half: Time,
     /// ref の区間が 2 つ以上同時に開いている時間を外すか。class が同じ区間どうしの重なりも外す
     /// （pyannote.metrics の `skip_overlap` と同じ）
     pub skip_overlap: bool,
+    /// 採点する区間。`Some` なら、どの区間にも入らない時間を外す。`None` なら時間の範囲を絞らない
+    pub uem: Option<&'a [Span]>,
 }
 
 /// [`class_overlap`] の結果。時間はどれも「区間 × 時間」で数える。
@@ -53,6 +55,8 @@ enum Event {
     Hypothesis(usize, i32),
     /// collar で外す区間が始まるか終わる
     Collar(i32),
+    /// 採点する区間が始まるか終わる
+    Uem(i32),
 }
 
 /// class ごとに、いま開いている区間の数と、数が 1 以上の class の list と、開いている区間の数の合計を持つ。
@@ -97,7 +101,7 @@ impl Active {
 pub fn class_overlap(
     reference: &[(&str, Span)],
     hypothesis: &[(&str, Span)],
-    exclusion: Exclusion,
+    exclusion: Exclusion<'_>,
 ) -> Result<ClassOverlap> {
     let (ref_names, ref_ids) = classes(reference)?;
     let (hyp_names, hyp_ids) = classes(hypothesis)?;
@@ -131,6 +135,10 @@ pub fn class_overlap(
             }
         }
     }
+    for span in exclusion.uem.unwrap_or_default() {
+        events.push((span.start, Event::Uem(1)));
+        events.push((span.end, Event::Uem(-1)));
+    }
     events.sort_by_key(|&(t, _)| t);
 
     let mut result = ClassOverlap {
@@ -143,6 +151,8 @@ pub fn class_overlap(
     let mut active_ref = Active::new(result.reference.len());
     let mut active_hyp = Active::new(result.hypothesis.len());
     let mut collars = 0_i32;
+    // いま開いている採点区間の数
+    let mut uem_open = 0_i32;
 
     let mut i = 0;
     while let Some(&(now, _)) = events.get(i) {
@@ -154,6 +164,7 @@ pub fn class_overlap(
                 Event::Reference(c, d) => active_ref.apply(c, d),
                 Event::Hypothesis(c, d) => active_hyp.apply(c, d),
                 Event::Collar(d) => collars += d,
+                Event::Uem(d) => uem_open += d,
             }
             i += 1;
         }
@@ -162,7 +173,8 @@ pub fn class_overlap(
         };
         let r = i64::from(active_ref.total);
         let h = i64::from(active_hyp.total);
-        let excluded = collars > 0 || (exclusion.skip_overlap && r >= 2);
+        let outside_uem = exclusion.uem.is_some() && uem_open <= 0;
+        let excluded = outside_uem || collars > 0 || (exclusion.skip_overlap && r >= 2);
         if excluded || (r == 0 && h == 0) {
             continue;
         }
@@ -267,6 +279,7 @@ mod tests {
         let exclusion = Exclusion {
             collar_half: Time::from_micros(500_000),
             skip_overlap: false,
+            uem: None,
         };
         let o = class_overlap(&reference, &hypothesis, exclusion).unwrap();
         // 0.5〜1.5 秒と 2.5〜3.5 秒を外す
@@ -301,6 +314,31 @@ mod tests {
         // 2〜4 秒は同じ A の区間が重なるので外す
         assert_eq!(secs(o.reference_time), 4.0);
         assert_eq!(secs(o.overlap[0][0]), 4.0);
+    }
+
+    #[test]
+    fn uem_keeps_only_time_inside_intervals() {
+        // ref の A（0〜10 秒）と hyp の X（5〜15 秒）は UEM の端で切れる
+        let reference = [("A", span(0.0, 10.0))];
+        let hypothesis = [("X", span(5.0, 15.0))];
+        let uem = [span(2.0, 4.0), span(8.0, 12.0)];
+        let exclusion = Exclusion {
+            uem: Some(&uem),
+            ..Exclusion::default()
+        };
+        let o = class_overlap(&reference, &hypothesis, exclusion).unwrap();
+        // ref は 2〜4 秒と 8〜10 秒、hyp は 8〜12 秒だけが残る
+        assert_eq!(secs(o.reference_time), 4.0);
+        assert_eq!(secs(o.overlap[0][0]), 2.0);
+        assert_eq!(secs(o.miss), 2.0);
+        assert_eq!(secs(o.false_alarm), 2.0);
+        // 区間の無い UEM は何も採点しない
+        let none = Exclusion {
+            uem: Some(&[]),
+            ..Exclusion::default()
+        };
+        let o = class_overlap(&reference, &hypothesis, none).unwrap();
+        assert_eq!(secs(o.reference_time) + secs(o.false_alarm), 0.0);
     }
 
     #[test]

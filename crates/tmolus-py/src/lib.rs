@@ -113,6 +113,7 @@ fn load(py: Python<'_>, path: PathBuf, format: Option<&str>) -> PyResult<Segment
     collar = None,
     der_collar_width = 0.0,
     der_overlap = "include",
+    uem = None,
 ))]
 #[expect(
     clippy::too_many_arguments,
@@ -128,14 +129,25 @@ fn evaluate(
     collar: Option<f64>,
     der_collar_width: f64,
     der_overlap: &str,
+    uem: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<EvalResult> {
     let (norm, custom) = parse_normalizer(normalizer)?;
     let cer_space = parse_cer_space(cer_space)?;
+    if uem.is_some() && !metrics.iter().any(|m| m == "der") {
+        return Err(ConfigError::new_err(
+            "uem can be used only when der is selected",
+        ));
+    }
+    let uem = uem.map(|u| convert::to_uem(py, u)).transpose()?;
     // DER の引数は、DER を選んだときだけ検証する
     let der = || {
-        DerOverlap::from_name(der_overlap)
+        let der = DerOverlap::from_name(der_overlap)
             .and_then(|overlap| Der::new(der_collar_width, overlap))
-            .map_err(to_py_err)
+            .map_err(to_py_err)?;
+        Ok(match &uem {
+            Some(u) => der.with_uem(u.clone()),
+            None => der,
+        })
     };
     let mut selected: Vec<Box<dyn Metric>> = Vec::with_capacity(metrics.len());
     for name in &metrics {

@@ -303,7 +303,7 @@ fn der_table_and_json() {
             "metric    rate  miss    fa  confusion  total\n\
              der     18.42%  1.75  0.00       1.75  19.00\n\
              \n\
-             der  DER | collar=0.50s(±0.25s) | overlap=include | tmolus {version}\n"
+             der  DER | collar=0.50s(±0.25s) | overlap=include | uem=extent | tmolus {version}\n"
         )
     );
 
@@ -413,6 +413,60 @@ fn tcp_metrics_need_collar() {
         tcpwer["sessions"][0]["assignment"],
         cpwer["sessions"][0]["assignment"]
     );
+}
+
+#[test]
+fn der_with_uem_scores_only_inside_intervals() {
+    let (reference, hypothesis) = der_example("der-uem");
+    let uem = reference.with_file_name("eval.uem");
+    // 発話は UEM の端（5 秒と 15 秒）で切れる。other は ref に無い session
+    fs::write(&uem, ";; comment\ns 1 5 15\nother 1 0 1\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_tmolus"))
+        .arg("score")
+        .arg(&reference)
+        .arg(&hypothesis)
+        .args(["--metrics", "der", "--format", "json", "--uem"])
+        .arg(&uem)
+        .output()
+        .unwrap();
+    let value: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+    let der = &value["metrics"][0];
+    assert_eq!(der["total"], 10.0);
+    assert_eq!(der["confusion"], 2.0);
+    assert_eq!(der["miss"], 0.0);
+    assert_eq!(der["rate"], 0.2);
+    assert!(
+        der["signature"].as_str().unwrap().contains("| uem=given |"),
+        "{der}"
+    );
+    assert_eq!(
+        value["warnings"],
+        serde_json::json!(["session `other` is in UEM but not in ref; ignored"])
+    );
+}
+
+#[test]
+fn uem_errors() {
+    let (reference, hypothesis) = der_example("uem-errors");
+    let uem = reference.with_file_name("bad.uem");
+    fs::write(&uem, "s 1 5\n").unwrap();
+    let run = |metrics: &str| {
+        Command::new(env!("CARGO_BIN_EXE_tmolus"))
+            .arg("score")
+            .arg(&reference)
+            .arg(&hypothesis)
+            .args(["--metrics", metrics, "--uem"])
+            .arg(&uem)
+            .output()
+            .unwrap()
+    };
+    // 形式の誤りは実行時の error
+    let output = run("der");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("bad.uem line 1: "), "{stderr}");
+    // DER を選ばずに --uem を渡すのは引数の誤り
+    assert_eq!(run("wer").status.code(), Some(2));
 }
 
 #[test]

@@ -66,6 +66,10 @@ pub fn evaluate(
     }
     let (ref_sessions, hyp_sessions, mut warnings) = prepare(reference, hypothesis, metrics)?;
     let sessions = contexts(&ref_sessions, &hyp_sessions, None);
+    let session_ids: Vec<&str> = sessions.iter().map(|ctx| ctx.session_id).collect();
+    for metric in metrics {
+        warnings.extend(metric.session_warnings(&session_ids));
+    }
 
     let scores = run_parallel(&sessions, |ctx| {
         metrics
@@ -207,7 +211,9 @@ fn warning_session(w: &Warning) -> Option<&str> {
     match w {
         Warning::MissingHypSession { session_id }
         | Warning::SpeakerOverlap { session_id, .. }
-        | Warning::SegmentOverlap { session_id, .. } => Some(session_id),
+        | Warning::SegmentOverlap { session_id, .. }
+        | Warning::UemSessionNotInRef { session_id }
+        | Warning::MissingUemSession { session_id } => Some(session_id),
         Warning::StmLabelLines { .. } | Warning::SkippedRttmLines { .. } => None,
     }
 }

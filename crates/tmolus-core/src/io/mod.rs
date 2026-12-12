@@ -7,7 +7,7 @@ mod rttm;
 mod seglst;
 mod segment;
 mod stm;
-mod text;
+pub(crate) mod text;
 pub mod validate;
 
 use std::fs;

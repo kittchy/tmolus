@@ -447,8 +447,8 @@ ES2004a 1 0.00 1049.72</code></pre>
   </div>
   <ul>
     <li>列が 4 つでない行は error です。</li>
-    <li>1 つの session に複数の行を書けます。区間は始まりの順に並べ直し、重なれば error にします。md-eval、dscore、pyannote.metrics は複数の区間を受けます。MeetEval 0.4.3 は 1 session 1 行だけを受けるので、MeetEval との突き合わせでは 1 行にします。</li>
-    <li>Python では file の path のほか、session の id から区間の list への dict を受けます。区間は <code>(begin, end)</code> の組で、秒の数値か数値の文字列です。例: <code>{"ES2004a": [(0.0, 600.0), (620.0, 1049.72)]}</code>。CLI は <code>--uem</code> に file を渡します。</li>
+    <li>1 つの session に複数の行を書けます。区間は始まりの順に並べ直し、重なれば error にします。md-eval、dscore、pyannote.metrics は複数の区間を受けます。MeetEval 0.4.3 は 1 session 1 行だけを受けるので、MeetEval との突き合わせでは 1 行にします。区間が 1 つも無い UEM（注記の行だけの file、空の dict）は error にします。UEM を渡したのに全 session が UEM 無しの扱いになり、signature だけ <code>uem=given</code> になるのを防ぐためです。</li>
+    <li>Python では file の path のほか、session の id から区間の list への dict を受けます。区間は長さ 2 の tuple か list（<code>(begin, end)</code>。JSON から読んだ <code>[[0.0, 600.0]]</code> も可）で、秒の数値か数値の文字列です。例: <code>{"ES2004a": [(0.0, 600.0), (620.0, 1049.72)]}</code>。CLI は <code>--uem</code> に file を渡します。</li>
     <li>UEM にあって ref に無い session は無視し、警告を出します。ref にあって UEM に無い session は、次の「UEM が無いとき」の範囲で採点し、警告を出します。md-eval も UEM に無い file は UEM が無いときと同じ扱いにします。</li>
     <li>UEM は DER だけに効きます。text の指標（WER、cp 系、tcp 系）は UEM を見ません。</li>
   </ul>
@@ -501,6 +501,7 @@ def align(ref, hyp, *, metric, normalizer="none", cer_space="ignore", collar=Non
 def wer(ref, hyp, *, normalizer="none") -&gt; Score      # 文字列か文字列の list
 def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></pre>
   <p><code>collar</code> は tcp 系の指標を選んだときだけ必須です（U1）。指定がなければ <code>ConfigError</code> にします。tcp 系を選ばずに <code>collar</code> を渡したときも、DER の <code>der_collar_width</code> との取り違えを防ぐため <code>ConfigError</code> にします（CLI は終了 code 2）。<code>der_collar_width</code> は全幅の秒数です（U3）。</p>
+  <p><code>uem</code> は DER を選んだときだけ渡せます。DER を選ばずに渡すと <code>ConfigError</code> にします（CLI の <code>--uem</code> の引数の誤りに当たります）。<code>uem</code> の形式は 5.6 に書きました。</p>
   <h3>4 つの使い方</h3>
   <div class="scroll">
   <table>
