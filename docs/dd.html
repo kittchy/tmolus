@@ -201,8 +201,15 @@ ES2004a 1 A 12.30 15.82 okay let's start</code></pre>
   </table>
   </div>
   <ul>
-    <li>NIST の STM には 6 列目に <code>&lt;o,f0,male&gt;</code> のような label を置ける版があります。MeetEval は区別せず transcript の一部として読むので、tmolus も同じにします。<code>&lt;unk&gt;</code> のような token と見分けられないためです。label を含む STM は、利用者が先に label を除いてください。</li>
-    <li>sclite が特別に扱う <code>IGNORE_TIME_SEGMENT_IN_SCORING</code> も、ただの単語として読みます（MeetEval と同じ）。</li>
+    <li>NIST の STM は 6 列目に <code>&lt;o,f0,male&gt;</code> のような label を置けます（<code>STM :== &lt;F&gt; &lt;C&gt; &lt;S&gt; &lt;BT&gt; &lt;ET&gt; [ &lt;LABEL&gt; ] transcript</code>）。sclite は 6 列目の token が <code>&lt;</code> で始まれば label とみなします（SCTK の <code>src/sclite/stm.c</code>）。MeetEval は区別せず transcript の一部として読むので、tmolus も MeetEval に合わせます（U12）。</li>
+    <li>ただし 6 列目が <code>&lt;</code> で始まり <code>&gt;</code> で終わり、<code>,</code> を含む行（<code>&lt;o,f0,male&gt;</code>、<code>&lt;O,F,00&gt;</code> の形）があれば、該当した行数と最初の行番号を警告に出します。TED-LIUM の STM はすべての行に label があり、気づかずに ref に使うと発話ごとに誤りが 1 つずつ増えるためです。label は利用者が先に除いてください。</li>
+    <li>sclite が transcript の中で解釈する次の記法も、MeetEval と同じく解釈せず、ただの単語として読みます。<code>{</code>、<code>/</code>、<code>}</code>、<code>@</code>、括弧つきの語がそのまま token になります。
+      <ul>
+        <li><code>IGNORE_TIME_SEGMENT_IN_SCORING</code>（その区間を採点しない）。TED-LIUM の <code>inter_segment_gap</code> の行の小文字の <code>ignore_time_segment_in_scoring</code> も同じ</li>
+        <li>alternation: <code>{ um / uh / @ }</code>（<code>@</code> は空の単語）</li>
+        <li>optional の単語: <code>(farmer)</code></li>
+      </ul>
+    </li>
     <li>書き出しは 1 segment を 1 行にし、入力の順を保ちます。<code>speaker</code>、<code>start_time</code>、<code>end_time</code> の無い segment があれば error です。<code>words</code> が無ければ空にします。時刻はマイクロ秒から、末尾の 0 を削った 10 進数で書きます（<code>1.25</code>、<code>3</code>）。</li>
   </ul>
   <h3>RTTM（読み書き）</h3>
@@ -246,9 +253,9 @@ ES2004a 1 12.30 0.41 okay 0.93</code></pre>
   </div>
   <ul>
     <li>CTM には話者の列がありません。1 つの file を 1 人の話者とし、file 名から最後の拡張子を除いたもの（<code>spk1.ctm</code> なら <code>spk1</code>）を <code>speaker</code> にします。MeetEval も 1 file を 1 話者として扱います（MeetEval は path 全体を話者名にします）。</li>
-    <li>複数の CTM を 1 つの hyp に束ねる入口は作りません。Python では <code>load</code> した結果をつないで渡せます。</li>
+    <li>複数の CTM を 1 つの hyp に束ねる入口は作りません。Python では <code>load</code> した結果をつないで渡せます。directory だけが違う同じ名前の file（<code>sysA/hyp.ctm</code> と <code>sysB/hyp.ctm</code>）をつなぐと、同じ話者に混ざる点に注意してください。</li>
     <li>列が 5 か 6 でない行は error です。単語の alternation（<code>&lt;ALT_BEGIN&gt;</code> など、sclite の拡張）は扱いません。</li>
-    <li>1 単語が 1 segment なので、WER は <code>start_time</code> の順につないで求まります。tcp 系では各単語の区間がそのまま token の区間になります（単語の時刻の実測値と同じ扱い、U13）。</li>
+    <li>1 単語が 1 segment なので、WER は <code>start_time</code> の順につないで求まります。tcp 系では 1 単語を 1 発話として、5.5 の推定をそのまま適用します。ref の側では単語の区間が token の区間になります（tcpCER では単語の区間を文字数で分けます）。hyp の側では区間の中心の 1 点から前後に collar 秒の範囲になります。U13 の list 形式の入力とは別の扱いなので、signature に <code>timing=word</code> は出しません。</li>
     <li>CTM への書き出しはしません（PRD の対応表どおり）。</li>
   </ul>
   <h3>Lhotse の SupervisionSet（読みだけ）</h3>
@@ -269,9 +276,9 @@ ES2004a 1 12.30 0.41 okay 0.93</code></pre>
   </table>
   </div>
   <ul>
-    <li>形式は拡張子で決められません。Lhotse の manifest も <code>.jsonl</code> だからです。CLI の <code>--from lhotse</code>、Python の <code>format="lhotse"</code> で指定してもらいます。JSONL として読んだ行に <code>session_id</code> が無く <code>recording_id</code> があるときは、error の文面で <code>lhotse</code> の指定を勧めます。</li>
+    <li>形式は拡張子で決められません。Lhotse の manifest も <code>.jsonl</code> だからです。CLI の <code>--from lhotse</code>、Python の <code>format="lhotse"</code> で指定してもらいます。Lhotse の <code>.json</code>（JSON の配列）も、拡張子からは SegLST と見分けられません。JSONL または SegLST（<code>.json</code>）として読んだ segment に <code>session_id</code> が無く <code>recording_id</code> があるときは、error の文面で <code>lhotse</code> の指定を勧めます。</li>
     <li>file の中身が <code>[</code> で始まれば JSON の配列、そうでなければ 1 行 1 object として読みます。Lhotse はどちらでも保存できます。</li>
-    <li>gzip（<code>.jsonl.gz</code>）は読みません。Lhotse の manifest は gzip で配られることが多いので、利用者に先に解いてもらいます。必要になれば別の Issue で gzip を読む crate を足します。</li>
+    <li>gzip（<code>.jsonl.gz</code>）は読みません。Lhotse の manifest は gzip で配られることが多いので、利用者に先に解いてもらいます。<code>.gz</code> など知らない拡張子は、形式が決まらないときと同じく引数の誤り（CLI の終了 code 2）にし、<code>.gz</code> のときは error の文面で先に解くよう勧めます。必要になれば別の Issue で gzip を読む crate を足します。</li>
     <li><code>alignment["word"]</code>（単語ごとの <code>[symbol, start, duration, score]</code>）は使いません。<code>text</code> と単語の分け方が一致する保証が無いためです。<code>extra</code> に残すので、SegLST に変換しても失いません。</li>
     <li>Lhotse への書き出しはしません。</li>
   </ul>
@@ -426,7 +433,7 @@ ES2004a 1 0.00 1049.72</code></pre>
   <table>
     <thead><tr><th style="width:4em">列</th><th style="width:7em">名前</th><th>扱い</th></tr></thead>
     <tbody>
-      <tr><td>1</td><td>file</td><td>session の id。ref の <code>session_id</code> とそのまま比べる。md-eval は directory と拡張子を削るが、tmolus は削らない（MeetEval と同じ前提）</td></tr>
+      <tr><td>1</td><td>file</td><td>session の id。ref の <code>session_id</code> とそのまま比べる。md-eval-22 は directory を削った後に <code>s/\.[^.]*//</code> をかけ、最初の <code>.</code> から次の <code>.</code> の手前までを削る（<code>some.audio.wav</code> は <code>some.wav</code>）。tmolus は何も削らない（MeetEval と同じ前提）</td></tr>
       <tr><td>2</td><td>channel</td><td>読み捨てる</td></tr>
       <tr><td>3、4</td><td>begin、end</td><td>区間の始まりと終わり（秒）。<code>end</code> が <code>begin</code> 以下なら error（md-eval と同じ）</td></tr>
     </tbody>
@@ -441,6 +448,7 @@ ES2004a 1 0.00 1049.72</code></pre>
   </ul>
   <p><strong>UEM が無いとき</strong>は、session ごとに、ref と hyp のすべての発話のうち最も早い始まりから最も遅い終わりまでの 1 区間を採点します。pyannote.metrics と dscore と同じです。</p>
   <p class="note">md-eval-22 は UEM が無いと、ref の発話の範囲だけを採点します（<code>uem_from_rttm</code> に ref の RTTM だけを渡す）。ref の範囲の外にある hyp の発話は false alarm に数えないので、tmolus より DER が小さく出ることがあります。md-eval の数字と比べるときは、両方に同じ UEM を渡してください。</p>
+  <p class="note">tmolus は UEM、ref、hyp のどれでも channel を見ません。md-eval は UEM と RTTM を file と channel の組で引くので、channel が食い違う入力では静かに扱いが変わります。UEM の channel が違えば UEM が無いときの扱い（ref の範囲）になり、hyp の RTTM の channel が違えば hyp を空として採点します。そうした入力では tmolus と md-eval の数字が合いません。</p>
   <p>signature には評価区間の取り方を出します。UEM を渡したときは <code>uem=given</code>、無いときは <code>uem=extent</code> です。</p>
   <h3>collar の意味はツールで 2 倍違う（U3）</h3>
   <figure>
