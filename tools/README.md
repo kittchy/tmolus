@@ -1,0 +1,49 @@
+# tools
+
+評価用のデータを取り、モデルで仮説を作る script です。どれも tmolus 本体の依存には入りません。依存は各 script の先頭（inline metadata）で版を固定しており、`uv run` で別の環境に入ります。
+
+| script | すること |
+| --- | --- |
+| `fetch_data.py` | 公開データを取り、参照を SegLST・RTTM で書く |
+| `infer_vibevoice.py` | VibeVoice-ASR で仮説の SegLST・RTTM を書く。GPU 向け |
+| `infer_pyannote_whisper.py` | pyannote と Whisper で仮説の SegLST・RTTM を書く。CPU でも動く |
+
+音声と仮説は `data/` に置き、commit しません（`.gitignore` 済み）。
+
+## 手順: AMI の 1 会議で仮説を作る
+
+1. データを取る。既定は ES2004a（約 17 分、音声は約 30 MB）です。
+
+   ```sh
+   uv run tools/fetch_data.py ami
+   ```
+
+   `data/ami/ES2004a/` に音声、`ref.seglst.json`、`ref.rttm`、`ref.uem` ができます。
+
+2. GPU で VibeVoice-ASR を回す。
+
+   ```sh
+   uv run tools/infer_vibevoice.py data/ami/ES2004a/ES2004a.Mix-Headset.wav \
+       --session-id ES2004a --out data/ami/ES2004a/vibevoice
+   ```
+
+   - 重みは BF16 で約 16 GB です。VRAM 16 GB には載らないので、既定で 4 bit（NF4）に量子化して読みます
+   - VRAM が足りないときは `--chunk 64000` を足します。音声 tokenizer を細かく区切ります
+   - 8 bit で精度を上げたいときは `--quant 8bit` にします。VRAM は約 9 GB 使う見込みです（未計測）
+   - Windows で PyPI の torch を入れると CPU 版になります。CUDA 版の torch を入れた環境で動かしてください
+
+3. 比較用に pyannote と Whisper も回す（任意）。
+
+   ```sh
+   HF_TOKEN=... uv run tools/infer_pyannote_whisper.py \
+       data/ami/ES2004a/ES2004a.Mix-Headset.wav \
+       --session-id ES2004a --out data/ami/ES2004a/pyannote_whisper --device cuda
+   ```
+
+   `pyannote/speaker-diarization-community-1` は gated です。Hugging Face で利用条件に同意してから token を渡します。
+
+## 出典と license
+
+- AMI Meeting Corpus: CC BY 4.0（https://groups.inf.ed.ac.uk/ami/download ）
+- 話者分離の参照: pyannote/AMI-diarization-setup の `only_words`（Apache-2.0）
+- MeetEval の example_files: MIT（`tests/parity/meeteval/`）
