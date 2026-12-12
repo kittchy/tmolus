@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
+use crate::io::text::{self, Source};
 use crate::model::{Span, Time};
 use crate::{Error, Result};
 
@@ -64,34 +65,7 @@ impl Uem {
     /// 列が 4 つでない行、時刻が秒の数値でない行があるときと、[`Uem::new`] の検証に通らないときは
     /// [`Error::Format`] を返す。行の error には行番号（1 から数える）を含める。
     pub fn parse(text: &str) -> Result<Self> {
-        let mut sessions: BTreeMap<String, Vec<Span>> = BTreeMap::new();
-        for (i, line) in text.lines().enumerate() {
-            let trimmed = line.trim_start_matches([' ', '\t']);
-            if trimmed.trim_end().is_empty() || trimmed.starts_with([';', '#']) {
-                continue;
-            }
-            let line_error = |msg: String| Error::Format(format!("line {}: {msg}", i + 1));
-            let columns: Vec<&str> = trimmed
-                .split([' ', '\t'])
-                .filter(|c| !c.is_empty())
-                .collect();
-            let [session, _channel, begin, end] = columns.as_slice() else {
-                return Err(line_error(format!(
-                    "expected 4 columns (file, channel, begin, end) in a UEM line, got {}",
-                    columns.len()
-                )));
-            };
-            let span = Span {
-                start: parse_time(begin).map_err(|e| line_error(message(e)))?,
-                end: parse_time(end).map_err(|e| line_error(message(e)))?,
-            };
-            check_span(session, span).map_err(|e| line_error(message(e)))?;
-            sessions
-                .entry((*session).to_owned())
-                .or_default()
-                .push(span);
-        }
-        Self::new(sessions)
+        Self::parse_from(text, Source(None))
     }
 
     /// UEM の file を読む。
@@ -104,8 +78,42 @@ impl Uem {
         let path = path.as_ref();
         let text = fs::read_to_string(path)
             .map_err(|e| Error::Format(format!("cannot read {}: {e}", path.display())))?;
-        Self::parse(text.strip_prefix('\u{feff}').unwrap_or(&text))
-            .map_err(|e| Error::Format(format!("{}: {}", path.display(), message(e))))
+        let name = path.display().to_string();
+        // Windows の editor が付ける BOM は 1 列目の一部にならないよう外す
+        Self::parse_from(
+            text.strip_prefix('\u{feff}').unwrap_or(&text),
+            Source(Some(&name)),
+        )
+    }
+
+    /// 行の規則は STM・RTTM・CTM と共通（`io::text`）。error には `src` の file 名と行番号を付ける。
+    fn parse_from(text: &str, src: Source<'_>) -> Result<Self> {
+        let mut sessions: BTreeMap<String, Vec<Span>> = BTreeMap::new();
+        for (line, record) in text::records(text) {
+            let columns = text::fields(record);
+            let [session, _channel, begin, end] = columns.as_slice() else {
+                return Err(src.err(
+                    line,
+                    &format!(
+                        "expected 4 columns (file, channel, begin, end) in a UEM line, got {}",
+                        columns.len()
+                    ),
+                ));
+            };
+            let span = Span {
+                start: text::seconds(begin, "begin", src, line)?,
+                end: text::seconds(end, "end", src, line)?,
+            };
+            check_span(session, span).map_err(|e| src.err(line, &message(e)))?;
+            sessions
+                .entry((*session).to_owned())
+                .or_default()
+                .push(span);
+        }
+        Self::new(sessions).map_err(|e| match src.0 {
+            Some(file) => Error::Format(format!("{file}: {}", message(e))),
+            None => e,
+        })
     }
 
     /// session の評価区間。UEM に無い session は `None`。
@@ -247,7 +255,7 @@ mod tests {
         std::fs::write(&path, "\u{feff}S1 1 0 10\nS1 1 x 20\n").unwrap();
         let err = Uem::read(&path).unwrap_err();
         std::fs::remove_file(&path).unwrap();
-        let expected = format!("{}: line 2: ", path.display());
+        let expected = format!("{} line 2: ", path.display());
         assert!(
             matches!(&err, Error::Format(m) if m.starts_with(&expected)),
             "{err}"

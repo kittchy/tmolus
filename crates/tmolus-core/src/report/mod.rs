@@ -148,7 +148,7 @@ pub fn align(
 
     let mut warnings: Vec<Warning> = warnings
         .into_iter()
-        .filter(|w| session.is_none_or(|id| warning_session(w) == id))
+        .filter(|w| session.is_none_or(|id| warning_session(w).is_none_or(|s| s == id)))
         .collect();
     let mut seen: HashSet<Warning> = warnings.iter().cloned().collect();
     for a in &alignments {
@@ -206,14 +206,15 @@ fn contexts<'a>(
         .collect()
 }
 
-/// 警告が指す session の id。
-fn warning_session(w: &Warning) -> &str {
+/// 警告が指す session の id。file 全体の警告は `None`。
+fn warning_session(w: &Warning) -> Option<&str> {
     match w {
         Warning::MissingHypSession { session_id }
         | Warning::SpeakerOverlap { session_id, .. }
         | Warning::SegmentOverlap { session_id, .. }
         | Warning::UemSessionNotInRef { session_id }
-        | Warning::MissingUemSession { session_id } => session_id,
+        | Warning::MissingUemSession { session_id } => Some(session_id),
+        Warning::StmLabelLines { .. } | Warning::SkippedRttmLines { .. } => None,
     }
 }
 

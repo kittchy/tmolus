@@ -27,6 +27,8 @@ pub struct ConvertArgs {
 enum WriteFormatArg {
     Seglst,
     Jsonl,
+    Stm,
+    Rttm,
 }
 
 impl From<WriteFormatArg> for Format {
@@ -34,6 +36,8 @@ impl From<WriteFormatArg> for Format {
         match arg {
             WriteFormatArg::Seglst => Self::SegLst,
             WriteFormatArg::Jsonl => Self::Jsonl,
+            WriteFormatArg::Stm => Self::Stm,
+            WriteFormatArg::Rttm => Self::Rttm,
         }
     }
 }
@@ -47,10 +51,12 @@ pub fn run(args: &ConvertArgs) -> tmolus::Result<()> {
         || format_from_path::<WriteFormatArg>(&args.output, "--to"),
         Format::from,
     );
-    let segments = io::read_as(&args.input, from)?;
+    let loaded = io::load(&args.input, Some(from))?;
+    let segments = loaded.segments;
     // ref か hyp かは convert では決まらない。Side は警告の文面にしか効かないので Reference を渡す
-    for w in validate::validate(&segments, Side::Reference)? {
-        eprintln!("tmolus: warning: {}", warning_message(&w, false));
+    let warnings = validate::validate(&segments, Side::Reference)?;
+    for w in loaded.warnings.iter().chain(&warnings) {
+        eprintln!("tmolus: warning: {}", warning_message(w, false));
     }
     io::write_as(&args.output, &segments, to)
 }
