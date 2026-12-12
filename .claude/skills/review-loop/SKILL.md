@@ -12,6 +12,7 @@ description: 自分の PR に Claude PR Review（GitHub Actions）の指摘が�
 
 - 対象の PR 番号を確かめる。指定がなければ、今の branch の PR を使う
 - 作業ツリーに未 commit の変更がないことを確かめる
+- PR が Draft でないことを確かめる。Draft の PR ではレビューが動かないので、止めてユーザーに Ready for review にしてよいか聞く
 
 ## 1 周の手順
 
@@ -43,7 +44,7 @@ description: 自分の PR に Claude PR Review（GitHub Actions）の指摘が�
 - `判定: 指摘なし` になった
 - 5 周終えた。残った指摘を報告する
 - 手順 4 で相談が要る指摘があった
-- レビューの run が失敗した、または skip された
+- レビューの run が失敗した、または skip された（PR が途中で Draft に戻された場合も含む）
 - test が通らず、自分では直せない
 
 ## 最後の報告

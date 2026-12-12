@@ -1,6 +1,6 @@
 name: Claude PR Review
 
-# PR が開かれた・更新されたときに Claude がレビューし、PR にコメントする。
+# PR が開かれた・更新されたときに Claude がレビューし、PR にコメントする。Draft の間は動かさない。
 # 認証は Claude サブスクリプションの OAuth token（`claude setup-token` で発行）を使う。
 on:
   pull_request:
@@ -13,6 +13,8 @@ concurrency:
 
 jobs:
   review:
+    # Draft の間はサブスクの使用量を使わないよう skip し、ready_for_review で初めてレビューする。
+    if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     permissions:
       contents: read
