@@ -3,9 +3,10 @@
 use std::path::PathBuf;
 
 use clap::ValueEnum;
+use tmolus::io::validate::{self, Side};
 use tmolus::io::{self, Format};
 
-use crate::format_from_path;
+use crate::{format_from_path, warning_message};
 
 #[derive(Debug, clap::Args)]
 pub struct ConvertArgs {
@@ -37,7 +38,9 @@ impl From<FormatArg> for Format {
     }
 }
 
-/// 形式を決めてから変換する。形式は option の指定を拡張子より優先する。
+/// 形式を決め、読み込み時の検証を通してから変換する。形式は option の指定を拡張子より優先する。
+///
+/// 検証の error では出力 file を書かない。警告は標準 error に出し、変換は続ける。
 pub fn run(args: &ConvertArgs) -> tmolus::Result<()> {
     let from = args.from.map_or_else(
         || format_from_path(&args.input, Some("--from")),
@@ -48,5 +51,9 @@ pub fn run(args: &ConvertArgs) -> tmolus::Result<()> {
         Format::from,
     );
     let segments = io::read_as(&args.input, from)?;
+    // ref か hyp かは convert では決まらない。Side は警告の文面にしか効かないので Reference を渡す
+    for w in validate::validate(&segments, Side::Reference)? {
+        eprintln!("tmolus: warning: {}", warning_message(&w, false));
+    }
     io::write_as(&args.output, &segments, to)
 }

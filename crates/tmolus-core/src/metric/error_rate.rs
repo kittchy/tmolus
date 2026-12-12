@@ -112,13 +112,9 @@ pub(super) fn text_signature(prefix: &str, normalizer: Normalizer, tokenizer: To
         Tokenizer::Char(CerSpace::Ignore) => ("CER", "char"),
         Tokenizer::Char(CerSpace::Count) => ("CER", "char+space"),
     };
-    let norm = match normalizer {
-        Normalizer::None => "none",
-        Normalizer::Nfkc => "nfkc",
-        Normalizer::Custom => "custom",
-    };
     format!(
-        "{prefix}{name} | tok={tok} | norm={norm} | tmolus {}",
+        "{prefix}{name} | tok={tok} | norm={} | tmolus {}",
+        normalizer.name(),
         env!("CARGO_PKG_VERSION")
     )
 }
@@ -183,7 +179,7 @@ mod tests {
     fn segments_are_joined_in_start_time_order() {
         let reference = [seg("c d", Some((2, 3))), seg("a b", Some((0, 1)))];
         let hypothesis = [seg("a b c d", Some((0, 3)))];
-        let score = run(ErrorRate::wer(Normalizer::None), &reference, &hypothesis);
+        let score = run(ErrorRate::wer(Normalizer::NONE), &reference, &hypothesis);
         assert_eq!(
             score.counts,
             Counts {
@@ -199,7 +195,7 @@ mod tests {
         let reference = [seg("いう", None), seg("あ", Some((0, 1)))];
         let hypothesis = [seg("いうあ", None)];
         let score = run(
-            ErrorRate::cer(Normalizer::None, CerSpace::Ignore),
+            ErrorRate::cer(Normalizer::NONE, CerSpace::Ignore),
             &reference,
             &hypothesis,
         );
@@ -211,7 +207,7 @@ mod tests {
     fn overlapping_segments_warn() {
         let reference = [seg("a", Some((0, 10))), seg("b", Some((5, 6)))];
         let hypothesis = [seg("a", Some((0, 5))), seg("b", Some((5, 6)))];
-        let score = run(ErrorRate::wer(Normalizer::None), &reference, &hypothesis);
+        let score = run(ErrorRate::wer(Normalizer::NONE), &reference, &hypothesis);
         assert_eq!(
             score.warnings,
             [Warning::SegmentOverlap {
@@ -227,7 +223,7 @@ mod tests {
         first.end_time = None;
         let reference = [seg("b", Some((5, 6))), first];
         let hypothesis = [seg("a b", None)];
-        let score = run(ErrorRate::wer(Normalizer::None), &reference, &hypothesis);
+        let score = run(ErrorRate::wer(Normalizer::NONE), &reference, &hypothesis);
         assert_eq!(score.counts.errors(), 0);
         assert!(score.warnings.is_empty());
     }
@@ -236,19 +232,19 @@ mod tests {
     fn signature_lists_settings_in_fixed_order() {
         let version = env!("CARGO_PKG_VERSION");
         assert_eq!(
-            ErrorRate::wer(Normalizer::None).signature(),
+            ErrorRate::wer(Normalizer::NONE).signature(),
             format!("WER | tok=word | norm=none | tmolus {version}")
         );
         assert_eq!(
-            ErrorRate::cer(Normalizer::Nfkc, CerSpace::Count).signature(),
+            ErrorRate::cer(Normalizer::NFKC, CerSpace::Count).signature(),
             format!("CER | tok=char+space | norm=nfkc | tmolus {version}")
         );
         assert_eq!(
-            ErrorRate::wer(Normalizer::Custom).signature(),
+            ErrorRate::wer(Normalizer::CUSTOM).signature(),
             format!("WER | tok=word | norm=custom | tmolus {version}")
         );
         assert_eq!(
-            ErrorRate::cer(Normalizer::None, CerSpace::Ignore).name(),
+            ErrorRate::cer(Normalizer::NONE, CerSpace::Ignore).name(),
             "cer"
         );
     }

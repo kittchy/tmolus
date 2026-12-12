@@ -108,13 +108,13 @@ fn check(metric: &dyn Metric, key: &str) {
 
 #[test]
 fn wer_matches_jiwer() {
-    check(&ErrorRate::wer(Normalizer::None), "wer");
+    check(&ErrorRate::wer(Normalizer::NONE), "wer");
 }
 
 #[test]
 fn cer_space_count_matches_jiwer() {
     check(
-        &ErrorRate::cer(Normalizer::None, CerSpace::Count),
+        &ErrorRate::cer(Normalizer::NONE, CerSpace::Count),
         "cer_space_count",
     );
 }

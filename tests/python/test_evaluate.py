@@ -187,6 +187,29 @@ def test_numeric_like_values_are_accepted() -> None:
     assert tmolus.evaluate(segs, segs, metrics=["wer"])["wer"].errors == 0
 
 
+def test_numpy_unsigned_integers_are_accepted() -> None:
+    """numpy の uint64 も時刻に使える。"""
+    np = pytest.importorskip("numpy")
+    segs = [{"session_id": "s", "start_time": np.uint64(1), "end_time": np.uint64(2), "words": "a"}]
+    assert tmolus.evaluate(segs, segs, metrics=["wer"])["wer"].errors == 0
+
+
+@pytest.mark.parametrize("value", [2**64, -(2**63) - 1])
+def test_index_integers_out_of_range_are_rejected(value: int) -> None:
+    """__index__ を持つ数が i64 にも u64 にも収まらなければ、float に丸めず FormatError にする。"""
+
+    class BigInt:
+        def __index__(self) -> int:
+            return value
+
+        def __float__(self) -> float:
+            return float(value)
+
+    segs = [{"session_id": "s", "start_time": BigInt(), "words": "a"}]
+    with pytest.raises(tmolus.FormatError, match="integer out of range"):
+        tmolus.evaluate(segs, segs, metrics=["wer"])
+
+
 def test_cp_metrics_assign_speakers() -> None:
     ref = [
         {"session_id": "s", "speaker": "A", "words": "a b"},

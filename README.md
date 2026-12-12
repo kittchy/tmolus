@@ -73,6 +73,31 @@ $ tmolus score ref.seglst.json hyp.seglst.json --metrics cer,cpcer,tcpcer,der --
 $ tmolus align ref.seglst.json hyp.seglst.json --metric cpcer --only-errors
 ```
 
+### 正規化
+
+既定は `none`（何もしない）です。CLI の `--normalizer` は `,` で区切って組み合わせられます。
+
+| 名前 | 内容 |
+| --- | --- |
+| `none` | 何もしない。他と組み合わせられない |
+| `nfkc` | Unicode の NFKC 正規化。全角英数と半角カナを揃える |
+| `lower` | 小文字にする |
+| `punct` | 句読点（Unicode の General Category が `P` で始まる文字）を消す。Unicode の版の差を除き、jiwer 4.0.0 の `RemovePunctuation` と同じ |
+
+適用の順は、指定の順に依らず `nfkc` → `lower` → `punct` です。signature には `norm=nfkc+lower+punct` のように出ます。
+
+```console
+$ tmolus score ref.seglst.json hyp.seglst.json --metrics wer,cpwer --normalizer nfkc,lower,punct
+```
+
+Python の `normalizer` に渡せるのは `"none"`、`"nfkc"`、関数です（関数の signature は `norm=custom`）。`lower` と `punct` は CLI だけです。
+
+### 単語の区切り
+
+WER 系の指標は、Python の `str.isspace` が空白とする文字すべてで単語を区切ります（MeetEval と同じ）。tab や全角空白（U+3000）も区切りです。
+
+jiwer 4.0.0 は半角 space だけで区切ります（2 文字以上続く空白は 1 つにまとめます）。そのため、tab や全角空白が 1 つだけ挟まった `a\tb` は、jiwer では 1 単語、tmolus では 2 単語になり、WER が合いません。jiwer の数字と比べるときは、入力の空白を半角 space に揃えてください。
+
 ### signature
 
 結果に影響する設定は、既定値のままでも必ず出します。

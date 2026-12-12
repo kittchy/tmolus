@@ -278,11 +278,11 @@ mod tests {
     }
 
     fn cpcer() -> CpErrorRate {
-        CpErrorRate::cpcer(Normalizer::None, CerSpace::Ignore)
+        CpErrorRate::cpcer(Normalizer::NONE, CerSpace::Ignore)
     }
 
     fn cpwer() -> CpErrorRate {
-        CpErrorRate::cpwer(Normalizer::None)
+        CpErrorRate::cpwer(Normalizer::NONE)
     }
 
     fn names(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
@@ -311,7 +311,7 @@ mod tests {
     fn prd_example_cer_and_cpcer() {
         let (reference, hypothesis) = prd_example();
         let cer = run(
-            &ErrorRate::cer(Normalizer::None, CerSpace::Ignore),
+            &ErrorRate::cer(Normalizer::NONE, CerSpace::Ignore),
             &reference,
             &hypothesis,
         );
@@ -352,7 +352,7 @@ mod tests {
         let reference = [seg("A", 3.0, "c d"), seg("A", 0.0, "a b")];
         let hypothesis = [seg("z", 0.0, "a x c d e")];
         let cp = run(&cpwer(), &reference, &hypothesis);
-        let wer = run(&ErrorRate::wer(Normalizer::None), &reference, &hypothesis);
+        let wer = run(&ErrorRate::wer(Normalizer::NONE), &reference, &hypothesis);
         assert_eq!(cp.counts, wer.counts);
         assert_eq!(cp.assignment.unwrap().pairs, names(&[("A", "z")]));
     }
@@ -550,7 +550,7 @@ mod tests {
             format!("cpWER | tok=word | norm=none | tmolus {version}")
         );
         assert_eq!(
-            CpErrorRate::cpcer(Normalizer::Nfkc, CerSpace::Count).signature(),
+            CpErrorRate::cpcer(Normalizer::NFKC, CerSpace::Count).signature(),
             format!("cpCER | tok=char+space | norm=nfkc | tmolus {version}")
         );
         assert_eq!(cpcer().name(), "cpcer");

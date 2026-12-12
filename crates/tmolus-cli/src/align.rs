@@ -11,10 +11,10 @@ use tmolus::io;
 use tmolus::metric::{CpErrorRate, ErrorRate, Metric};
 use tmolus::model::Counts;
 use tmolus::report::{self, AlignReport, alignment_json};
-use tmolus::text::{CerSpace, Normalizer};
+use tmolus::text::CerSpace;
 
-use crate::score::{CerSpaceArg, MetricArg, NormalizerArg, warning_message};
-use crate::{Cli, format_from_path};
+use crate::score::{CerSpaceArg, MetricArg, NormalizerArg, parse_normalizer};
+use crate::{Cli, format_from_path, warning_message};
 
 #[derive(Debug, clap::Args)]
 pub struct AlignArgs {
@@ -25,9 +25,9 @@ pub struct AlignArgs {
     /// alignment を求める指標
     #[arg(long, value_enum)]
     metric: MetricArg,
-    /// text の正規化
-    #[arg(long, value_enum, default_value = "none")]
-    normalizer: NormalizerArg,
+    /// text の正規化。`,` で区切って組み合わせられる。適用の順は nfkc、lower、punct で固定
+    #[arg(long, value_enum, value_delimiter = ',', default_value = "none")]
+    normalizer: Vec<NormalizerArg>,
     /// CER で空白を数えるか
     #[arg(long, value_enum, default_value = "ignore")]
     cer_space: CerSpaceArg,
@@ -77,10 +77,7 @@ pub fn run(args: &AlignArgs) -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    let normalizer = match args.normalizer {
-        NormalizerArg::None => Normalizer::None,
-        NormalizerArg::Nfkc => Normalizer::Nfkc,
-    };
+    let normalizer = parse_normalizer(&args.normalizer);
     let cer_space = match args.cer_space {
         CerSpaceArg::Ignore => CerSpace::Ignore,
         CerSpaceArg::Count => CerSpace::Count,
@@ -101,7 +98,7 @@ pub fn run(args: &AlignArgs) -> Result<(), Box<dyn std::error::Error>> {
     let output = match args.format {
         OutputFormat::Text => {
             for w in &report.warnings {
-                eprintln!("tmolus: warning: {}", warning_message(w));
+                eprintln!("tmolus: warning: {}", warning_message(w, true));
             }
             let style = Style {
                 color: use_color(args.color),
@@ -264,7 +261,11 @@ fn to_json(report: &AlignReport, only_errors: bool) -> String {
             ))
         })
         .collect();
-    let warnings: Vec<String> = report.warnings.iter().map(warning_message).collect();
+    let warnings: Vec<String> = report
+        .warnings
+        .iter()
+        .map(|w| warning_message(w, true))
+        .collect();
     let value = json!({ "alignments": alignments, "warnings": warnings });
     let mut out = serde_json::to_string_pretty(&value).expect("a JSON value always serializes");
     out.push('\n');

@@ -71,7 +71,7 @@ fn cpwer_matches_meeteval() {
         "cases.json と expected.json の case が違います。tools/gen_parity.py で作り直してください"
     );
 
-    let metric = CpErrorRate::cpwer(Normalizer::None);
+    let metric = CpErrorRate::cpwer(Normalizer::NONE);
     let mut mismatches = Vec::new();
     for case in cases {
         let id = case["id"].as_str().unwrap();
