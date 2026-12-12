@@ -12,7 +12,7 @@ AMI Meeting Corpus の会議ごとに、参照と仮説の text・話者区間�
 
 ## AMI Meeting Corpus の帰属表示
 
-- 出典: AMI Meeting Corpus, University of Edinburgh ほか（https://groups.inf.ed.ac.uk/ami/corpus/ ）
+- 出典: AMI Meeting Corpus, AMI Consortium（https://groups.inf.ed.ac.uk/ami/corpus/ ）
 - license: Creative Commons Attribution 4.0 International（https://creativecommons.org/licenses/by/4.0/ ）
 - 変更点: NXT XML の単語注釈を lhotse 2.0.1 の `parse_ami_annotations` で発話にまとめ、SegLST（JSON）に変換しました。句読点と大文字小文字は残しています。仮説は AMI の音声を入力にしたモデルの出力です。
 
