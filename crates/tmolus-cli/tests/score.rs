@@ -568,7 +568,10 @@ fn stm_ref_and_ctm_hyp_are_scored() {
     );
     // CTM の 1 行は 1 発話として推定するので、単語ごとの時刻（timing=word）にはしない
     let signature = tcpwer["signature"].as_str().unwrap();
-    assert!(signature.contains("| timing=ref:segment,hyp:segment |"), "{signature}");
+    assert!(
+        signature.contains("| timing=ref:segment,hyp:segment |"),
+        "{signature}"
+    );
     // 時刻のずれは collar 5 秒より小さいので cpWER と同じ件数になる
     assert_eq!(tcpwer["errors"], cpwer["errors"], "{json}");
     assert_eq!(
