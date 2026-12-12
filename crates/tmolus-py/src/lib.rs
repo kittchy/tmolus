@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyTypeError};
 use pyo3::prelude::*;
-use tmolus::io::validate::{Side, validate};
+use tmolus::io::validate::{Side, Warning, validate};
 use tmolus::io::{self, Format};
 use tmolus::metric::{CpErrorRate, Der, DerOverlap, ErrorRate, Metric};
 use tmolus::model::Segment;
@@ -47,6 +47,7 @@ pub fn to_py_err(err: tmolus::Error) -> PyErr {
 #[pyclass(module = "tmolus", frozen)]
 pub struct Segments {
     inner: Vec<Segment>,
+    warnings: Vec<Warning>,
 }
 
 #[pymethods]
@@ -66,6 +67,12 @@ impl Segments {
         )
     }
 
+    /// 読み込みで出た警告（RTTM で読み飛ばした行など）。
+    #[getter]
+    fn warnings(&self) -> Vec<String> {
+        self.warnings.iter().map(ToString::to_string).collect()
+    }
+
     /// SegLST と同じ形の `list[dict]` にする。
     fn to_list<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         convert::json_to_py(py, &io::to_json(&self.inner))
@@ -77,19 +84,19 @@ impl Segments {
 #[pyo3(signature = (path, *, format = None))]
 fn load(py: Python<'_>, path: PathBuf, format: Option<&str>) -> PyResult<Segments> {
     let format: Option<Format> = format.map(str::parse).transpose().map_err(to_py_err)?;
-    let inner = py
+    let loaded = py
         .detach(|| {
-            let segments = match format {
-                Some(f) => io::read_as(&path, f),
-                None => io::read(&path),
-            }?;
-            // 警告は ref と hyp を揃えて評価するときに結果へ載せるので、ここでは error だけを見る。
+            let loaded = io::load(&path, format)?;
+            // 検証の警告は ref と hyp を揃えて評価するときに結果へ載せるので、ここでは error だけを見る。
             // Side は警告にしか使われないので、どちらを渡しても同じ
-            validate(&segments, Side::Reference)?;
-            Ok(segments)
+            validate(&loaded.segments, Side::Reference)?;
+            Ok(loaded)
         })
         .map_err(to_py_err)?;
-    Ok(Segments { inner })
+    Ok(Segments {
+        inner: loaded.segments,
+        warnings: loaded.warnings,
+    })
 }
 
 /// ref と hyp を、選んだ指標で全体と session ごとに採点する。
@@ -136,18 +143,25 @@ fn evaluate(
         }
         selected.push(metric);
     }
-    let mut reference = convert::to_segments(py, reference)?;
-    let mut hypothesis = convert::to_segments(py, hypothesis)?;
+    let reference = convert::to_segments(py, reference)?;
+    let hypothesis = convert::to_segments(py, hypothesis)?;
+    let load_warnings: Vec<Warning> = reference
+        .warnings
+        .into_iter()
+        .chain(hypothesis.warnings)
+        .collect();
+    let (mut reference, mut hypothesis) = (reference.segments, hypothesis.segments);
     if let Some(func) = custom {
         apply_custom(func, &mut reference)?;
         apply_custom(func, &mut hypothesis)?;
     }
-    let report = py
+    let mut report = py
         .detach(|| {
             let metrics: Vec<&dyn Metric> = selected.iter().map(AsRef::as_ref).collect();
             report::evaluate(&reference, &hypothesis, &metrics)
         })
         .map_err(to_py_err)?;
+    report.warnings.splice(0..0, load_warnings);
     EvalResult::from_report(&report)
 }
 
@@ -166,15 +180,22 @@ fn align(
     let metric = parse_metric(metric, norm, parse_cer_space(cer_space)?, || {
         Ok(Der::default())
     })?;
-    let mut reference = convert::to_segments(py, reference)?;
-    let mut hypothesis = convert::to_segments(py, hypothesis)?;
+    let reference = convert::to_segments(py, reference)?;
+    let hypothesis = convert::to_segments(py, hypothesis)?;
+    let load_warnings: Vec<Warning> = reference
+        .warnings
+        .into_iter()
+        .chain(hypothesis.warnings)
+        .collect();
+    let (mut reference, mut hypothesis) = (reference.segments, hypothesis.segments);
     if let Some(func) = custom {
         apply_custom(func, &mut reference)?;
         apply_custom(func, &mut hypothesis)?;
     }
-    let report = py
+    let mut report = py
         .detach(|| report::align(&reference, &hypothesis, metric.as_ref(), None))
         .map_err(to_py_err)?;
+    report.warnings.splice(0..0, load_warnings);
     Ok(Alignments::from_report(&report))
 }
 
