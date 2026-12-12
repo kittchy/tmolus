@@ -8,10 +8,10 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde_json::Value;
-use tmolus_core::io;
-use tmolus_core::metric::{CpErrorRate, SessionScore};
-use tmolus_core::report;
-use tmolus_core::text::Normalizer;
+use tmolus::io;
+use tmolus::metric::{CpErrorRate, SessionScore};
+use tmolus::report;
+use tmolus::text::Normalizer;
 
 /// 期待値を作った MeetEval の版。`tools/gen_parity.py` の `MEETEVAL_VERSION` と揃える
 const MEETEVAL_VERSION: &str = "0.4.3";
