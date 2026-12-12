@@ -52,13 +52,19 @@ impl Tokenizer {
     /// text を token の文字列に分ける。
     pub fn split<'a>(&self, text: &'a str) -> Vec<&'a str> {
         match self {
-            Self::Word => text.split_whitespace().collect(),
+            Self::Word => text.split(is_space).filter(|s| !s.is_empty()).collect(),
             Self::Char(CerSpace::Ignore) => code_points(text)
-                .filter(|c| !c.chars().all(char::is_whitespace))
+                .filter(|c| !c.chars().all(is_space))
                 .collect(),
-            Self::Char(CerSpace::Count) => code_points(text.trim()).collect(),
+            Self::Char(CerSpace::Count) => code_points(text.trim_matches(is_space)).collect(),
         }
     }
+}
+
+/// Python の `str.isspace` と同じ空白の判定。MeetEval と jiwer に数を合わせるため、
+/// Rust の空白に U+001C〜U+001F を足す。
+fn is_space(c: char) -> bool {
+    c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
 }
 
 /// text を 1 code point ずつの部分文字列に分ける。
@@ -173,6 +179,8 @@ mod tests {
         );
         // 全角空白も Unicode の空白なので区切りになる
         assert_eq!(Tokenizer::Word.split("今日\u{3000}は"), ["今日", "は"]);
+        // Python の str.split と同じく U+001E も区切りになる
+        assert_eq!(Tokenizer::Word.split("a\u{1e}b"), ["a", "b"]);
     }
 
     #[test]
@@ -190,6 +198,8 @@ mod tests {
         assert_eq!(CHAR.split(" a b\u{3000}c "), ["a", "b", "c"]);
         // 前後の空白は除き、間の空白は 1 つずつ数える
         assert_eq!(CHAR_SPACE.split(" a  b "), ["a", " ", " ", "b"]);
+        assert_eq!(CHAR_SPACE.split("a\u{1f}"), ["a"]);
+        assert_eq!(CHAR.split("a\u{1f}b"), ["a", "b"]);
     }
 
     #[test]
