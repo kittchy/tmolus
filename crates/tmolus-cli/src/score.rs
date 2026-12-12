@@ -39,7 +39,7 @@ pub struct ScoreArgs {
 
 /// `--metrics` で選べる指標。core に実装があるものだけを並べる。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-enum MetricArg {
+pub(crate) enum MetricArg {
     Wer,
     Cer,
     Cpwer,
@@ -47,13 +47,13 @@ enum MetricArg {
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
-enum NormalizerArg {
+pub(crate) enum NormalizerArg {
     None,
     Nfkc,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
-enum CerSpaceArg {
+pub(crate) enum CerSpaceArg {
     Ignore,
     Count,
 }
@@ -270,7 +270,7 @@ fn side_name(side: Side) -> &'static str {
 }
 
 /// 警告を 1 行の文にする。
-fn warning_message(w: &Warning) -> String {
+pub(crate) fn warning_message(w: &Warning) -> String {
     match w {
         Warning::MissingHypSession { session_id } => {
             format!("session `{session_id}` is not in hyp; scored with an empty hyp")

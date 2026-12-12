@@ -6,6 +6,7 @@ use std::sync::{Mutex, PoisonError};
 
 use serde_json::{Map, Value};
 
+use crate::align::{AlignedOp, AlignedToken, SessionAlignment};
 use crate::assign::Assignment;
 use crate::io::validate::{self, Side, Warning};
 use crate::metric::{DerScore, Metric, SessionContext, SessionScore};
@@ -55,30 +56,15 @@ pub fn evaluate(
     if metrics.is_empty() {
         return Err(Error::Config("no metric is selected".into()));
     }
-    if reference.is_empty() {
-        return Err(Error::Format("reference has no segments".into()));
-    }
-    for metric in metrics {
-        let requires = metric.requires();
-        requires.check(metric.name(), reference)?;
-        requires.check(metric.name(), hypothesis)?;
-    }
-    let mut warnings = validate::validate(reference, Side::Reference)?;
-    warnings.extend(validate::validate(hypothesis, Side::Hypothesis)?);
-    warnings.extend(validate::check_sessions(reference, hypothesis)?);
+    let (ref_sessions, hyp_sessions, mut warnings) = prepare(reference, hypothesis, metrics)?;
+    let sessions = contexts(&ref_sessions, &hyp_sessions, None);
 
-    let ref_sessions = group(reference);
-    let hyp_sessions = group(hypothesis);
-    let sessions: Vec<SessionContext<'_>> = ref_sessions
-        .iter()
-        .map(|(id, segments)| SessionContext {
-            session_id: id,
-            reference: segments,
-            hypothesis: hyp_sessions.get(id).map_or(&[], Vec::as_slice),
-        })
-        .collect();
-
-    let scores = score_parallel(&sessions, metrics)?;
+    let scores = run_parallel(&sessions, |ctx| {
+        metrics
+            .iter()
+            .map(|m| m.score(ctx))
+            .collect::<Result<Vec<_>>>()
+    })?;
     let mut seen: HashSet<Warning> = warnings.iter().cloned().collect();
     let mut reports = Vec::with_capacity(metrics.len());
     for (m, metric) in metrics.iter().enumerate() {
@@ -109,6 +95,107 @@ pub fn evaluate(
     })
 }
 
+/// [`align`] の結果。
+#[derive(Debug, Clone, PartialEq)]
+pub struct AlignReport {
+    /// 指標の名前
+    pub metric: String,
+    /// 設定を表す 1 行
+    pub signature: String,
+    /// session ごとの alignment。session の id の順
+    pub sessions: Vec<SessionAlignment>,
+    /// 採点は続けたが、利用者に知らせる事柄。同じものは 1 つにまとめる
+    pub warnings: Vec<Warning>,
+}
+
+/// ref と hyp の alignment を、session ごとに元の segment の位置に戻して返す。
+///
+/// 検証と session の扱いは [`evaluate`] と同じ。`session` を渡すと、その session だけを返し、
+/// 警告もその session のものだけにする。ref に無い session を渡すと `Error::Config` を返す。
+pub fn align(
+    reference: &[Segment],
+    hypothesis: &[Segment],
+    metric: &dyn Metric,
+    session: Option<&str>,
+) -> Result<AlignReport> {
+    let (ref_sessions, hyp_sessions, warnings) = prepare(reference, hypothesis, &[metric])?;
+    if let Some(id) = session {
+        if !ref_sessions.contains_key(id) {
+            return Err(Error::Config(format!("session `{id}` is not in ref")));
+        }
+    }
+    let sessions = contexts(&ref_sessions, &hyp_sessions, session);
+    let alignments = run_parallel(&sessions, |ctx| metric.align(ctx))?;
+
+    let mut warnings: Vec<Warning> = warnings
+        .into_iter()
+        .filter(|w| session.is_none_or(|id| warning_session(w) == id))
+        .collect();
+    let mut seen: HashSet<Warning> = warnings.iter().cloned().collect();
+    for a in &alignments {
+        for w in &a.warnings {
+            if seen.insert(w.clone()) {
+                warnings.push(w.clone());
+            }
+        }
+    }
+    Ok(AlignReport {
+        metric: metric.name().to_owned(),
+        signature: metric.signature(),
+        sessions: alignments,
+        warnings,
+    })
+}
+
+/// 必要な key の確認と読み込み時の検証を行い、segment を session ごとに分ける。
+fn prepare(
+    reference: &[Segment],
+    hypothesis: &[Segment],
+    metrics: &[&dyn Metric],
+) -> Result<(Sessions, Sessions, Vec<Warning>)> {
+    if reference.is_empty() {
+        return Err(Error::Format("reference has no segments".into()));
+    }
+    for metric in metrics {
+        let requires = metric.requires();
+        requires.check(metric.name(), reference)?;
+        requires.check(metric.name(), hypothesis)?;
+    }
+    let mut warnings = validate::validate(reference, Side::Reference)?;
+    warnings.extend(validate::validate(hypothesis, Side::Hypothesis)?);
+    warnings.extend(validate::check_sessions(reference, hypothesis)?);
+    Ok((group(reference), group(hypothesis), warnings))
+}
+
+/// session の id ごとの segment。
+type Sessions = BTreeMap<String, Vec<Segment>>;
+
+/// ref にある session ごとに、採点に渡す入力を作る。`only` を渡すと、その session だけにする。
+fn contexts<'a>(
+    reference: &'a Sessions,
+    hypothesis: &'a Sessions,
+    only: Option<&str>,
+) -> Vec<SessionContext<'a>> {
+    reference
+        .iter()
+        .filter(|(id, _)| only.is_none_or(|o| o == id.as_str()))
+        .map(|(id, segments)| SessionContext {
+            session_id: id,
+            reference: segments,
+            hypothesis: hypothesis.get(id).map_or(&[], Vec::as_slice),
+        })
+        .collect()
+}
+
+/// 警告が指す session の id。
+fn warning_session(w: &Warning) -> &str {
+    match w {
+        Warning::MissingHypSession { session_id }
+        | Warning::SpeakerOverlap { session_id, .. }
+        | Warning::SegmentOverlap { session_id, .. } => session_id,
+    }
+}
+
 /// 件数を JSON の object にする。CLI と Python の結果で同じ形にするために共有する。
 pub fn counts_json(c: &Counts) -> Map<String, Value> {
     let mut map = Map::new();
@@ -136,6 +223,62 @@ pub fn assignment_json(a: &Assignment) -> Map<String, Value> {
     map
 }
 
+/// 1 session の alignment を JSON の object にする。CLI と Python で同じ形にするために共有する。
+///
+/// `session_id`、`metric`、`signature`、`assignment`、`ops` を持つ。cp 系は `unmatched_ref` と
+/// `unmatched_hyp` も持ち、それ以外の指標の `assignment` は `null`。`ops` の 1 要素は
+/// `{"op": "sub", "ref": [segment, token], "hyp": [segment, token], "ref_token": "…", "hyp_token": "…"}`
+/// の形で、`op` は match、sub、del、ins のどれか。`only_errors` なら match を除く。
+pub fn alignment_json(
+    metric: &str,
+    signature: &str,
+    a: &SessionAlignment,
+    only_errors: bool,
+) -> Map<String, Value> {
+    let mut map = Map::new();
+    map.insert("session_id".into(), a.session_id.clone().into());
+    map.insert("metric".into(), metric.into());
+    map.insert("signature".into(), signature.into());
+    match &a.assignment {
+        Some(assignment) => map.extend(assignment_json(assignment)),
+        None => {
+            map.insert("assignment".into(), Value::Null);
+        }
+    }
+    let ops: Vec<Value> = a
+        .ops()
+        .filter(|op| !only_errors || op.is_error())
+        .map(op_json)
+        .collect();
+    map.insert("ops".into(), ops.into());
+    map
+}
+
+fn op_json(op: &AlignedOp) -> Value {
+    let name = match op {
+        AlignedOp::Match { .. } => "match",
+        AlignedOp::Sub { .. } => "sub",
+        AlignedOp::Del { .. } => "del",
+        AlignedOp::Ins { .. } => "ins",
+    };
+    let mut map = Map::new();
+    map.insert("op".into(), name.into());
+    let at = |t: &AlignedToken| Value::from(vec![t.at.segment, t.at.token]);
+    if let Some(r) = op.reference() {
+        map.insert("ref".into(), at(r));
+    }
+    if let Some(h) = op.hypothesis() {
+        map.insert("hyp".into(), at(h));
+    }
+    if let Some(r) = op.reference() {
+        map.insert("ref_token".into(), r.text.clone().into());
+    }
+    if let Some(h) = op.hypothesis() {
+        map.insert("hyp_token".into(), h.text.clone().into());
+    }
+    Value::Object(map)
+}
+
 /// segment を session の id ごとに分ける。入力の順は保つ。
 fn group(segments: &[Segment]) -> BTreeMap<String, Vec<Segment>> {
     let mut map: BTreeMap<String, Vec<Segment>> = BTreeMap::new();
@@ -147,11 +290,11 @@ fn group(segments: &[Segment]) -> BTreeMap<String, Vec<Segment>> {
     map
 }
 
-/// session ごとに全指標を採点する。session を thread に振り分けて並列に計算する。
-fn score_parallel(
+/// session ごとに `run` を呼ぶ。session を thread に振り分けて並列に計算し、session の順で返す。
+fn run_parallel<T: Send>(
     sessions: &[SessionContext<'_>],
-    metrics: &[&dyn Metric],
-) -> Result<Vec<Vec<SessionScore>>> {
+    run: impl Fn(&SessionContext<'_>) -> Result<T> + Sync,
+) -> Result<Vec<T>> {
     let threads = std::thread::available_parallelism()
         .map_or(1, |n| n.get())
         .min(sessions.len())
@@ -159,8 +302,8 @@ fn score_parallel(
     let next = AtomicUsize::new(0);
     // 1 つの session で error が出たら、残りの session は採点しない
     let failed = AtomicBool::new(false);
-    let results: Mutex<Vec<Option<Result<Vec<SessionScore>>>>> =
-        Mutex::new(vec![None; sessions.len()]);
+    let results: Mutex<Vec<Option<Result<T>>>> =
+        Mutex::new((0..sessions.len()).map(|_| None).collect());
     std::thread::scope(|scope| {
         for _ in 0..threads {
             scope.spawn(|| {
@@ -172,8 +315,7 @@ fn score_parallel(
                     if failed.load(Ordering::Relaxed) {
                         break;
                     }
-                    let row: Result<Vec<SessionScore>> =
-                        metrics.iter().map(|m| m.score(ctx)).collect();
+                    let row = run(ctx);
                     if row.is_err() {
                         failed.store(true, Ordering::Relaxed);
                     }
@@ -225,7 +367,7 @@ fn add(a: Time, b: Time) -> Time {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::metric::ErrorRate;
+    use crate::metric::{CpErrorRate, ErrorRate};
     use crate::text::{CerSpace, Normalizer};
 
     fn seg(session: &str, words: &str) -> Segment {
@@ -363,5 +505,211 @@ mod tests {
             Err(Error::Config(_))
         ));
         assert!(matches!(evaluate(&[], &[], &[&wer]), Err(Error::Format(_))));
+    }
+
+    fn spk(session: &str, speaker: &str, start: f64, words: &str) -> Segment {
+        Segment {
+            speaker: Some(speaker.into()),
+            start_time: Time::from_secs_f64(start),
+            end_time: Time::from_secs_f64(start + 1.0),
+            ..seg(session, words)
+        }
+    }
+
+    /// 行ごとに、持ち主（ref か hyp、segment の番号）と、操作の種類の列を返す。
+    fn shape(a: &SessionAlignment) -> Vec<(Side, u32, String)> {
+        a.lines
+            .iter()
+            .map(|l| {
+                let kinds: String = l
+                    .ops
+                    .iter()
+                    .map(|op| match op {
+                        AlignedOp::Match { .. } => 'm',
+                        AlignedOp::Sub { .. } => 's',
+                        AlignedOp::Del { .. } => 'd',
+                        AlignedOp::Ins { .. } => 'i',
+                    })
+                    .collect();
+                (l.side, l.segment, kinds)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn cp_alignment_orders_lines_by_time() {
+        let cpwer = CpErrorRate::cpwer(Normalizer::None);
+        // ref の C は相手がいない。行は持ち主の segment の時刻の順に並ぶ
+        let reference = [
+            spk("s", "A", 0.0, "a b"),
+            spk("s", "C", 2.0, "c"),
+            spk("s", "A", 1.0, "d"),
+        ];
+        let hypothesis = [spk("s", "x", 0.0, "a b"), spk("s", "x", 1.0, "d")];
+        let report = align(&reference, &hypothesis, &cpwer, None).unwrap();
+        let a = &report.sessions[0];
+        assert_eq!(
+            shape(a),
+            [
+                (Side::Reference, 0, "mm".into()),
+                (Side::Reference, 2, "m".into()),
+                (Side::Reference, 1, "d".into()),
+            ]
+        );
+        assert_eq!(a.assignment.as_ref().unwrap().unmatched_ref, ["C"]);
+        assert_eq!(a.counts, counts_of(a));
+        assert_eq!(report.signature, cpwer.signature());
+
+        // hyp の z は相手がいない。挿入の行も時刻の順に入る
+        let reference = [spk("s", "A", 0.0, "a b"), spk("s", "A", 1.0, "d")];
+        let hypothesis = [
+            spk("s", "x", 0.0, "a b"),
+            spk("s", "z", 0.5, "q r"),
+            spk("s", "x", 1.0, "d"),
+        ];
+        let a = &align(&reference, &hypothesis, &cpwer, None)
+            .unwrap()
+            .sessions[0];
+        assert_eq!(
+            shape(a),
+            [
+                (Side::Reference, 0, "mm".into()),
+                (Side::Hypothesis, 1, "ii".into()),
+                (Side::Reference, 1, "m".into()),
+            ]
+        );
+        assert_eq!(a.counts, counts_of(a));
+    }
+
+    /// 行の操作から数えた件数。
+    fn counts_of(a: &SessionAlignment) -> Counts {
+        let mut c = Counts::default();
+        for op in a.ops() {
+            match op {
+                AlignedOp::Match { .. } => c.n += 1,
+                AlignedOp::Sub { .. } => {
+                    c.n += 1;
+                    c.sub += 1;
+                }
+                AlignedOp::Del { .. } => {
+                    c.n += 1;
+                    c.del += 1;
+                }
+                AlignedOp::Ins { .. } => c.ins += 1,
+            }
+        }
+        c
+    }
+
+    #[test]
+    fn alignment_counts_match_evaluate() {
+        let reference = [
+            spk("s", "A", 0.0, "a b c"),
+            spk("s", "B", 1.0, "d e"),
+            spk("t", "A", 0.0, "f"),
+        ];
+        let hypothesis = [
+            spk("s", "y", 0.0, "a x c d"),
+            spk("s", "x", 1.0, "e"),
+            spk("t", "A", 0.0, "g h"),
+        ];
+        let cpwer = CpErrorRate::cpwer(Normalizer::None);
+        let wer = ErrorRate::wer(Normalizer::None);
+        for metric in [&cpwer as &dyn Metric, &wer] {
+            let scores = evaluate(&reference, &hypothesis, &[metric]).unwrap();
+            let aligned = align(&reference, &hypothesis, metric, None).unwrap();
+            for ((_, score), a) in scores.metrics[0].sessions.iter().zip(&aligned.sessions) {
+                assert_eq!(counts(score), a.counts);
+                assert_eq!(counts_of(a), a.counts);
+            }
+        }
+    }
+
+    #[test]
+    fn session_filter_keeps_its_warnings_only() {
+        let reference = [seg("a", "x"), seg("b", "y"), seg("c", "z")];
+        let hypothesis = [seg("a", "x")];
+        let wer = ErrorRate::wer(Normalizer::None);
+        let all = align(&reference, &hypothesis, &wer, None).unwrap();
+        assert_eq!(all.sessions.len(), 3);
+        assert_eq!(all.warnings.len(), 2);
+        let only = align(&reference, &hypothesis, &wer, Some("b")).unwrap();
+        assert_eq!(only.sessions.len(), 1);
+        assert_eq!(only.sessions[0].session_id, "b");
+        assert_eq!(
+            only.warnings,
+            [Warning::MissingHypSession {
+                session_id: "b".into()
+            }]
+        );
+        assert!(only.sessions[0].lines[0].has_error());
+        assert!(only.sessions[0].owner(&only.sessions[0].lines[0]).is_some());
+        assert!(matches!(
+            align(&reference, &hypothesis, &wer, Some("nope")),
+            Err(Error::Config(_))
+        ));
+    }
+
+    #[test]
+    fn alignment_to_json() {
+        let reference = [spk("s", "A", 0.0, "a b")];
+        let hypothesis = [spk("s", "x", 0.0, "a c d")];
+        let cpwer = CpErrorRate::cpwer(Normalizer::None);
+        let report = align(&reference, &hypothesis, &cpwer, None).unwrap();
+        let json = Value::Object(alignment_json(
+            &report.metric,
+            &report.signature,
+            &report.sessions[0],
+            true,
+        ));
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "session_id": "s",
+                "metric": "cpwer",
+                "signature": cpwer.signature(),
+                "assignment": {"A": "x"},
+                "unmatched_ref": [],
+                "unmatched_hyp": [],
+                "ops": [
+                    {"op": "sub", "ref": [0, 1], "hyp": [0, 1], "ref_token": "b", "hyp_token": "c"},
+                    {"op": "ins", "hyp": [0, 2], "hyp_token": "d"}
+                ]
+            })
+        );
+        let wer = ErrorRate::wer(Normalizer::None);
+        let report = align(&reference, &hypothesis, &wer, None).unwrap();
+        let json = alignment_json(
+            &report.metric,
+            &report.signature,
+            &report.sessions[0],
+            false,
+        );
+        assert_eq!(json["assignment"], Value::Null);
+        assert_eq!(json["ops"].as_array().map(Vec::len), Some(3));
+        assert!(!json.contains_key("unmatched_ref"));
+    }
+
+    #[test]
+    fn metric_without_alignment_is_config_error() {
+        struct NoAlign;
+        impl Metric for NoAlign {
+            fn name(&self) -> &str {
+                "der"
+            }
+            fn requires(&self) -> crate::metric::Requirements {
+                crate::metric::Requirements::default()
+            }
+            fn signature(&self) -> String {
+                "DER".into()
+            }
+            fn score(&self, _: &SessionContext<'_>) -> Result<SessionScore> {
+                Ok(SessionScore::Der(DerScore::default()))
+            }
+        }
+        assert!(matches!(
+            align(&[seg("a", "x")], &[seg("a", "x")], &NoAlign, None),
+            Err(Error::Config(_))
+        ));
     }
 }

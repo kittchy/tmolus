@@ -2,12 +2,14 @@
 
 use std::fmt::Write as _;
 
-use pyo3::exceptions::PyKeyError;
+use pyo3::exceptions::{PyIndexError, PyKeyError};
 use pyo3::prelude::*;
 use serde_json::{Map, Value, json};
 use tmolus::metric::SessionScore;
 use tmolus::model::Counts;
-use tmolus::report::{MetricReport, Report, Total, assignment_json, counts_json};
+use tmolus::report::{
+    AlignReport, MetricReport, Report, Total, alignment_json, assignment_json, counts_json,
+};
 
 use crate::TmolusError;
 use crate::convert::json_to_py;
@@ -213,5 +215,138 @@ impl EvalResult {
     /// `to_dict` と同じ中身の JSON の文字列にする。
     fn to_json(&self) -> String {
         self.value.to_string()
+    }
+}
+
+/// 1 session の alignment。`ops` の位置は session の中での segment の番号（入力の順）と、
+/// その segment の中での token の番号の組。
+#[pyclass(module = "tmolus", frozen)]
+#[derive(Debug, Clone)]
+pub struct Alignment {
+    /// `to_dict` と `to_json` が返す中身
+    value: Value,
+}
+
+#[pymethods]
+impl Alignment {
+    /// session の id
+    #[getter]
+    fn session_id<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        json_to_py(py, &self.value["session_id"])
+    }
+
+    /// 指標の名前
+    #[getter]
+    fn metric<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        json_to_py(py, &self.value["metric"])
+    }
+
+    /// 結果に影響する設定を表す 1 行
+    #[getter]
+    fn signature<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        json_to_py(py, &self.value["signature"])
+    }
+
+    /// ref の話者から hyp の話者への対応。cp 系以外は `None`
+    #[getter]
+    fn assignment<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        json_to_py(py, &self.value["assignment"])
+    }
+
+    /// 編集操作の list。表示の行の順に並ぶ
+    #[getter]
+    fn ops<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        json_to_py(py, &self.value["ops"])
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "Alignment(session_id={}, metric={}, ops={})",
+            self.value["session_id"],
+            self.value["metric"],
+            self.value["ops"].as_array().map_or(0, Vec::len)
+        )
+    }
+
+    /// CLI の `--format json` の 1 session と同じ形の `dict` にする。
+    fn to_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        json_to_py(py, &self.value)
+    }
+
+    /// `to_dict` と同じ中身の JSON の文字列にする。
+    fn to_json(&self) -> String {
+        self.value.to_string()
+    }
+}
+
+/// `align` の結果。session ごとの [`Alignment`] の列で、session の id の順に並ぶ。
+#[pyclass(module = "tmolus", frozen)]
+pub struct Alignments {
+    sessions: Vec<Alignment>,
+    warnings: Vec<String>,
+}
+
+impl Alignments {
+    /// core の結果から作る。
+    pub fn from_report(report: &AlignReport) -> Self {
+        let sessions = report
+            .sessions
+            .iter()
+            .map(|a| Alignment {
+                value: Value::Object(alignment_json(&report.metric, &report.signature, a, false)),
+            })
+            .collect();
+        let warnings = report.warnings.iter().map(ToString::to_string).collect();
+        Self { sessions, warnings }
+    }
+
+    fn value(&self) -> Value {
+        let alignments: Vec<Value> = self.sessions.iter().map(|a| a.value.clone()).collect();
+        json!({ "alignments": alignments, "warnings": self.warnings })
+    }
+}
+
+#[pymethods]
+impl Alignments {
+    fn __len__(&self) -> usize {
+        self.sessions.len()
+    }
+
+    fn __getitem__(&self, index: isize) -> PyResult<Alignment> {
+        let len = self.sessions.len() as isize;
+        let i = if index < 0 { index + len } else { index };
+        usize::try_from(i)
+            .ok()
+            .and_then(|i| self.sessions.get(i))
+            .cloned()
+            .ok_or_else(|| PyIndexError::new_err("alignment index out of range"))
+    }
+
+    fn __iter__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let items: Vec<Alignment> = self.sessions.clone();
+        Ok(pyo3::types::PyList::new(py, items)?
+            .as_any()
+            .try_iter()?
+            .into_any())
+    }
+
+    fn __repr__(&self) -> String {
+        format!("Alignments(sessions={})", self.sessions.len())
+    }
+
+    /// 採点は続けたが、利用者に知らせる事柄
+    #[getter]
+    fn warnings(&self) -> Vec<String> {
+        self.warnings.clone()
+    }
+
+    /// CLI の `--format json` と同じ、`alignments` と `warnings` を持つ `dict` にする。
+    fn to_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        json_to_py(py, &self.value())
+    }
+
+    /// `to_dict` と同じ中身の JSON の文字列にする。
+    fn to_json(&self) -> String {
+        self.value().to_string()
     }
 }

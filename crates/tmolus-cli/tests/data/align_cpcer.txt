@@ -1,0 +1,10 @@
+mtg-001   cpCER 52.8%   (S 2 / D 8 / I 9 / N 36)
+ 12.3s A  来週の定例は木曜{+日+}に変更します
+ 15.1s B  資料は明日までに[共有→強要]しますね
+ 17.9s A  [-はいお願いします-]
+ 17.9s B  {+はいお願いします+}
+
+mtg-002   cpCER 0.0%   (S 0 / D 0 / I 0 / N 4)
+ 0.0s A  おはよう
+
+cpCER | tok=char | norm=none | tmolus {version}

@@ -355,7 +355,7 @@ DER    | collar=0.50s(±0.25s) | overlap=include | tmolus 0.1.0</code></pre>
 <pre><code>def load(path, *, format=None) -&gt; Segments
 def evaluate(ref, hyp, *, metrics, normalizer="none", collar=None, cer_space="ignore",
              der_collar_width=0.0, der_overlap="include", uem=None, jobs=None) -&gt; Result
-def align(ref, hyp, *, metric, normalizer="none", collar=None) -&gt; list[Alignment]
+def align(ref, hyp, *, metric, normalizer="none", cer_space="ignore", collar=None) -&gt; Alignments
 def wer(ref, hyp, *, normalizer="none") -&gt; Score      # 文字列か文字列の list
 def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></pre>
   <p><code>collar</code> は tcp 系の指標を選んだときだけ必須です（U1）。指定がなければ <code>ConfigError</code> にします。<code>der_collar_width</code> は全幅の秒数です（U3）。</p>
@@ -380,7 +380,8 @@ def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></
       <tr><td><code>Score</code></td><td><code>rate</code>、<code>errors</code>、<code>n</code>、<code>substitutions</code>、<code>deletions</code>、<code>insertions</code>、<code>signature</code>。全 session の合計で、話者の対応は持たない</td></tr>
       <tr><td><code>DerScore</code></td><td><code>rate</code>、<code>miss</code>、<code>false_alarm</code>、<code>confusion</code>、<code>total</code>（秒）、<code>signature</code></td></tr>
       <tr><td><code>Result</code></td><td><code>result["tcpcer"]</code> で全体の値。<code>result.sessions</code> で session ごとの内訳。cp 系の内訳は <code>assignment</code>（ref の話者 → hyp の話者）、<code>unmatched_ref</code>、<code>unmatched_hyp</code> も持つ（CLI の JSON と同じ形）。<code>result.warnings</code> で警告。<code>to_dict()</code>、<code>to_json()</code></td></tr>
-      <tr><td><code>Alignment</code></td><td>8 章の形式。<code>session_id</code>、<code>ops</code>、<code>assignment</code></td></tr>
+      <tr><td><code>Alignment</code></td><td>8 章の形式の 1 session。<code>session_id</code>、<code>metric</code>、<code>signature</code>、<code>assignment</code>、<code>ops</code>。<code>to_dict()</code>、<code>to_json()</code></td></tr>
+      <tr><td><code>Alignments</code></td><td><code>align</code> の結果。session の id の順に並んだ <code>Alignment</code> の列。<code>result.warnings</code> で警告。<code>to_dict()</code> は CLI の <code>--format json</code> と同じ <code>{alignments, warnings}</code></td></tr>
     </tbody>
   </table>
   </div>
@@ -421,14 +422,23 @@ def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></
   "metric": "cpcer",
   "signature": "cpCER | tok=char | norm=none | tmolus 0.1.0",
   "assignment": {"A": "A", "B": "B"},
+  "unmatched_ref": [],
+  "unmatched_hyp": [],
   "ops": [
-    {"op": "match", "ref": [0, 7],  "hyp": [0, 7]},
-    {"op": "ins",                   "hyp": [0, 8]},
-    {"op": "sub",   "ref": [1, 8],  "hyp": [1, 8]},
-    {"op": "del",   "ref": [2, 0]}
+    {"op": "match", "ref": [0, 7], "hyp": [0, 7], "ref_token": "曜", "hyp_token": "曜"},
+    {"op": "ins",                  "hyp": [0, 8],                    "hyp_token": "日"},
+    {"op": "sub",   "ref": [1, 8], "hyp": [1, 8], "ref_token": "共", "hyp_token": "強"},
+    {"op": "del",   "ref": [2, 0],                "ref_token": "は"}
   ]
 }</code></pre>
   <p><code>[0, 7]</code> は「0 番目の segment の 7 番目の token」です。元の segment に戻れるので、表示側は発話の時刻、話者、追加の key を自由に引けます。</p>
+  <ul>
+    <li>segment の番号は、その session の segment を入力の順に数えたものです。<code>start_time</code> で並べ替えた後の番号ではありません。ref と hyp は別々に数えます。</li>
+    <li>token の番号は、その segment を正規化して tokenize した後の番号です。<code>ref_token</code>、<code>hyp_token</code> に正規化した後の文字列を入れます。関数の normalizer を使ったときも、利用者が tokenize し直さずに読めるようにするためです。</li>
+    <li><code>assignment</code>、<code>unmatched_ref</code>、<code>unmatched_hyp</code> は score の JSON と同じ形です。cp 系以外の指標では <code>assignment</code> を <code>null</code> にし、残りの 2 つは出しません。</li>
+    <li><code>ops</code> は表示の行の順に並べます。cp 系は話者の組ごとに alignment を求め、行を持ち主の segment の <code>start_time</code> の順に並べます。同時刻は ref の行を先にします。<code>start_time</code> の無い segment があれば並べ替えません。</li>
+    <li>行の切り方: ref の token を持つ操作は、その ref の segment の行に入ります。挿入は、直前に hyp の token を持った操作と同じ hyp の segment なら今の行に続け、違えばその hyp の segment の行を新しく始めます。</li>
+  </ul>
 </section>
 
 <section id="cli">
@@ -442,7 +452,8 @@ tmolus convert &lt;in&gt; &lt;out&gt;  [--from FORMAT] [--to FORMAT]</code></pre
   <ul>
     <li>色は端末に出すときだけ付けます。pipe や file への出力では付けません。環境変数 <code>NO_COLOR</code> があれば付けません。</li>
     <li>色が無くても読めるよう、記号を併用します。<code>[a→b]</code> が置換、<code>[-a-]</code> が削除、<code>{+a+}</code> が挿入です。</li>
-    <li>終了 code は、成功が 0、実行時の error が 1、引数の誤りが 2 です。</li>
+    <li><code>align</code> の text 出力は、session ごとに見出し（誤り率と S / D / I / N）と発話ごとの行を出し、最後に signature を出します。<code>--only-errors</code> は、text では誤りを含む行だけを、JSON では match 以外の操作だけを出します。</li>
+    <li>終了 code は、成功が 0、実行時の error が 1、引数の誤りが 2 です。ref に無い session を <code>--session</code> に渡したときも 2 です。</li>
     <li>形式は拡張子で決めます。<code>.seglst.json</code>、<code>.jsonl</code>、<code>.stm</code>、<code>.rttm</code>、<code>.ctm</code> です。</li>
   </ul>
 </section>

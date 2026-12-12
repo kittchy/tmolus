@@ -1,11 +1,11 @@
 //! WER と CER。session 内の発話を 1 本につないで比べる。話者は見ない。
 
-use super::{Metric, Requirements, SessionContext, SessionScore, TextScore};
+use super::{Metric, Requirements, SessionContext, SessionScore, Stream, TextScore, resolve};
 use crate::Result;
-use crate::align;
+use crate::align::{self, SessionAlignment};
 use crate::io::validate::{Side, Warning};
 use crate::model::Segment;
-use crate::text::{CerSpace, Normalizer, Tokenizer, Vocab, tokenize};
+use crate::text::{CerSpace, Normalizer, Tokenizer, Vocab};
 
 /// WER または CER。どちらになるかは tokenizer で決まる。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -54,9 +54,36 @@ impl Metric for ErrorRate {
     }
 
     fn score(&self, ctx: &SessionContext<'_>) -> Result<SessionScore> {
+        let (reference, hypothesis, _, warnings) = self.streams(ctx)?;
+        Ok(SessionScore::Text(TextScore {
+            counts: align::counts(&reference.ids, &hypothesis.ids),
+            assignment: None,
+            warnings,
+        }))
+    }
+
+    fn align(&self, ctx: &SessionContext<'_>) -> Result<SessionAlignment> {
+        let (reference, hypothesis, vocab, warnings) = self.streams(ctx)?;
+        let alignment = align::align(&reference.ids, &hypothesis.ids);
+        let ops = resolve(&alignment.ops, &reference, &hypothesis, &vocab)?;
+        Ok(SessionAlignment {
+            session_id: ctx.session_id.into(),
+            counts: alignment.counts(),
+            assignment: None,
+            lines: align::lines(ops),
+            reference: ctx.reference.to_vec(),
+            hypothesis: ctx.hypothesis.to_vec(),
+            warnings,
+        })
+    }
+}
+
+impl ErrorRate {
+    /// ref と hyp を、それぞれ発話を順に並べた 1 本の token の列にする。
+    fn streams(&self, ctx: &SessionContext<'_>) -> Result<(Stream, Stream, Vocab, Vec<Warning>)> {
         let mut warnings = Vec::new();
         let mut vocab = Vocab::new();
-        let mut ids = |segments: &[Segment], side: Side| -> Result<Vec<u32>> {
+        let mut one = |segments: &[Segment], side: Side| -> Result<Stream> {
             let (ordered, overlap) = order(segments);
             if overlap {
                 warnings.push(Warning::SegmentOverlap {
@@ -64,16 +91,17 @@ impl Metric for ErrorRate {
                     session_id: ctx.session_id.into(),
                 });
             }
-            let tokens = tokenize(&ordered, self.normalizer, self.tokenizer, &mut vocab)?;
-            Ok(tokens.into_iter().map(|t| t.id).collect())
+            Stream::new(
+                segments,
+                &ordered,
+                self.normalizer,
+                self.tokenizer,
+                &mut vocab,
+            )
         };
-        let reference = ids(ctx.reference, Side::Reference)?;
-        let hypothesis = ids(ctx.hypothesis, Side::Hypothesis)?;
-        Ok(SessionScore::Text(TextScore {
-            counts: align::counts(&reference, &hypothesis),
-            assignment: None,
-            warnings,
-        }))
+        let reference = one(ctx.reference, Side::Reference)?;
+        let hypothesis = one(ctx.hypothesis, Side::Hypothesis)?;
+        Ok((reference, hypothesis, vocab, warnings))
     }
 }
 
@@ -95,21 +123,22 @@ pub(super) fn text_signature(prefix: &str, normalizer: Normalizer, tokenizer: To
     )
 }
 
-/// 発話を `start_time` の順に並べる。1 つでも `start_time` が無ければ入力の順のまま。
+/// 発話を `start_time` の順に並べた、元の番号の列を返す。1 つでも `start_time` が無ければ入力の順のまま。
 /// 始まりと終わりの時刻がそろっていて、どこかの発話どうしが重なれば `true` も返す。
 /// 端が接するだけなら重ならない。
-pub(super) fn order(segments: &[Segment]) -> (Vec<Segment>, bool) {
-    let mut ordered = segments.to_vec();
-    if ordered.iter().any(|s| s.start_time.is_none()) {
+pub(super) fn order(segments: &[Segment]) -> (Vec<usize>, bool) {
+    let mut ordered: Vec<usize> = (0..segments.len()).collect();
+    if segments.iter().any(|s| s.start_time.is_none()) {
         return (ordered, false);
     }
-    ordered.sort_by_key(|s| s.start_time);
-    if ordered.iter().any(|s| s.end_time.is_none()) {
+    ordered.sort_by_key(|&i| segments[i].start_time);
+    if segments.iter().any(|s| s.end_time.is_none()) {
         return (ordered, false);
     }
     let mut overlap = false;
     let mut last_end = None;
-    for seg in &ordered {
+    for &i in &ordered {
+        let seg = &segments[i];
         // let chain は rust-version の 1.85 で使えないので if let の中で判定する
         if let (Some(end), Some(start)) = (last_end, seg.start_time) {
             overlap |= start < end;

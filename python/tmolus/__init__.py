@@ -1,6 +1,8 @@
 """Meeting 音声の書き起こしと話者分離を評価する。"""
 
 from tmolus._tmolus import (
+    Alignment,
+    Alignments,
     ConfigError,
     FormatError,
     MissingKeyError,
@@ -9,6 +11,7 @@ from tmolus._tmolus import (
     Segments,
     TmolusError,
     __version__,
+    align,
     cer,
     evaluate,
     load,
@@ -16,6 +19,8 @@ from tmolus._tmolus import (
 )
 
 __all__ = [
+    "Alignment",
+    "Alignments",
     "ConfigError",
     "FormatError",
     "MissingKeyError",
@@ -24,6 +29,7 @@ __all__ = [
     "Segments",
     "TmolusError",
     "__version__",
+    "align",
     "cer",
     "evaluate",
     "load",

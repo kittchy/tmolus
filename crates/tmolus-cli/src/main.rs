@@ -3,6 +3,7 @@
 //! 終了 code は、成功が 0、実行時の error が 1、引数の誤りが 2。
 //! 引数の誤り（形式が決まらない、未対応の形式を含む）は、file を読む前に 2 で終了する。
 
+mod align;
 mod convert;
 mod score;
 
@@ -25,6 +26,8 @@ struct Cli {
 enum Command {
     /// ref と hyp を採点する。
     Score(score::ScoreArgs),
+    /// ref と hyp の alignment を、誤りの位置が分かる形で出す。
+    Align(align::AlignArgs),
     /// 入力 file の形式を変換する。
     Convert(convert::ConvertArgs),
 }
@@ -33,6 +36,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
         Command::Score(args) => score::run(&args),
+        Command::Align(args) => align::run(&args),
         Command::Convert(args) => convert::run(&args).map_err(Into::into),
     };
     match result {

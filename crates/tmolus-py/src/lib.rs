@@ -16,7 +16,7 @@ use tmolus::model::Segment;
 use tmolus::report;
 use tmolus::text::{CerSpace, Normalizer};
 
-use crate::result::{EvalResult, Score};
+use crate::result::{Alignment, Alignments, EvalResult, Score};
 
 create_exception!(tmolus, TmolusError, PyException, "tmolus の例外の親。");
 create_exception!(
@@ -107,22 +107,7 @@ fn evaluate(
     let cer_space = parse_cer_space(cer_space)?;
     let mut selected: Vec<Box<dyn Metric>> = Vec::with_capacity(metrics.len());
     for name in &metrics {
-        let metric: Box<dyn Metric> = match name.as_str() {
-            "wer" => Box::new(ErrorRate::wer(norm)),
-            "cer" => Box::new(ErrorRate::cer(norm, cer_space)),
-            "cpwer" => Box::new(CpErrorRate::cpwer(norm)),
-            "cpcer" => Box::new(CpErrorRate::cpcer(norm, cer_space)),
-            "tcpwer" | "tcpcer" | "der" => {
-                return Err(ConfigError::new_err(format!(
-                    "metric `{name}` is not supported yet"
-                )));
-            }
-            _ => {
-                return Err(ConfigError::new_err(format!(
-                    "unknown metric `{name}`: expected wer, cer, cpwer or cpcer"
-                )));
-            }
-        };
+        let metric = parse_metric(name, norm, cer_space)?;
         if selected.iter().any(|m| m.name() == metric.name()) {
             return Err(ConfigError::new_err(format!(
                 "metric `{name}` is selected twice"
@@ -143,6 +128,51 @@ fn evaluate(
         })
         .map_err(to_py_err)?;
     EvalResult::from_report(&report)
+}
+
+/// ref と hyp の alignment を、session ごとに元の segment の位置に戻して返す。
+#[pyfunction]
+#[pyo3(signature = (reference, hypothesis, *, metric, normalizer = None, cer_space = "ignore"))]
+fn align(
+    py: Python<'_>,
+    reference: &Bound<'_, PyAny>,
+    hypothesis: &Bound<'_, PyAny>,
+    metric: &str,
+    normalizer: Option<&Bound<'_, PyAny>>,
+    cer_space: &str,
+) -> PyResult<Alignments> {
+    let (norm, custom) = parse_normalizer(normalizer)?;
+    let metric = parse_metric(metric, norm, parse_cer_space(cer_space)?)?;
+    let mut reference = convert::to_segments(py, reference)?;
+    let mut hypothesis = convert::to_segments(py, hypothesis)?;
+    if let Some(func) = custom {
+        apply_custom(func, &mut reference)?;
+        apply_custom(func, &mut hypothesis)?;
+    }
+    let report = py
+        .detach(|| report::align(&reference, &hypothesis, metric.as_ref(), None))
+        .map_err(to_py_err)?;
+    Ok(Alignments::from_report(&report))
+}
+
+/// 指標の名前から core の指標を作る。
+fn parse_metric(name: &str, norm: Normalizer, cer_space: CerSpace) -> PyResult<Box<dyn Metric>> {
+    Ok(match name {
+        "wer" => Box::new(ErrorRate::wer(norm)),
+        "cer" => Box::new(ErrorRate::cer(norm, cer_space)),
+        "cpwer" => Box::new(CpErrorRate::cpwer(norm)),
+        "cpcer" => Box::new(CpErrorRate::cpcer(norm, cer_space)),
+        "tcpwer" | "tcpcer" | "der" => {
+            return Err(ConfigError::new_err(format!(
+                "metric `{name}` is not supported yet"
+            )));
+        }
+        _ => {
+            return Err(ConfigError::new_err(format!(
+                "unknown metric `{name}`: expected wer, cer, cpwer or cpcer"
+            )));
+        }
+    })
 }
 
 /// 文字列か文字列の list どうしの WER を求める。
@@ -291,8 +321,8 @@ fn apply_custom(func: &Bound<'_, PyAny>, segments: &mut [Segment]) -> PyResult<(
 mod _tmolus {
     #[pymodule_export]
     use super::{
-        ConfigError, EvalResult, FormatError, MissingKeyError, Score, Segments, TmolusError, cer,
-        evaluate, load, wer,
+        Alignment, Alignments, ConfigError, EvalResult, FormatError, MissingKeyError, Score,
+        Segments, TmolusError, align, cer, evaluate, load, wer,
     };
 
     use pyo3::prelude::*;
