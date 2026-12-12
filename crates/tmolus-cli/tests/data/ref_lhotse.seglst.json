@@ -1,0 +1,5 @@
+[
+  {"session_id":"mtg-001","speaker":"A","start_time":0.0,"end_time":2.0,"words":"今日は 晴れ です","id":"mtg-001-0000","channel":0,"language":"Japanese"},
+  {"session_id":"mtg-001","speaker":"B","start_time":2.5,"end_time":4.0,"words":"そう です ね","id":"mtg-001-0001","channel":0,"language":"Japanese"},
+  {"session_id":"mtg-002","speaker":"A","start_time":0.0,"end_time":1.0,"words":"ＡＢＣ","id":"mtg-002-0002","channel":0,"language":"Japanese"}
+]

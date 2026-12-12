@@ -2,12 +2,11 @@
 
 use std::path::PathBuf;
 
-use clap::error::ErrorKind;
-use clap::{CommandFactory, ValueEnum};
+use clap::ValueEnum;
 use tmolus::io::validate::{self, Side};
 use tmolus::io::{self, Format};
 
-use crate::{Cli, Direction, format_from_path, warning_message};
+use crate::{ReadFormatArg, format_from_path, read_format, warning_message};
 
 #[derive(Debug, clap::Args)]
 pub struct ConvertArgs {
@@ -17,30 +16,28 @@ pub struct ConvertArgs {
     output: PathBuf,
     /// 変換元の形式。省略すると拡張子で決める
     #[arg(long, value_enum)]
-    from: Option<FormatArg>,
+    from: Option<ReadFormatArg>,
     /// 変換先の形式。省略すると拡張子で決める
     #[arg(long, value_enum)]
-    to: Option<FormatArg>,
+    to: Option<WriteFormatArg>,
 }
 
-/// `--from` と `--to` で指定できる形式。CTM は `--from` だけで使える。
+/// `--to` で指定できる形式。core が書けるものだけを並べる。
 #[derive(Debug, Clone, Copy, ValueEnum)]
-enum FormatArg {
+enum WriteFormatArg {
     Seglst,
     Jsonl,
     Stm,
     Rttm,
-    Ctm,
 }
 
-impl From<FormatArg> for Format {
-    fn from(arg: FormatArg) -> Self {
+impl From<WriteFormatArg> for Format {
+    fn from(arg: WriteFormatArg) -> Self {
         match arg {
-            FormatArg::Seglst => Self::SegLst,
-            FormatArg::Jsonl => Self::Jsonl,
-            FormatArg::Stm => Self::Stm,
-            FormatArg::Rttm => Self::Rttm,
-            FormatArg::Ctm => Self::Ctm,
+            WriteFormatArg::Seglst => Self::SegLst,
+            WriteFormatArg::Jsonl => Self::Jsonl,
+            WriteFormatArg::Stm => Self::Stm,
+            WriteFormatArg::Rttm => Self::Rttm,
         }
     }
 }
@@ -49,20 +46,11 @@ impl From<FormatArg> for Format {
 ///
 /// 検証の error では出力 file を書かない。警告は標準 error に出し、変換は続ける。
 pub fn run(args: &ConvertArgs) -> tmolus::Result<()> {
-    let from = args.from.map_or_else(
-        || format_from_path(&args.input, Some("--from"), Direction::Read),
+    let from = read_format(&args.input, args.from, "--from");
+    let to = args.to.map_or_else(
+        || format_from_path::<WriteFormatArg>(&args.output, "--to"),
         Format::from,
     );
-    let to = match args.to {
-        Some(FormatArg::Ctm) => Cli::command()
-            .error(
-                ErrorKind::InvalidValue,
-                "--to: format ctm cannot be written",
-            )
-            .exit(),
-        Some(arg) => Format::from(arg),
-        None => format_from_path(&args.output, Some("--to"), Direction::Write),
-    };
     let loaded = io::load(&args.input, Some(from))?;
     let segments = loaded.segments;
     // ref か hyp かは convert では決まらない。Side は警告の文面にしか効かないので Reference を渡す

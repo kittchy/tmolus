@@ -1,7 +1,8 @@
-//! 入力 file の読み書き。形式は拡張子で決める。
+//! 入力 file の読み書き。形式は拡張子か名前で決める。
 
 mod ctm;
 mod jsonl;
+mod lhotse;
 mod rttm;
 mod seglst;
 mod segment;
@@ -33,7 +34,7 @@ pub enum Format {
     Rttm,
     /// NIST の CTM。拡張子は `.ctm`
     Ctm,
-    /// Lhotse の manifest
+    /// Lhotse の SupervisionSet の manifest（読みだけ）。`.jsonl` と同じ拡張子なので、拡張子では決めない
     Lhotse,
 }
 
@@ -42,8 +43,7 @@ impl Format {
     ///
     /// # Errors
     ///
-    /// 拡張子が無いときと、知らない拡張子のときは [`Error::Format`] を返す。`.gz` のときは、
-    /// 先に解凍するよう文面で勧める。
+    /// 拡張子が無いときと、知らない拡張子のときは [`Error::Format`] を返す。
     pub fn from_path(path: &Path) -> Result<Self> {
         let ext = path
             .extension()
@@ -55,10 +55,6 @@ impl Format {
             Some("stm") => Ok(Self::Stm),
             Some("rttm") => Ok(Self::Rttm),
             Some("ctm") => Ok(Self::Ctm),
-            Some("gz") => Err(Error::Format(format!(
-                "cannot tell the format from the extension: {}; decompress .gz files first",
-                path.display()
-            ))),
             _ => Err(Error::Format(format!(
                 "cannot tell the format from the extension: {}",
                 path.display()
@@ -102,7 +98,7 @@ pub struct Loaded {
 ///
 /// # Errors
 ///
-/// 形式どおりに読めないときと、読めない形式（Lhotse）のときは [`Error::Format`] を返す。
+/// 形式どおりに読めないときは [`Error::Format`] を返す。
 pub fn parse(text: &str, format: Format) -> Result<Vec<Segment>> {
     parse_from(text, format, None).map(|loaded| loaded.segments)
 }
@@ -143,7 +139,7 @@ fn parse_from(text: &str, format: Format, path: Option<&Path>) -> Result<Loaded>
                 .map(|stem| stem.to_string_lossy().into_owned());
             ctm::parse(text, src, speaker.as_deref())?
         }
-        Format::Lhotse => return Err(unsupported(format)),
+        Format::Lhotse => lhotse::parse(text)?,
     };
     Ok(Loaded { segments, warnings })
 }
@@ -160,9 +156,8 @@ pub fn to_string(segments: &[Segment], format: Format) -> Result<String> {
         Format::Jsonl => Ok(jsonl::to_string(segments)),
         Format::Stm => stm::to_string(segments),
         Format::Rttm => rttm::to_string(segments),
-        Format::Ctm | Format::Lhotse => Err(Error::Format(format!(
-            "format {format:?} cannot be written"
-        ))),
+        Format::Ctm => Err(Error::Format("cannot write a CTM file".into())),
+        Format::Lhotse => Err(Error::Format("cannot write a Lhotse manifest".into())),
     }
 }
 
@@ -184,14 +179,20 @@ pub fn to_json(segments: &[Segment]) -> Value {
 ///
 /// # Errors
 ///
-/// 拡張子から形式が決まらないとき、file が読めないとき、形式どおりに読めないときは
-/// [`Error::Format`] を返す。
+/// 拡張子から形式が決まらないとき、拡張子が `.gz` のとき、file が読めないとき、
+/// 形式どおりに読めないときは [`Error::Format`] を返す。
 pub fn load(path: impl AsRef<Path>, format: Option<Format>) -> Result<Loaded> {
     let path = path.as_ref();
     let format = match format {
         Some(f) => f,
         None => Format::from_path(path)?,
     };
+    if is_gzip(path) {
+        return Err(Error::Format(format!(
+            "gzip is not supported; decompress it first: {}",
+            path.display()
+        )));
+    }
     let text = fs::read_to_string(path)
         .map_err(|e| Error::Format(format!("cannot read {}: {e}", path.display())))?;
     // Windows の editor が付ける BOM は serde_json が受け付けないので外す
@@ -216,7 +217,7 @@ pub fn read(path: impl AsRef<Path>) -> Result<Vec<Segment>> {
 ///
 /// # Errors
 ///
-/// file が読めないときと、形式どおりに読めないときは [`Error::Format`] を返す。
+/// file が読めないとき、拡張子が `.gz` のとき、形式どおりに読めないときは [`Error::Format`] を返す。
 pub fn read_as(path: impl AsRef<Path>, format: Format) -> Result<Vec<Segment>> {
     load(path, Some(format)).map(|loaded| loaded.segments)
 }
@@ -245,8 +246,11 @@ pub fn write_as(path: impl AsRef<Path>, segments: &[Segment], format: Format) ->
         .map_err(|e| Error::Format(format!("cannot write {}: {e}", path.display())))
 }
 
-fn unsupported(format: Format) -> Error {
-    Error::Format(format!("format {format:?} is not supported yet"))
+/// 拡張子が `.gz`（大文字小文字は問わない）なら真を返す。
+pub fn is_gzip(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("gz"))
 }
 
 #[cfg(test)]
@@ -267,10 +271,6 @@ mod tests {
             assert_eq!(Format::from_path(Path::new(path)), Ok(expected), "{path}");
         }
         assert!(Format::from_path(Path::new("a.txt")).is_err());
-        assert!(matches!(
-            Format::from_path(Path::new("a.jsonl.gz")),
-            Err(Error::Format(m)) if m.ends_with("decompress .gz files first")
-        ));
         assert!(Format::from_path(Path::new("a")).is_err());
     }
 
@@ -304,13 +304,26 @@ mod tests {
     }
 
     #[test]
-    fn unsupported_format_is_error() {
-        assert!(matches!(parse("", Format::Lhotse), Err(Error::Format(_))));
-        assert!(matches!(to_string(&[], Format::Ctm), Err(Error::Format(_))));
+    fn lhotse_is_read_only_by_name() {
+        let text = r#"{"recording_id": "r", "start": 0, "duration": 1, "text": "a"}"#;
+        assert_eq!(parse(text, Format::Lhotse).unwrap()[0].session_id, "r");
+        assert!(matches!(
+            parse(text, Format::Jsonl),
+            Err(Error::Format(m)) if m.contains("lhotse")
+        ));
+        assert!(matches!(
+            parse(&format!("[{text}]"), Format::SegLst),
+            Err(Error::Format(m)) if m.contains("lhotse")
+        ));
         assert!(matches!(
             to_string(&[], Format::Lhotse),
             Err(Error::Format(_))
         ));
+    }
+
+    #[test]
+    fn ctm_cannot_be_written() {
+        assert!(matches!(to_string(&[], Format::Ctm), Err(Error::Format(_))));
     }
 
     #[test]
@@ -392,6 +405,17 @@ mod tests {
             assert_eq!(read(&path).unwrap(), segments, "{name}");
         }
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn gzip_is_rejected_before_reading() {
+        let path = Path::new("no-such-dir/supervisions.jsonl.GZ");
+        assert!(is_gzip(path));
+        assert!(!is_gzip(Path::new("a.jsonl")));
+        assert!(matches!(
+            read_as(path, Format::Lhotse),
+            Err(Error::Format(m)) if m.starts_with("gzip is not supported")
+        ));
     }
 
     #[test]

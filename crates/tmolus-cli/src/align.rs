@@ -14,7 +14,7 @@ use tmolus::report::{self, AlignReport, alignment_json};
 use tmolus::text::CerSpace;
 
 use crate::score::{CerSpaceArg, MetricArg, NormalizerArg, parse_normalizer};
-use crate::{Cli, Direction, format_from_path, warning_message};
+use crate::{Cli, ReadFormatArg, read_format, warning_message};
 
 #[derive(Debug, clap::Args)]
 pub struct AlignArgs {
@@ -22,6 +22,12 @@ pub struct AlignArgs {
     reference: PathBuf,
     /// 推定（hyp）の file
     hypothesis: PathBuf,
+    /// ref の形式。省略すると拡張子で決める
+    #[arg(long, value_enum)]
+    ref_format: Option<ReadFormatArg>,
+    /// hyp の形式。省略すると拡張子で決める
+    #[arg(long, value_enum)]
+    hyp_format: Option<ReadFormatArg>,
     /// alignment を求める指標
     #[arg(long, value_enum)]
     metric: MetricArg,
@@ -62,8 +68,8 @@ enum OutputFormat {
 ///
 /// 警告は、text では標準 error に、JSON では `warnings` に出す。
 pub fn run(args: &AlignArgs) -> Result<(), Box<dyn std::error::Error>> {
-    let ref_format = format_from_path(&args.reference, None, Direction::Read);
-    let hyp_format = format_from_path(&args.hypothesis, None, Direction::Read);
+    let ref_format = read_format(&args.reference, args.ref_format, "--ref-format");
+    let hyp_format = read_format(&args.hypothesis, args.hyp_format, "--hyp-format");
     let reference = io::load(&args.reference, Some(ref_format))?;
     let hypothesis = io::load(&args.hypothesis, Some(hyp_format))?;
     let load_warnings: Vec<_> = reference

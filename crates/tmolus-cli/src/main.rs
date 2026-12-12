@@ -11,9 +11,9 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use clap::error::ErrorKind;
-use clap::{CommandFactory, Parser, Subcommand};
-use tmolus::io::Format;
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use tmolus::io::validate::{Side, Warning};
+use tmolus::io::{self, Format};
 
 /// Meeting 音声の書き起こしと話者分離を評価する。
 #[derive(Debug, Parser)]
@@ -49,50 +49,82 @@ fn main() -> ExitCode {
     }
 }
 
-/// 形式を何に使うか。読めるが書けない形式（CTM）があるので分ける。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Direction {
-    Read,
-    Write,
+/// 読む形式を指定する option（`--from`、`--ref-format`、`--hyp-format`）で選べる形式。
+/// core が読めるものだけを並べる。
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum ReadFormatArg {
+    Seglst,
+    Jsonl,
+    Stm,
+    Rttm,
+    /// 話者は file 名から拡張子を除いたもの
+    Ctm,
+    /// Lhotse の SupervisionSet の manifest。拡張子では決まらないので、この指定が要る
+    Lhotse,
 }
 
-/// 拡張子から、読み書きできる形式を決める。
-///
-/// 形式が決まらないときと、その向きに使えない形式のときは、引数の誤りとして 2 で終了する。
-/// `flag` を渡すと、形式を指定する option を error 文で案内する。
-fn format_from_path(path: &Path, flag: Option<&str>, direction: Direction) -> Format {
-    let message = match Format::from_path(path) {
-        Ok(f) if supports(f, direction) => return f,
-        Ok(f) => {
-            let verb = match direction {
-                Direction::Read => "read",
-                Direction::Write => "written",
-            };
-            format!("format {f:?} cannot be {verb}: {}", path.display())
+impl From<ReadFormatArg> for Format {
+    fn from(arg: ReadFormatArg) -> Self {
+        match arg {
+            ReadFormatArg::Seglst => Self::SegLst,
+            ReadFormatArg::Jsonl => Self::Jsonl,
+            ReadFormatArg::Stm => Self::Stm,
+            ReadFormatArg::Rttm => Self::Rttm,
+            ReadFormatArg::Ctm => Self::Ctm,
+            ReadFormatArg::Lhotse => Self::Lhotse,
         }
-        Err(tmolus::Error::Format(message)) => message,
-        Err(e) => e.to_string(),
-    };
-    let message = match flag {
-        Some(flag) => format!("{message}\n\nuse {flag} to specify the format"),
-        None => match direction {
-            Direction::Read => {
-                format!("{message}\n\nuse .seglst.json, .jsonl, .stm, .rttm or .ctm")
-            }
-            Direction::Write => format!("{message}\n\nuse .seglst.json, .jsonl, .stm or .rttm"),
-        },
+    }
+}
+
+/// 読む file の形式を決める。option の指定があればそれを使い、無ければ拡張子で決める。
+fn read_format(path: &Path, arg: Option<ReadFormatArg>, flag: &str) -> Format {
+    arg.map_or_else(
+        || format_from_path::<ReadFormatArg>(path, flag),
+        Format::from,
+    )
+}
+
+/// 拡張子から形式を決める。`T` は option `flag` で選べる形式の enum で、その向き（読むか書くか）に
+/// 使える形式を表す。
+///
+/// 形式が決まらないときと、`T` に無い形式のときは、引数の誤りとして 2 で終了する。
+/// 形式が決まらないときは、option `flag` と、その option に渡せる値（`T` の候補）を案内する。
+fn format_from_path<T: ValueEnum + Copy + Into<Format>>(path: &Path, flag: &str) -> Format {
+    let message = match Format::from_path(path) {
+        Ok(f) if T::value_variants().iter().any(|v| (*v).into() == f) => return f,
+        Ok(f) => format!(
+            "format {f:?} cannot be used with {flag}: {}",
+            path.display()
+        ),
+        Err(_) => {
+            let choices: Vec<String> = T::value_variants()
+                .iter()
+                .filter_map(ValueEnum::to_possible_value)
+                .map(|v| format!("{flag} {}", v.get_name()))
+                .collect();
+            let hint = if io::is_gzip(path) {
+                "decompress it first, then ".to_owned()
+            } else {
+                String::new()
+            };
+            format!(
+                "cannot tell the format from the extension: {}\n\n{hint}use {} to specify the format",
+                path.display(),
+                join_choices(&choices)
+            )
+        }
     };
     Cli::command()
         .error(ErrorKind::InvalidValue, message)
         .exit()
 }
 
-/// CLI がその向きに扱える形式か。Lhotse はまだ読めず、CTM は書かない。
-fn supports(format: Format, direction: Direction) -> bool {
-    match format {
-        Format::SegLst | Format::Jsonl | Format::Stm | Format::Rttm => true,
-        Format::Ctm => direction == Direction::Read,
-        Format::Lhotse => false,
+/// 候補を `a, b or c` の形につなぐ。
+fn join_choices(choices: &[String]) -> String {
+    match choices.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+        Some((last, _)) => last.clone(),
+        None => String::new(),
     }
 }
 
@@ -143,5 +175,13 @@ mod tests {
     #[test]
     fn cli_definition_is_valid() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn choices_are_joined_with_or() {
+        let names = |n: &[&str]| n.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert_eq!(join_choices(&names(&["a", "b", "c"])), "a, b or c");
+        assert_eq!(join_choices(&names(&["a"])), "a");
+        assert_eq!(join_choices(&[]), "");
     }
 }

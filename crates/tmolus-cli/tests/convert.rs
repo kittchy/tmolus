@@ -103,7 +103,7 @@ fn runtime_errors_exit_with_1() {
 
 #[test]
 fn argument_errors_exit_with_2() {
-    let cases: [&[&str]; 9] = [
+    let cases: [&[&str]; 10] = [
         &[],
         &["convert", "a.jsonl"],
         &["convert", "a.jsonl", "b.jsonl", "--to", "xml"],
@@ -114,8 +114,10 @@ fn argument_errors_exit_with_2() {
         // CTM は書かない
         &["convert", "a.jsonl", "b.ctm"],
         &["convert", "a.jsonl", "b.jsonl", "--to", "ctm"],
-        // まだ対応していない形式
-        &["convert", "a.jsonl", "b.jsonl", "--from", "lhotse"],
+        // Lhotse は読むだけ
+        &["convert", "a.jsonl", "b.jsonl", "--to", "lhotse"],
+        // 知らない形式の名前
+        &["convert", "a.jsonl", "b.jsonl", "--from", "supervisions"],
     ];
     for args in cases {
         assert_eq!(tmolus(args).status.code(), Some(2), "{args:?}");
@@ -223,7 +225,7 @@ fn gz_input_suggests_decompressing() {
     let output = tmolus(&["convert", "a.jsonl.gz", "b.jsonl"]);
     assert_eq!(output.status.code(), Some(2));
     let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(stderr.contains("decompress .gz files first"), "{stderr}");
+    assert!(stderr.contains("decompress it first"), "{stderr}");
 }
 
 #[test]
@@ -244,5 +246,24 @@ fn seglst_converts_to_stm_and_rttm() {
         assert_eq!(output.status.code(), Some(0), "{name}: {output:?}");
         assert_eq!(fs::read_to_string(&out).unwrap(), expected, "{name}");
     }
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn lhotse_to_seglst_keeps_lhotse_keys() {
+    let dir = temp_dir("from-lhotse");
+    let out = dir.join("out.seglst.json");
+    let output = tmolus(&[
+        "convert",
+        path_str(&data("ref_lhotse.jsonl")),
+        path_str(&out),
+        "--from",
+        "lhotse",
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(&out).unwrap(),
+        fs::read_to_string(data("ref_lhotse.seglst.json")).unwrap()
+    );
     fs::remove_dir_all(&dir).unwrap();
 }

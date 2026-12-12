@@ -46,16 +46,45 @@ def test_format_overrides_extension(tmp_path: Path) -> None:
     assert len(tmolus.load(path, format="seglst")) == 2
 
 
+def test_load_lhotse_needs_format(tmp_path: Path) -> None:
+    supervision = {
+        "id": "s1-0",
+        "recording_id": "s1",
+        "start": 0.1,
+        "duration": 0.2,
+        "channel": 0,
+        "text": "今日は 晴れ",
+        "speaker": "A",
+        "alignment": {"word": [["今日は", 0.1, 0.1, 1.0]]},
+    }
+    path = tmp_path / "supervisions.jsonl"
+    path.write_text(json.dumps(supervision, ensure_ascii=False) + "\n", encoding="utf-8")
+    with pytest.raises(tmolus.FormatError, match="lhotse"):
+        tmolus.load(path)
+    assert tmolus.load(path, format="lhotse").to_list() == [
+        {
+            "session_id": "s1",
+            "speaker": "A",
+            "start_time": 0.1,
+            "end_time": 0.3,
+            "words": "今日は 晴れ",
+            "id": "s1-0",
+            "channel": 0,
+            "alignment": {"word": [["今日は", 0.1, 0.1, 1.0]]},
+        }
+    ]
+
+
 def test_unknown_format_is_config_error(tmp_path: Path) -> None:
     path = write_seglst(tmp_path / "ref.seglst.json", SEGMENTS)
     with pytest.raises(tmolus.ConfigError):
         tmolus.load(path, format="json")  # type: ignore[arg-type]
 
 
-def test_unsupported_format_is_format_error(tmp_path: Path) -> None:
-    path = tmp_path / "ref.jsonl"
-    path.write_text("", encoding="utf-8")
-    with pytest.raises(tmolus.FormatError):
+def test_gzip_is_format_error_even_with_format(tmp_path: Path) -> None:
+    path = tmp_path / "ref.jsonl.gz"
+    path.write_bytes(b"")
+    with pytest.raises(tmolus.FormatError, match="decompress"):
         tmolus.load(path, format="lhotse")
 
 

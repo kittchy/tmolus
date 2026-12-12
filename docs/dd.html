@@ -195,7 +195,7 @@ ES2004a 1 A 12.30 15.82 okay let's start</code></pre>
       <tr><td>2</td><td>channel</td><td><code>extra["channel"]</code></td><td>採点には使わない。文字列のまま持ち、書き出しで戻す。無いときの書き出しは <code>1</code></td></tr>
       <tr><td>3</td><td>speaker</td><td><code>speaker</code></td><td></td></tr>
       <tr><td>4</td><td>begin</td><td><code>start_time</code></td><td></td></tr>
-      <tr><td>5</td><td>end</td><td><code>end_time</code></td><td><code>begin</code> より前なら error（3 章の検証）。MeetEval は end を見ないので通す</td></tr>
+      <tr><td>5</td><td>end</td><td><code>end_time</code></td><td>tmolus は <code>begin</code> より前なら error にする（3 章の検証。RTTM・CTM の負の duration を error にするのと同じ）。MeetEval は end を見ずに通すので、ここは MeetEval と違う</td></tr>
       <tr><td>6〜</td><td>transcript</td><td><code>words</code></td><td>5 列目の後ろの残り全部。行末の空白は削る。無ければ空文字列（発話はあるが text が空）</td></tr>
     </tbody>
   </table>
@@ -280,6 +280,7 @@ ES2004a 1 12.30 0.41 okay 0.93</code></pre>
     <li>file の中身が <code>[</code> で始まれば JSON の配列、そうでなければ 1 行 1 object として読みます。Lhotse はどちらでも保存できます。</li>
     <li>gzip（<code>.jsonl.gz</code>）は読みません。Lhotse の manifest は gzip で配られることが多いので、利用者に先に解いてもらいます。<code>.gz</code> など知らない拡張子は、形式が決まらないときと同じく引数の誤り（CLI の終了 code 2）にし、<code>.gz</code> のときは error の文面で先に解くよう勧めます。必要になれば別の Issue で gzip を読む crate を足します。</li>
     <li><code>alignment["word"]</code>（単語ごとの <code>[symbol, start, duration, score]</code>）は使いません。<code>text</code> と単語の分け方が一致する保証が無いためです。<code>extra</code> に残すので、SegLST に変換しても失いません。</li>
+    <li>SegLST の key（<code>session_id</code>、<code>start_time</code>、<code>end_time</code>、<code>words</code>、<code>labels</code>）を含む行は error です。<code>extra</code> に入れると、SegLST に書き出すときに本来の値を上書きするためです。Lhotse の <code>SupervisionSegment.from_dict</code> は field 名の引数で object を作るので、正しい manifest にはこれらの key が現れません。SegLST の file を誤って <code>lhotse</code> で読んだときにも気づけます。</li>
     <li>Lhotse への書き出しはしません。</li>
   </ul>
 </section>
@@ -513,6 +514,7 @@ def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></
   <table>
     <thead><tr><th style="width:7em">型</th><th>中身</th></tr></thead>
     <tbody>
+      <tr><td><code>Segments</code></td><td><code>load</code> の結果。読んで検証した segment の列。<code>len()</code>、<code>to_list()</code>（SegLST と同じ形の <code>list[dict]</code>）。<code>warnings</code> で読み込みの警告（STM の label の行、RTTM で読み飛ばした行）。<code>evaluate</code> と <code>align</code> に渡すと、この警告も結果の <code>warnings</code> に載る</td></tr>
       <tr><td><code>Score</code></td><td><code>rate</code>、<code>errors</code>、<code>n</code>、<code>substitutions</code>、<code>deletions</code>、<code>insertions</code>、<code>signature</code>。全 session の合計で、話者の対応は持たない</td></tr>
       <tr><td><code>DerScore</code></td><td><code>rate</code>、<code>miss</code>、<code>false_alarm</code>、<code>confusion</code>、<code>total</code>（秒）、<code>signature</code></td></tr>
       <tr><td><code>Result</code></td><td><code>result["tcpcer"]</code> で全体の値。<code>result.sessions</code> で session ごとの内訳。cp 系の内訳は <code>assignment</code>（ref の話者 → hyp の話者）、<code>unmatched_ref</code>、<code>unmatched_hyp</code> も持つ（CLI の JSON と同じ形）。<code>result.warnings</code> で警告。<code>to_dict()</code>、<code>to_json()</code></td></tr>
