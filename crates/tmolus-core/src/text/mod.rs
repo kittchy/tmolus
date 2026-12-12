@@ -66,6 +66,36 @@ impl Normalizer {
         }
     }
 
+    /// `nfkc`、`lower`、`punct`、`none` の名前から組み立てる。適用の順は名前の順に依らない。
+    ///
+    /// # Errors
+    ///
+    /// `none` を他の名前と組み合わせたときと、未知の名前（空文字列を含む）があるときに
+    /// [`Error::Config`] を返す。
+    pub fn from_names<'a>(names: impl IntoIterator<Item = &'a str>) -> Result<Self> {
+        let names: Vec<&str> = names.into_iter().collect();
+        if names.len() > 1 && names.contains(&"none") {
+            return Err(Error::Config(
+                "normalizer `none` cannot be combined with other normalizers".into(),
+            ));
+        }
+        let mut normalizer = Self::NONE;
+        for name in names {
+            normalizer = match name {
+                "none" => normalizer,
+                "nfkc" => normalizer.with_nfkc(),
+                "lower" => normalizer.with_lower(),
+                "punct" => normalizer.with_punct(),
+                _ => {
+                    return Err(Error::Config(format!(
+                        "unknown normalizer `{name}`: expected none, nfkc, lower or punct"
+                    )));
+                }
+            };
+        }
+        Ok(normalizer)
+    }
+
     /// signature に出す名前を返す。選んだ処理を適用の順に `+` でつなぐ。何も選ばなければ `none`。
     /// 呼び出し側の関数は core に入る前に掛かるので、`custom` は先頭に出す。
     pub fn name(&self) -> String {
@@ -283,6 +313,22 @@ mod tests {
         let all = Normalizer::NFKC.with_lower().with_punct();
         // 全角の Ａ と ！ は NFKC で半角になってから小文字化と句読点除去を受ける
         assert_eq!(all.apply("ＡＢ！ Cd."), "ab cd");
+    }
+
+    #[test]
+    fn from_names_combines_and_rejects() {
+        let n = Normalizer::from_names(["punct", "lower", "nfkc"]).unwrap();
+        assert_eq!(n, Normalizer::NFKC.with_lower().with_punct());
+        assert_eq!(Normalizer::from_names(["none"]).unwrap(), Normalizer::NONE);
+        for bad in [&["none", "lower"][..], &["upper"], &[""]] {
+            assert!(
+                matches!(
+                    Normalizer::from_names(bad.iter().copied()),
+                    Err(Error::Config(_))
+                ),
+                "{bad:?}"
+            );
+        }
     }
 
     #[test]

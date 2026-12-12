@@ -273,7 +273,10 @@ fn parse_normalizer<'a, 'py>(
         return Ok((Normalizer::NONE, None));
     };
     if let Ok(names) = obj.extract::<String>() {
-        return Ok((parse_normalizer_names(&names)?, None));
+        return Ok((
+            Normalizer::from_names(names.split(',')).map_err(to_py_err)?,
+            None,
+        ));
     }
     if obj.is_callable() {
         return Ok((Normalizer::CUSTOM, Some(obj)));
@@ -281,32 +284,6 @@ fn parse_normalizer<'a, 'py>(
     Err(ConfigError::new_err(
         "normalizer must be a str such as \"nfkc,lower,punct\" or a function",
     ))
-}
-
-/// `"nfkc,lower,punct"` のような `,` 区切りの名前を組み合わせる。適用の順は名前の順に依らない。
-/// `none` を他と組み合わせたときと、未知の名前のときは error を返す。
-fn parse_normalizer_names(names: &str) -> PyResult<Normalizer> {
-    let names: Vec<&str> = names.split(',').collect();
-    if names.len() > 1 && names.contains(&"none") {
-        return Err(ConfigError::new_err(
-            "normalizer `none` cannot be combined with other normalizers",
-        ));
-    }
-    let mut normalizer = Normalizer::NONE;
-    for name in names {
-        normalizer = match name {
-            "none" => normalizer,
-            "nfkc" => normalizer.with_nfkc(),
-            "lower" => normalizer.with_lower(),
-            "punct" => normalizer.with_punct(),
-            _ => {
-                return Err(ConfigError::new_err(format!(
-                    "unknown normalizer `{name}`: expected none, nfkc, lower, punct or a function"
-                )));
-            }
-        };
-    }
-    Ok(normalizer)
 }
 
 fn parse_cer_space(name: &str) -> PyResult<CerSpace> {
