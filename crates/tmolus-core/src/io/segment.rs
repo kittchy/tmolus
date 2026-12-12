@@ -86,14 +86,21 @@ fn take_string(obj: &mut Map<String, Value>, key: &str, at: &str) -> Result<Opti
 fn take_time(obj: &mut Map<String, Value>, key: &str, at: &str) -> Result<Option<Time>> {
     match obj.shift_remove(key) {
         None => Ok(None),
-        Some(Value::Number(n)) => n
-            .as_f64()
-            .filter(|secs| *secs >= 0.0)
-            .and_then(Time::from_secs_f64)
-            .map(Some)
-            .ok_or_else(|| err(at, &format!("`{key}` must be 0 or more and in range"))),
+        Some(Value::Number(n)) => seconds(n.as_f64(), key, at),
+        // MeetEval は Decimal を保つため、時刻を "1.25" のような文字列で書く
+        Some(Value::String(s)) => match s.parse::<f64>() {
+            Ok(secs) if secs.is_finite() => seconds(Some(secs), key, at),
+            _ => Err(err(at, &format!("`{key}` must be a number of seconds"))),
+        },
         Some(_) => Err(err(at, &format!("`{key}` must be a number of seconds"))),
     }
+}
+
+fn seconds(secs: Option<f64>, key: &str, at: &str) -> Result<Option<Time>> {
+    secs.filter(|secs| *secs >= 0.0)
+        .and_then(Time::from_secs_f64)
+        .map(Some)
+        .ok_or_else(|| err(at, &format!("`{key}` must be 0 or more and in range")))
 }
 
 fn to_label(value: Value, key: &str, at: &str) -> Result<LabelValue> {
@@ -175,13 +182,26 @@ mod tests {
     }
 
     #[test]
+    fn string_times_are_seconds() {
+        let seg = from_value(
+            json!({"session_id": "s", "start_time": "1.25", "end_time": "2"}),
+            "segment 0",
+        )
+        .unwrap();
+        assert_eq!(seg.start_time, Some(Time::from_micros(1_250_000)));
+        assert_eq!(seg.end_time, Some(Time::from_micros(2_000_000)));
+    }
+
+    #[test]
     fn invalid_values_are_format_errors() {
         let cases = [
             json!([]),
             json!({"words": "a"}),
             json!({"session_id": 1}),
             json!({"session_id": "s", "speaker": null}),
-            json!({"session_id": "s", "start_time": "1.0"}),
+            json!({"session_id": "s", "start_time": "abc"}),
+            json!({"session_id": "s", "start_time": "inf"}),
+            json!({"session_id": "s", "start_time": "-1"}),
             json!({"session_id": "s", "end_time": 1e300}),
             json!({"session_id": "s", "start_time": -1.0}),
             json!({"session_id": "s", "words": ["a", "b"]}),

@@ -10,13 +10,15 @@ CI は JSON と比べるだけで、相手のツールは入れません。
 | directory | 相手 | 入力 | 期待値 | data の出どころと license |
 | --- | --- | --- | --- | --- |
 | `jiwer/` | jiwer 4.0.0 | `cases.json` | `expected.json` | 自作。repo と同じ MIT OR Apache-2.0 |
-| `meeteval/` | MeetEval 0.4.3 | `ref.*`、`hyp.*`（STM、SegLST、RTTM ほか） | なし（#11 で作る） | MeetEval v0.4.3 の `example_files`。MIT（`meeteval/LICENSE`） |
-| `ami/` | MeetEval 0.4.3 | `<会議>/ref.*`、`<会議>/vibevoice.*`（SegLST、RTTM、UEM） | なし（#11 で作る） | AMI Meeting Corpus から変換（CC BY 4.0）と、pyannote/AMI-diarization-setup（Apache-2.0）。詳細は `ami/README.md` |
+| `meeteval/` | MeetEval 0.4.3 | `ref.*`、`hyp.*`（STM、SegLST、RTTM ほか） | `meeteval-cpwer/expected.json`（cpWER） | MeetEval v0.4.3 の `example_files`。MIT（`meeteval/LICENSE`） |
+| `meeteval-cpwer/` | MeetEval 0.4.3 | `cases.json`（`meeteval/` と `ami/` の SegLST を指す） | `expected.json` | 自作。repo と同じ MIT OR Apache-2.0 |
+| `ami/` | MeetEval 0.4.3 | `<会議>/ref.*`、`<会議>/vibevoice.*`（SegLST、RTTM、UEM） | `meeteval-cpwer/expected.json`（cpWER） | AMI Meeting Corpus から変換（CC BY 4.0）と、pyannote/AMI-diarization-setup（Apache-2.0）。詳細は `ami/README.md` |
 
 ## 期待値の作り方
 
 ```sh
 uv run tools/gen_parity.py jiwer
+uv run tools/gen_parity.py meeteval-cpwer
 ```
 
 相手の版は script の中で固定しています。
@@ -52,3 +54,15 @@ S / D / I の内訳は、総数が同じでも実装の規則で変わるため�
 
 - **単語の区切り**: jiwer は 2 文字以上続く空白を半角 space 1 つにまとめ、半角 space だけで区切ります。そのため tab や全角空白（U+3000）が 1 つだけ挟まった `a\tb` は 1 単語になります。tmolus は Python の `str.isspace` が空白とする文字すべてで区切るので 2 単語です。MeetEval の区切り方に合わせた結果です。
 - **ref が空のときの率**: jiwer は誤り率として挿入数を返します。tmolus は率を None にします（DD U6）。件数は同じなので、比べるのは件数だけです。
+
+## MeetEval（cpWER）
+
+`meeteval-cpwer/cases.json` は `id`、`ref`、`hyp` を持つ case の list です。
+`ref` と `hyp` は `tests/parity/` からの相対 path の SegLST です。
+期待値は `meeteval.wer.cpwer(ref, hyp)` を正規化なしで呼んだ結果で、session ごとに次を持ちます。
+
+- `n`、`errors`、`substitutions`、`deletions`、`insertions`
+- `assignment`（`[ref の話者, hyp の話者]` の組）、`unmatched_ref`、`unmatched_hyp`
+
+今ある case では、内訳と話者の対応も MeetEval と一致するので、test はすべてを比べます。
+MeetEval の SegLST は時刻を `"1.25"` のような文字列で書くので、tmolus は数値の文字列も秒として読みます。
