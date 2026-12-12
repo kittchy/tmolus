@@ -82,7 +82,7 @@ $ tmolus align ref.seglst.json hyp.seglst.json --metric cpcer --only-errors
 | `none` | 何もしない。他と組み合わせられない |
 | `nfkc` | Unicode の NFKC 正規化。全角英数と半角カナを揃える |
 | `lower` | 小文字にする |
-| `punct` | 句読点（Unicode の General Category が `P` で始まる文字）を消す。jiwer 4.0.0 の `RemovePunctuation` と同じ |
+| `punct` | 句読点（Unicode の General Category が `P` で始まる文字）を消す。Unicode の版の差を除き、jiwer 4.0.0 の `RemovePunctuation` と同じ |
 
 適用の順は、指定の順に依らず `nfkc` → `lower` → `punct` です。signature には `norm=nfkc+lower+punct` のように出ます。
 
@@ -90,7 +90,7 @@ $ tmolus align ref.seglst.json hyp.seglst.json --metric cpcer --only-errors
 $ tmolus score ref.seglst.json hyp.seglst.json --metrics wer,cpwer --normalizer nfkc,lower,punct
 ```
 
-Python の `normalizer` に文字列で渡せるのは、今は `none` と `nfkc` だけです。`lower` や `punct` に当たる処理は関数で渡します（signature は `norm=custom`）。
+Python の `normalizer` に渡せるのは `"none"`、`"nfkc"`、関数です（関数の signature は `norm=custom`）。`lower` と `punct` は CLI だけです。
 
 ### 単語の区切り
 

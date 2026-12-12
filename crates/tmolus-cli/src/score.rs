@@ -87,9 +87,9 @@ pub(crate) fn parse_normalizer(args: &[NormalizerArg]) -> Normalizer {
     for arg in args {
         match arg {
             NormalizerArg::None => {}
-            NormalizerArg::Nfkc => normalizer.nfkc = true,
-            NormalizerArg::Lower => normalizer.lower = true,
-            NormalizerArg::Punct => normalizer.punct = true,
+            NormalizerArg::Nfkc => normalizer = normalizer.with_nfkc(),
+            NormalizerArg::Lower => normalizer = normalizer.with_lower(),
+            NormalizerArg::Punct => normalizer = normalizer.with_punct(),
         }
     }
     normalizer

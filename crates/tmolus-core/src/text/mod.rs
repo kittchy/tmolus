@@ -16,14 +16,14 @@ use crate::{Error, Result};
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct Normalizer {
     /// Unicode の NFKC 正規化
-    pub nfkc: bool,
+    nfkc: bool,
     /// 小文字化（Unicode の小文字の対応）
-    pub lower: bool,
+    lower: bool,
     /// Unicode の General Category が `P` で始まる文字を消す。jiwer 4.0.0 の `RemovePunctuation` と同じ
-    pub punct: bool,
+    punct: bool,
     /// 呼び出し側が core に入る前に自前の関数で正規化した印。signature に `custom` と出すために使い、
     /// ここでは text を変えない。正規化せずに選ぶと、signature と実際の処理が食い違う
-    pub custom: bool,
+    custom: bool,
 }
 
 impl Normalizer {
@@ -45,13 +45,35 @@ impl Normalizer {
         ..Self::NONE
     };
 
+    /// NFKC 正規化を足す。
+    pub const fn with_nfkc(self) -> Self {
+        Self { nfkc: true, ..self }
+    }
+
+    /// 小文字化を足す。
+    pub const fn with_lower(self) -> Self {
+        Self {
+            lower: true,
+            ..self
+        }
+    }
+
+    /// 句読点の除去を足す。
+    pub const fn with_punct(self) -> Self {
+        Self {
+            punct: true,
+            ..self
+        }
+    }
+
     /// signature に出す名前を返す。選んだ処理を適用の順に `+` でつなぐ。何も選ばなければ `none`。
+    /// 呼び出し側の関数は core に入る前に掛かるので、`custom` は先頭に出す。
     pub fn name(&self) -> String {
         let steps: Vec<&str> = [
+            (self.custom, "custom"),
             (self.nfkc, "nfkc"),
             (self.lower, "lower"),
             (self.punct, "punct"),
-            (self.custom, "custom"),
         ]
         .into_iter()
         .filter_map(|(on, name)| on.then_some(name))
@@ -232,10 +254,7 @@ mod tests {
 
     #[test]
     fn lower_folds_case() {
-        let lower = Normalizer {
-            lower: true,
-            ..Normalizer::NONE
-        };
+        let lower = Normalizer::NONE.with_lower();
         assert_eq!(lower.apply("Hello ÄÖ"), "hello äö");
         // 大文字が無ければ借りたまま返す
         assert!(matches!(lower.apply("今日は hi"), Cow::Borrowed(_)));
@@ -243,10 +262,7 @@ mod tests {
 
     #[test]
     fn punct_removes_punctuation_only() {
-        let punct = Normalizer {
-            punct: true,
-            ..Normalizer::NONE
-        };
+        let punct = Normalizer::NONE.with_punct();
         // 句読点（P*）は消し、空白は残す。jiwer と同じく単語の中の `'` も消える
         assert_eq!(punct.apply("Hello, world! don't"), "Hello world dont");
         assert_eq!(punct.apply("今日は、晴れ。「です」"), "今日は晴れです");
@@ -257,12 +273,7 @@ mod tests {
 
     #[test]
     fn steps_apply_in_fixed_order() {
-        let all = Normalizer {
-            nfkc: true,
-            lower: true,
-            punct: true,
-            custom: false,
-        };
+        let all = Normalizer::NFKC.with_lower().with_punct();
         // 全角の Ａ と ！ は NFKC で半角になってから小文字化と句読点除去を受ける
         assert_eq!(all.apply("ＡＢ！ Cd."), "ab cd");
     }
@@ -272,13 +283,11 @@ mod tests {
         assert_eq!(Normalizer::NONE.name(), "none");
         assert_eq!(Normalizer::NFKC.name(), "nfkc");
         assert_eq!(Normalizer::CUSTOM.name(), "custom");
-        let n = Normalizer {
-            nfkc: true,
-            lower: true,
-            punct: true,
-            custom: false,
-        };
+        // 組み合わせの順に依らず、適用の順に出す
+        let n = Normalizer::NONE.with_punct().with_lower().with_nfkc();
         assert_eq!(n.name(), "nfkc+lower+punct");
+        // 呼び出し側の関数は core の処理より先に掛かる
+        assert_eq!(Normalizer::CUSTOM.with_nfkc().name(), "custom+nfkc");
     }
 
     #[test]
