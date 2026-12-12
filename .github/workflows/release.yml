@@ -1,10 +1,15 @@
 name: Release
 
-# v で始まる tag（例: v0.0.1）を push すると、wheel と sdist を build し、install を確かめてから PyPI に公開する。
-# 同じ tag で、tmolus（計算の library）と tmolus-cli を crates.io に公開する。
-# PR でこの file を変えたときは、build と install の確認までを行い、公開はしない。
+# main で Cargo.toml の版を上げると、その版の tag（例: v0.1.0）を作り、wheel と sdist を build して
+# install を確かめてから PyPI に公開する。同じ版で tmolus（計算の library）と tmolus-cli を crates.io に公開する。
+# tag は GITHUB_TOKEN で作るので、tag の push では別の run は起きない。build から公開までこの run の中で行う。
+# 手で v で始まる tag を push したときも、同じく公開する。
+# main で workflow_dispatch を実行すると、tag が無い版について同じことを行う（失敗した公開のやり直し用）。
+# PR でこの file を変えたときと、main 以外での workflow_dispatch は、build と install の確認までを行い、公開はしない。
 on:
   push:
+    branches: [main]
+    paths: [Cargo.toml]
     tags: ["v*"]
   pull_request:
     paths: [".github/workflows/release.yml"]
@@ -13,34 +18,66 @@ on:
 permissions:
   contents: read
 
+# 公開の途中で止めないよう、取り消すのは PR の run だけにする
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  check-version:
-    name: tag と Cargo.toml の版を照合する
-    if: startsWith(github.ref, 'refs/tags/')
+  prepare:
+    name: 公開する版を決める
     runs-on: ubuntu-latest
+    permissions:
+      # main で tag を作るのに要る
+      contents: write
+    outputs:
+      build: ${{ steps.decide.outputs.build }}
+      publish: ${{ steps.decide.outputs.publish }}
+      version: ${{ steps.decide.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: 版を照合する
+      - name: build と公開をするかを決め、要れば tag を作る
+        id: decide
         env:
-          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
-          if [ "$TAG" != "v$version" ]; then
-            echo "::error::tag $TAG と Cargo.toml の版 $version が一致しません"
-            exit 1
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$REF" == refs/tags/* ]]; then
+            if [ "$REF_NAME" != "v$version" ]; then
+              echo "::error::tag $REF_NAME と Cargo.toml の版 $version が一致しません"
+              exit 1
+            fi
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          elif [ "$EVENT" != "pull_request" ] && [ "$REF" = "refs/heads/main" ]; then
+            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" > /dev/null 2>&1; then
+              echo "tag v$version はすでにあるので公開しない"
+              echo "build=false" >> "$GITHUB_OUTPUT"
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+            else
+              gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/v$version" -f "sha=$GITHUB_SHA" > /dev/null
+              echo "tag v$version を $GITHUB_SHA に作った"
+              echo "build=true" >> "$GITHUB_OUTPUT"
+              echo "publish=true" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
           fi
 
   linux:
     name: wheel (${{ matrix.libc }} ${{ matrix.target }})
+    needs: [prepare]
+    if: needs.prepare.outputs.build == 'true'
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -62,6 +99,8 @@ jobs:
 
   macos:
     name: wheel (macos ${{ matrix.target }})
+    needs: [prepare]
+    if: needs.prepare.outputs.build == 'true'
     runs-on: ${{ matrix.runner }}
     strategy:
       matrix:
@@ -88,6 +127,8 @@ jobs:
 
   windows:
     name: wheel (windows x64)
+    needs: [prepare]
+    if: needs.prepare.outputs.build == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -108,6 +149,8 @@ jobs:
 
   sdist:
     name: sdist
+    needs: [prepare]
+    if: needs.prepare.outputs.build == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -124,6 +167,8 @@ jobs:
 
   crates-package:
     name: crates.io 向けの package を確かめる
+    needs: [prepare]
+    if: needs.prepare.outputs.build == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -193,8 +238,8 @@ jobs:
 
   publish-pypi:
     name: PyPI に公開する
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: [check-version, linux, macos, windows, sdist, test-wheels]
+    if: needs.prepare.outputs.publish == 'true'
+    needs: [prepare, linux, macos, windows, sdist, test-wheels]
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -215,9 +260,9 @@ jobs:
 
   publish-crates:
     name: crates.io に公開する
-    if: startsWith(github.ref, 'refs/tags/')
+    if: needs.prepare.outputs.publish == 'true'
     # PyPI に出せたときだけ公開し、片方の registry にだけ版がある状態を避ける
-    needs: [check-version, crates-package, publish-pypi]
+    needs: [prepare, crates-package, publish-pypi]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -228,9 +273,9 @@ jobs:
       - name: cargo publish
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          version="${TAG#v}"
+          version="$VERSION"
           for crate in tmolus tmolus-cli; do
             status=$(curl -s -o /dev/null -w '%{http_code}' -A "tmolus-release (github.com/kittchy/tmolus)" \
               "https://crates.io/api/v1/crates/$crate/$version")
@@ -244,7 +289,7 @@ jobs:
   # 公開した版を、新しい環境から `uv add` で入れて動くことを確かめる。
   verify-pypi:
     name: PyPI から uv add して確かめる
-    needs: [publish-pypi]
+    needs: [prepare, publish-pypi]
     runs-on: ubuntu-latest
     container: python:3.12-slim
     steps:
@@ -257,13 +302,13 @@ jobs:
           enable-cache: false
       - name: uv add と test
         env:
-          VERSION: ${{ github.ref_name }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           uv init --bare /tmp/app
           cd /tmp/app
           # PyPI の index に載るまで少し待つことがあるため、数回やり直す
           for i in 1 2 3 4 5; do
-            if uv add --no-cache --no-build "tmolus==${VERSION#v}" pytest; then
+            if uv add --no-cache --no-build "tmolus==$VERSION" pytest; then
               uv run --no-sync pytest -p no:cacheprovider "$GITHUB_WORKSPACE/tests/python"
               exit 0
             fi

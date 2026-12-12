@@ -295,6 +295,13 @@ $ uv run --no-sync ruff check
 $ uv run --no-sync ruff format --check
 ```
 
+### リリース
+
+`Cargo.toml` の `[workspace.package]` の version と、workspace 依存 `tmolus` の version を上げる PR を main に merge します。
+[Release workflow](.github/workflows/release.yml) が `v<version>` の tag を作り、PyPI と crates.io に公開します。tag を手で打つ必要はありません。
+公開が途中で失敗したときは、その run の失敗した job を再実行します（公開済みの file と crate は飛ばします）。
+tag が誤った commit を指しているときは、tag を消してから main で Release workflow を手動実行（workflow_dispatch）します。
+
 ## License
 
 [MIT](LICENSE-MIT) と [Apache-2.0](LICENSE-APACHE) のどちらかを選べます。
