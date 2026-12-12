@@ -1,6 +1,11 @@
 //! 指標の共通 interface。新しい指標は [`Metric`] を実装して足す。
 
+mod error_rate;
+
+pub use error_rate::ErrorRate;
+
 use crate::assign::Assignment;
+use crate::io::validate::Warning;
 use crate::model::{Counts, Segment, Time};
 use crate::{Error, Result};
 
@@ -59,6 +64,8 @@ pub struct TextScore {
     pub counts: Counts,
     /// 話者の対応。cp 系と tcp 系だけが持つ
     pub assignment: Option<Assignment>,
+    /// 採点は続けたが、利用者に知らせる事柄
+    pub warnings: Vec<Warning>,
 }
 
 /// DER の 1 session の結果。時間は「話者 × 時間」で数える。
@@ -90,6 +97,9 @@ pub trait Metric: Send + Sync {
 
     /// 入力に求める key
     fn requires(&self) -> Requirements;
+
+    /// 結果に影響する設定を表す 1 行。項目の順は固定し、既定値のままでも出す
+    fn signature(&self) -> String;
 
     /// 1 session を採点する
     fn score(&self, ctx: &SessionContext<'_>) -> Result<SessionScore>;
