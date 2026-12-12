@@ -33,7 +33,7 @@ def gen_jiwer() -> None:
     """tests/parity/jiwer/cases.json の各 case を jiwer で採点し、expected.json に書く。
 
     WER は jiwer の既定の変換、CER も既定の変換を使う。
-    CER は両端の空白を除き、間の空白は 1 文字と数える。
+    CER は両端の空白を除き、間の空白は続いていてもまとめずに 1 つずつ 1 文字と数える。
     tmolus の cer_space="count" と比べるための値になる。
     """
     import jiwer
