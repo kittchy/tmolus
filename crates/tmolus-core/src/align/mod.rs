@@ -2,6 +2,7 @@
 //! alignment を元の segment の位置に戻した形（[`SessionAlignment`]）もここで表す。
 
 mod levenshtein;
+pub(crate) mod time_constrained;
 
 pub use levenshtein::{align, counts};
 

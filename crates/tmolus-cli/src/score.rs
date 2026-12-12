@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use clap::ValueEnum;
 use serde_json::{Value, json};
 use tmolus::io::{self};
-use tmolus::metric::{CpErrorRate, ErrorRate, Metric, SessionScore};
+use tmolus::metric::{CpErrorRate, ErrorRate, Metric, SessionScore, TcpErrorRate};
 use tmolus::model::Counts;
 use tmolus::report::{self, MetricReport, Report, Total, assignment_json, counts_json};
 use tmolus::text::{CerSpace, Normalizer};
@@ -31,6 +31,9 @@ pub struct ScoreArgs {
     /// CER で空白を数えるか
     #[arg(long, value_enum, default_value = "ignore")]
     cer_space: CerSpaceArg,
+    /// tcp 系で hyp の token の時刻を前後に広げる秒数。tcp 系を選んだときは必須
+    #[arg(long)]
+    collar: Option<f64>,
     /// session ごとの結果も出す
     #[arg(long)]
     per_session: bool,
@@ -46,6 +49,8 @@ pub(crate) enum MetricArg {
     Cer,
     Cpwer,
     Cpcer,
+    Tcpwer,
+    Tcpcer,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -87,6 +92,33 @@ pub(crate) fn parse_normalizer(args: &[NormalizerArg]) -> Normalizer {
     })
 }
 
+/// 指標を作る。tcp 系で collar が無いか不正なら、引数の誤りとして 2 で終了する。
+pub(crate) fn build_metric(
+    metric: MetricArg,
+    normalizer: Normalizer,
+    cer_space: CerSpaceArg,
+    collar: Option<f64>,
+) -> Box<dyn Metric> {
+    let cer_space = match cer_space {
+        CerSpaceArg::Ignore => CerSpace::Ignore,
+        CerSpaceArg::Count => CerSpace::Count,
+    };
+    let tcp = match metric {
+        MetricArg::Wer => return Box::new(ErrorRate::wer(normalizer)),
+        MetricArg::Cer => return Box::new(ErrorRate::cer(normalizer, cer_space)),
+        MetricArg::Cpwer => return Box::new(CpErrorRate::cpwer(normalizer)),
+        MetricArg::Cpcer => return Box::new(CpErrorRate::cpcer(normalizer, cer_space)),
+        MetricArg::Tcpwer => TcpErrorRate::tcpwer(normalizer, collar),
+        MetricArg::Tcpcer => TcpErrorRate::tcpcer(normalizer, cer_space, collar),
+    };
+    match tcp {
+        Ok(m) => Box::new(m),
+        Err(e) => Cli::command()
+            .error(ErrorKind::MissingRequiredArgument, format!("--collar: {e}"))
+            .exit(),
+    }
+}
+
 /// file を読んで採点し、結果を標準出力に出す。
 ///
 /// 警告は、表では標準 error に、JSON では `warnings` に出す。
@@ -97,10 +129,6 @@ pub fn run(args: &ScoreArgs) -> Result<(), Box<dyn std::error::Error>> {
     let reference = io::read_as(&args.reference, ref_format)?;
     let hypothesis = io::read_as(&args.hypothesis, hyp_format)?;
 
-    let cer_space = match args.cer_space {
-        CerSpaceArg::Ignore => CerSpace::Ignore,
-        CerSpaceArg::Count => CerSpace::Count,
-    };
     let mut selected: Vec<MetricArg> = Vec::new();
     for m in &args.metrics {
         if !selected.contains(m) {
@@ -109,14 +137,7 @@ pub fn run(args: &ScoreArgs) -> Result<(), Box<dyn std::error::Error>> {
     }
     let metrics: Vec<Box<dyn Metric>> = selected
         .iter()
-        .map(|m| -> Box<dyn Metric> {
-            match m {
-                MetricArg::Wer => Box::new(ErrorRate::wer(normalizer)),
-                MetricArg::Cer => Box::new(ErrorRate::cer(normalizer, cer_space)),
-                MetricArg::Cpwer => Box::new(CpErrorRate::cpwer(normalizer)),
-                MetricArg::Cpcer => Box::new(CpErrorRate::cpcer(normalizer, cer_space)),
-            }
-        })
+        .map(|&m| build_metric(m, normalizer, args.cer_space, args.collar))
         .collect();
     let metrics: Vec<&dyn Metric> = metrics.iter().map(Box::as_ref).collect();
 

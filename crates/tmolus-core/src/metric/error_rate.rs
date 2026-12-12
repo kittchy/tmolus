@@ -4,7 +4,7 @@ use super::{Metric, Requirements, SessionContext, SessionScore, Stream, TextScor
 use crate::Result;
 use crate::align::{self, SessionAlignment};
 use crate::io::validate::{Side, Warning};
-use crate::model::Segment;
+use crate::model::{Segment, Time};
 use crate::text::{CerSpace, Normalizer, Tokenizer, Vocab};
 
 /// WER または CER。どちらになるかは tokenizer で決まる。
@@ -50,7 +50,7 @@ impl Metric for ErrorRate {
     }
 
     fn signature(&self) -> String {
-        text_signature("", self.normalizer, self.tokenizer)
+        text_signature("", self.normalizer, self.tokenizer, None)
     }
 
     fn score(&self, ctx: &SessionContext<'_>) -> Result<SessionScore> {
@@ -106,17 +106,35 @@ impl ErrorRate {
 }
 
 /// text の指標の signature を作る。`prefix` は `cp` のように指標の名前の前に付ける文字列。
-pub(super) fn text_signature(prefix: &str, normalizer: Normalizer, tokenizer: Tokenizer) -> String {
+/// `collar` は tcp 系だけが渡す。
+pub(super) fn text_signature(
+    prefix: &str,
+    normalizer: Normalizer,
+    tokenizer: Tokenizer,
+    collar: Option<Time>,
+) -> String {
     let (name, tok) = match tokenizer {
         Tokenizer::Word => ("WER", "word"),
         Tokenizer::Char(CerSpace::Ignore) => ("CER", "char"),
         Tokenizer::Char(CerSpace::Count) => ("CER", "char+space"),
     };
+    let collar = collar.map_or_else(String::new, |c| format!(" | collar={}s", secs(c)));
     format!(
-        "{prefix}{name} | tok={tok} | norm={} | tmolus {}",
+        "{prefix}{name} | tok={tok} | norm={}{collar} | tmolus {}",
         normalizer.name(),
         env!("CARGO_PKG_VERSION")
     )
+}
+
+/// 時刻を秒の 10 進数にする。小数は 1 桁以上、末尾の 0 は省く。例: `5.0`、`0.25`
+fn secs(t: Time) -> String {
+    let micros = t.as_micros();
+    let sign = if micros < 0 { "-" } else { "" };
+    let micros = micros.unsigned_abs();
+    let frac = format!("{:06}", micros % 1_000_000);
+    let frac = frac.trim_end_matches('0');
+    let frac = if frac.is_empty() { "0" } else { frac };
+    format!("{sign}{}.{frac}", micros / 1_000_000)
 }
 
 /// 発話を `start_time` の順に並べた、元の番号の列を返す。1 つでも `start_time` が無ければ入力の順のまま。

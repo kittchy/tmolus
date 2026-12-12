@@ -5,7 +5,7 @@ from typing import Any, Literal, final
 __version__: str
 
 _Format = Literal["seglst", "jsonl", "stm", "rttm", "ctm", "lhotse"]
-_Metric = Literal["wer", "cer", "cpwer", "cpcer"]
+_Metric = Literal["wer", "cer", "cpwer", "cpcer", "tcpwer", "tcpcer"]
 # "none" か、"nfkc" "lower" "punct" を "," でつないだ文字列。例は "nfkc,lower,punct"
 # 組み合わせを Literal では書き切れないので str にしている
 _Normalizer = str | Callable[[str], str]
@@ -81,11 +81,14 @@ def evaluate(
     metrics: Sequence[_Metric],
     normalizer: _Normalizer | None = None,
     cer_space: _CerSpace = "ignore",
+    collar: float | None = None,
 ) -> Result:
     """ref と hyp を、選んだ指標で全体と session ごとに採点する。
 
     ref と hyp には file の path、`Segments`、`list[dict]`、session の id と文字列の
     `dict` を渡せる。計算中は GIL を手放す。
+
+    `collar` は tcp 系で hyp の token の時刻を前後に広げる秒数。tcp 系を選んだときは必須。
 
     Raises:
         FormatError: 入力が読めない、形式が正しくない、または検証に通らない。
@@ -144,6 +147,7 @@ def align(
     metric: _Metric,
     normalizer: _Normalizer | None = None,
     cer_space: _CerSpace = "ignore",
+    collar: float | None = None,
 ) -> Alignments:
     """ref と hyp の alignment を、session ごとに元の segment の位置に戻して返す。
 

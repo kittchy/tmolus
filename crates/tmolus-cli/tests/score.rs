@@ -262,3 +262,40 @@ fn argument_errors_exit_with_2() {
         assert_eq!(output.status.code(), Some(2), "{args:?}");
     }
 }
+
+#[test]
+fn tcp_metrics_need_collar() {
+    let output = score(&["--metrics", "tcpwer"]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("requires collar"), "{stderr}");
+
+    let output = score(&["--metrics", "tcpwer", "--collar", "-1"]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+
+    let output = score(&[
+        "--metrics",
+        "cpwer,tcpwer",
+        "--collar",
+        "5",
+        "--format",
+        "json",
+        "--per-session",
+    ]);
+    let value: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+    let cpwer = &value["metrics"][0];
+    let tcpwer = &value["metrics"][1];
+    assert_eq!(tcpwer["name"], "tcpwer");
+    assert!(
+        tcpwer["signature"]
+            .as_str()
+            .unwrap()
+            .contains("| collar=5.0s |")
+    );
+    // 時刻のずれが collar より小さいので cpWER と同じ件数になる
+    assert_eq!(tcpwer["errors"], cpwer["errors"]);
+    assert_eq!(
+        tcpwer["sessions"][0]["assignment"],
+        cpwer["sessions"][0]["assignment"]
+    );
+}

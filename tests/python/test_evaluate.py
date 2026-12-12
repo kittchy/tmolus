@@ -113,9 +113,26 @@ def test_list_of_texts_is_summed() -> None:
     assert (score.n, score.errors) == (3, 1)
 
 
+def test_tcpcer_dd_example() -> None:
+    """DD 5.5 の計算例。時刻が 6 秒ずれた「きょうは」。"""
+    ref = [{"session_id": "s", "speaker": "A", "start_time": 0, "end_time": 4, "words": "きょうは"}]
+    hyp = [{"session_id": "s", "speaker": "A", "start_time": 6, "end_time": 8, "words": "きょうは"}]
+    wide = tmolus.evaluate(ref, hyp, metrics=["cpcer", "tcpcer"], collar=5)
+    assert wide["cpcer"].errors == 0
+    assert (wide["tcpcer"].deletions, wide["tcpcer"].insertions) == (1, 1)
+    assert "collar=5.0s" in wide["tcpcer"].signature
+    assert wide.sessions[0]["tcpcer"]["assignment"] == {"A": "A"}
+    narrow = tmolus.evaluate(ref, hyp, metrics=["tcpcer"], collar=1)
+    assert narrow["tcpcer"].errors == 8
+    alignments = tmolus.align(ref, hyp, metric="tcpcer", collar=1)
+    assert [op["op"] for op in alignments[0].to_dict()["ops"]].count("del") == 4
+
+
 def test_errors() -> None:
     with pytest.raises(tmolus.ConfigError):
-        tmolus.evaluate(REF, HYP, metrics=["tcpcer"])  # type: ignore[list-item]
+        tmolus.evaluate(REF, HYP, metrics=["tcpcer"])
+    with pytest.raises(tmolus.ConfigError):
+        tmolus.evaluate(REF, HYP, metrics=["tcpwer"], collar=-1.0)
     with pytest.raises(tmolus.ConfigError):
         tmolus.evaluate(REF, HYP, metrics=["bleu"])  # type: ignore[list-item]
     with pytest.raises(tmolus.ConfigError):

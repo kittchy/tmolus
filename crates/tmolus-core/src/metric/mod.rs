@@ -2,9 +2,11 @@
 
 mod cp;
 mod error_rate;
+mod tcp;
 
 pub use cp::CpErrorRate;
 pub use error_rate::ErrorRate;
+pub use tcp::TcpErrorRate;
 
 use crate::align::{AlignedOp, AlignedToken, SessionAlignment, TokenAt};
 use crate::assign::Assignment;

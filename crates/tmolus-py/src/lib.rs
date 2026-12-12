@@ -11,7 +11,7 @@ use pyo3::exceptions::{PyException, PyTypeError};
 use pyo3::prelude::*;
 use tmolus::io::validate::{Side, validate};
 use tmolus::io::{self, Format};
-use tmolus::metric::{CpErrorRate, ErrorRate, Metric};
+use tmolus::metric::{CpErrorRate, ErrorRate, Metric, TcpErrorRate};
 use tmolus::model::Segment;
 use tmolus::report;
 use tmolus::text::{CerSpace, Normalizer};
@@ -94,7 +94,7 @@ fn load(py: Python<'_>, path: PathBuf, format: Option<&str>) -> PyResult<Segment
 
 /// ref と hyp を、選んだ指標で全体と session ごとに採点する。
 #[pyfunction]
-#[pyo3(signature = (reference, hypothesis, *, metrics, normalizer = None, cer_space = "ignore"))]
+#[pyo3(signature = (reference, hypothesis, *, metrics, normalizer = None, cer_space = "ignore", collar = None))]
 fn evaluate(
     py: Python<'_>,
     reference: &Bound<'_, PyAny>,
@@ -102,12 +102,13 @@ fn evaluate(
     metrics: Vec<String>,
     normalizer: Option<&Bound<'_, PyAny>>,
     cer_space: &str,
+    collar: Option<f64>,
 ) -> PyResult<EvalResult> {
     let (norm, custom) = parse_normalizer(normalizer)?;
     let cer_space = parse_cer_space(cer_space)?;
     let mut selected: Vec<Box<dyn Metric>> = Vec::with_capacity(metrics.len());
     for name in &metrics {
-        let metric = parse_metric(name, norm, cer_space)?;
+        let metric = parse_metric(name, norm, cer_space, collar)?;
         if selected.iter().any(|m| m.name() == metric.name()) {
             return Err(ConfigError::new_err(format!(
                 "metric `{name}` is selected twice"
@@ -132,7 +133,7 @@ fn evaluate(
 
 /// ref と hyp の alignment を、session ごとに元の segment の位置に戻して返す。
 #[pyfunction]
-#[pyo3(signature = (reference, hypothesis, *, metric, normalizer = None, cer_space = "ignore"))]
+#[pyo3(signature = (reference, hypothesis, *, metric, normalizer = None, cer_space = "ignore", collar = None))]
 fn align(
     py: Python<'_>,
     reference: &Bound<'_, PyAny>,
@@ -140,9 +141,10 @@ fn align(
     metric: &str,
     normalizer: Option<&Bound<'_, PyAny>>,
     cer_space: &str,
+    collar: Option<f64>,
 ) -> PyResult<Alignments> {
     let (norm, custom) = parse_normalizer(normalizer)?;
-    let metric = parse_metric(metric, norm, parse_cer_space(cer_space)?)?;
+    let metric = parse_metric(metric, norm, parse_cer_space(cer_space)?, collar)?;
     let mut reference = convert::to_segments(py, reference)?;
     let mut hypothesis = convert::to_segments(py, hypothesis)?;
     if let Some(func) = custom {
@@ -155,21 +157,28 @@ fn align(
     Ok(Alignments::from_report(&report))
 }
 
-/// 指標の名前から core の指標を作る。
-fn parse_metric(name: &str, norm: Normalizer, cer_space: CerSpace) -> PyResult<Box<dyn Metric>> {
+/// 指標の名前から core の指標を作る。`collar` は tcp 系だけが使う。
+fn parse_metric(
+    name: &str,
+    norm: Normalizer,
+    cer_space: CerSpace,
+    collar: Option<f64>,
+) -> PyResult<Box<dyn Metric>> {
     Ok(match name {
         "wer" => Box::new(ErrorRate::wer(norm)),
         "cer" => Box::new(ErrorRate::cer(norm, cer_space)),
         "cpwer" => Box::new(CpErrorRate::cpwer(norm)),
         "cpcer" => Box::new(CpErrorRate::cpcer(norm, cer_space)),
-        "tcpwer" | "tcpcer" | "der" => {
+        "tcpwer" => Box::new(TcpErrorRate::tcpwer(norm, collar).map_err(to_py_err)?),
+        "tcpcer" => Box::new(TcpErrorRate::tcpcer(norm, cer_space, collar).map_err(to_py_err)?),
+        "der" => {
             return Err(ConfigError::new_err(format!(
                 "metric `{name}` is not supported yet"
             )));
         }
         _ => {
             return Err(ConfigError::new_err(format!(
-                "unknown metric `{name}`: expected wer, cer, cpwer or cpcer"
+                "unknown metric `{name}`: expected wer, cer, cpwer, cpcer, tcpwer or tcpcer"
             )));
         }
     })

@@ -8,12 +8,10 @@ use clap::{CommandFactory, ValueEnum};
 use serde_json::{Value, json};
 use tmolus::align::{AlignedOp, AlignedToken, Line, SessionAlignment};
 use tmolus::io;
-use tmolus::metric::{CpErrorRate, ErrorRate, Metric};
 use tmolus::model::Counts;
 use tmolus::report::{self, AlignReport, alignment_json};
-use tmolus::text::CerSpace;
 
-use crate::score::{CerSpaceArg, MetricArg, NormalizerArg, parse_normalizer};
+use crate::score::{CerSpaceArg, MetricArg, NormalizerArg, build_metric, parse_normalizer};
 use crate::{Cli, format_from_path, warning_message};
 
 #[derive(Debug, clap::Args)]
@@ -31,6 +29,9 @@ pub struct AlignArgs {
     /// CER で空白を数えるか
     #[arg(long, value_enum, default_value = "ignore")]
     cer_space: CerSpaceArg,
+    /// tcp 系で hyp の token の時刻を前後に広げる秒数。tcp 系を選んだときは必須
+    #[arg(long)]
+    collar: Option<f64>,
     /// この session だけを出す
     #[arg(long)]
     session: Option<String>,
@@ -78,16 +79,11 @@ pub fn run(args: &AlignArgs) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let normalizer = parse_normalizer(&args.normalizer);
-    let cer_space = match args.cer_space {
-        CerSpaceArg::Ignore => CerSpace::Ignore,
-        CerSpaceArg::Count => CerSpace::Count,
-    };
-    let (metric, words): (Box<dyn Metric>, bool) = match args.metric {
-        MetricArg::Wer => (Box::new(ErrorRate::wer(normalizer)), true),
-        MetricArg::Cer => (Box::new(ErrorRate::cer(normalizer, cer_space)), false),
-        MetricArg::Cpwer => (Box::new(CpErrorRate::cpwer(normalizer)), true),
-        MetricArg::Cpcer => (Box::new(CpErrorRate::cpcer(normalizer, cer_space)), false),
-    };
+    let metric = build_metric(args.metric, normalizer, args.cer_space, args.collar);
+    let words = matches!(
+        args.metric,
+        MetricArg::Wer | MetricArg::Cpwer | MetricArg::Tcpwer
+    );
     let report = report::align(
         &reference,
         &hypothesis,
