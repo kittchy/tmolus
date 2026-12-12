@@ -501,7 +501,7 @@ tmolus convert &lt;in&gt; &lt;out&gt;  [--from FORMAT] [--to FORMAT]</code></pre
       <tr><td>必須依存</td><td>0 個</td></tr>
       <tr><td>任意依存</td><td><code>tmolus[pandas]</code>、<code>tmolus[polars]</code>。結果を表に変換する機能だけが使う</td></tr>
       <tr><td>Rust</td><td>計算の crate（<code>tmolus</code>）と CLI（<code>tmolus-cli</code>）を crates.io に出す。CLI の binary は GitHub Releases にも置く</td></tr>
-      <tr><td>CI</td><td>GitHub Actions。push ごとに test、tag で wheel を build して公開する</td></tr>
+      <tr><td>CI</td><td>GitHub Actions。push ごとに test。main で Cargo.toml の版が上がると、その版の tag を作り、wheel を build して公開する</td></tr>
       <tr><td>license</td><td>MIT と Apache-2.0 の併記（U15）</td></tr>
       <tr><td>公開</td><td>repo は最初のリリースで公開する。WER/CER が動いた時点で 0.0.1 を出して名前を確保する</td></tr>
       <tr><td>版</td><td>workspace 全体で 1 つの版番号。指標の数値が変わる変更は、0.x の間は minor を上げる</td></tr>
