@@ -6,8 +6,8 @@ use std::fmt::Write as _;
 use serde_json::Map;
 
 use super::text::{self, Source};
-use crate::Result;
 use crate::model::{Segment, Time};
+use crate::{Error, Result};
 
 /// RTTM の文字列を読む。`SPEAKER` 以外の type の行は飛ばし、その行数を一緒に返す。
 pub(super) fn parse(input: &str, src: Source<'_>) -> Result<(Vec<Segment>, usize)> {
@@ -59,7 +59,11 @@ pub(super) fn to_string(segments: &[Segment]) -> Result<String> {
         let channel = text::channel(seg, i)?;
         let speaker = text::required_speaker(seg, i)?;
         let (start, end) = text::required_span(seg, i)?;
-        let duration = Time::from_micros(end.as_micros() - start.as_micros());
+        let duration = end
+            .as_micros()
+            .checked_sub(start.as_micros())
+            .map(Time::from_micros)
+            .ok_or_else(|| Error::Format(format!("segment {i}: duration is out of range")))?;
         // String への書き込みは失敗しない
         let _ = writeln!(
             out,
@@ -74,7 +78,6 @@ pub(super) fn to_string(segments: &[Segment]) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Error;
 
     #[test]
     fn speaker_lines_become_segments() {
@@ -141,6 +144,11 @@ mod tests {
         );
         segments[0].end_time = Some(Time::from_micros(0));
         assert!(matches!(to_string(&segments), Err(Error::Format(m)) if m.contains("before")));
+        segments[0].start_time = Some(Time::from_micros(i64::MIN));
+        segments[0].end_time = Some(Time::from_micros(i64::MAX));
+        assert!(
+            matches!(to_string(&segments), Err(Error::Format(m)) if m.contains("out of range"))
+        );
         segments[0].speaker = Some("A B".into());
         assert!(matches!(to_string(&segments), Err(Error::Format(m)) if m.contains("`speaker`")));
     }
