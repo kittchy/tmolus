@@ -45,6 +45,7 @@ impl DerOverlap {
 }
 
 /// DER。話者の対応は、重なった時間の合計が最大になる 1 対 1 の対応（pyannote.metrics と同じ）。
+/// 同じ話者の発話どうしの重なりは、発話の数だけ数える（pyannote.metrics と同じ）。
 ///
 /// UEM が無いとき、または UEM に無い session は、ref と hyp の発話がある範囲の全体を採点する。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
@@ -145,13 +146,13 @@ impl Metric for Der {
         let mut matched = 0_i64;
         for &(r, h) in &matching.pairs {
             let t = o
-                .overlap
+                .common
                 .get(r)
                 .and_then(|row| row.get(h))
                 .ok_or_else(|| Error::Config("speaker pair is out of range".into()))?;
             matched = matched.saturating_add(t.as_micros());
         }
-        // 各時点の confusion は min(R, H) − C。C の積分は対応した組の重なりの合計に等しい
+        // 各時点の confusion は min(R, H) − C。C の積分は対応した組の common の合計に等しい
         let confusion = o.paired.as_micros().saturating_sub(matched);
         Ok(SessionScore::Der(DerScore {
             miss: o.miss,
@@ -331,6 +332,21 @@ mod tests {
         let exclude = score(der, &reference, &[seg("X", 0.0, 4.0)]);
         assert_eq!(secs(exclude.total), 0.0);
         assert_eq!(exclude.rate(), None);
+    }
+
+    #[test]
+    fn same_speaker_overlap_matches_pyannote() {
+        // pyannote.metrics 4.3.0 の値: include は total 10 秒・miss 2 秒、exclude は total 6 秒・誤り 0
+        let reference = [seg("A", 0.0, 4.0), seg("A", 2.0, 6.0), seg("B", 8.0, 10.0)];
+        let hypothesis = [seg("X", 0.0, 6.0), seg("Y", 8.0, 10.0)];
+        let include = score(Der::default(), &reference, &hypothesis);
+        assert_eq!(secs(include.total), 10.0);
+        assert_eq!(secs(include.miss), 2.0);
+        assert_eq!(secs(include.false_alarm) + secs(include.confusion), 0.0);
+        let der = Der::new(0.0, DerOverlap::Exclude).unwrap();
+        let exclude = score(der, &reference, &hypothesis);
+        assert_eq!(secs(exclude.total), 6.0);
+        assert_eq!(exclude.rate(), Some(0.0));
     }
 
     #[test]
