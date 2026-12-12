@@ -3,7 +3,7 @@ from typing import Any, Literal, final
 
 __version__: str
 
-Format = Literal["seglst", "jsonl", "stm", "rttm", "ctm", "lhotse"]
+_Format = Literal["seglst", "jsonl", "stm", "rttm", "ctm", "lhotse"]
 
 @final
 class Segments:
@@ -13,7 +13,7 @@ class Segments:
     def to_list(self) -> list[dict[str, Any]]:
         """SegLST と同じ形の `list[dict]` にする。"""
 
-def load(path: str | os.PathLike[str], *, format: Format | None = None) -> Segments:
+def load(path: str | os.PathLike[str], *, format: _Format | None = None) -> Segments:
     """file を読んで検証する。形式は `format` で指定し、無ければ拡張子で決める。
 
     Raises:
