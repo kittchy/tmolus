@@ -1,0 +1,23 @@
+[
+  {"id": "en_identical", "ref": "the quick brown fox", "hyp": "the quick brown fox"},
+  {"id": "en_substitution", "ref": "the quick brown fox", "hyp": "the quick green fox"},
+  {"id": "en_deletion", "ref": "the quick brown fox", "hyp": "the brown fox"},
+  {"id": "en_insertion", "ref": "the quick brown fox", "hyp": "the very quick brown fox"},
+  {"id": "en_mixed", "ref": "i would like to book a table for two", "hyp": "i'd like to look a table for two people"},
+  {"id": "en_over_100_percent", "ref": "yes", "hyp": "no no no"},
+  {"id": "en_repeated_words", "ref": "a a a b", "hyp": "a b a a"},
+  {"id": "en_extra_spaces", "ref": "  the  quick brown   fox ", "hyp": "the quick  brown fox"},
+  {"id": "en_case_sensitive", "ref": "Hello World", "hyp": "hello world"},
+  {"id": "empty_ref", "ref": "", "hyp": "hello there"},
+  {"id": "empty_hyp", "ref": "hello there", "hyp": ""},
+  {"id": "both_empty", "ref": "", "hyp": ""},
+  {"id": "ja_identical", "ref": "今日はいい天気ですね", "hyp": "今日はいい天気ですね"},
+  {"id": "ja_char_errors", "ref": "来週の定例は何時からですか", "hyp": "来週の定例って何時からでしたっけ"},
+  {"id": "ja_swapped", "ref": "あい", "hyp": "いあ"},
+  {"id": "ja_wakachi", "ref": "今日 は いい 天気 です ね", "hyp": "今日 は 良い 天気 だ ね"},
+  {"id": "ja_fullwidth_alnum", "ref": "ＡＩ１２３", "hyp": "AI123"},
+  {"id": "ja_halfwidth_kana", "ref": "ガギグ", "hyp": "ｶﾞｷﾞｸﾞ"},
+  {"id": "ja_combining_mark", "ref": "が", "hyp": "が"},
+  {"id": "emoji_and_symbols", "ref": "ok 👍 done!", "hyp": "ok 👌 done"},
+  {"id": "mixed_ja_en", "ref": "Python で ASR を 評価 する", "hyp": "パイソン で ASR を 評価 する"}
+]

@@ -1,0 +1,363 @@
+{
+  "tool": "jiwer",
+  "version": "4.0.0",
+  "cases": [
+    {
+      "id": "en_identical",
+      "wer": {
+        "n": 4,
+        "errors": 0,
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 0
+      },
+      "cer_space_count": {
+        "n": 19,
+        "errors": 0,
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 0
+      }
+    },
+    {
+      "id": "en_substitution",
+      "wer": {
+        "n": 4,
+        "errors": 1,
+        "substitutions": 1,
+        "deletions": 0,
+        "insertions": 0
+      },
+      "cer_space_count": {
+        "n": 19,
+        "errors": 3,
+        "substitutions": 3,
+        "deletions": 0,
+        "insertions": 0
+      }
+    },
+    {
+      "id": "en_deletion",
+      "wer": {
+        "n": 4,
+        "errors": 1,
+        "substitutions": 0,
+        "deletions": 1,
+        "insertions": 0
+      },
+      "cer_space_count": {
+        "n": 19,
+        "errors": 6,
+        "substitutions": 0,
+        "deletions": 6,
+        "insertions": 0
+      }
+    },
+    {
+      "id": "en_insertion",
+      "wer": {
+        "n": 4,
+        "errors": 1,
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 1
+      },
+      "cer_space_count": {
+        "n": 19,
+        "errors": 5,
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 5
+      }
+    },
+    {
+      "id": "en_mixed",
+      "wer": {
+        "n": 9,
+        "errors": 4,
+        "substitutions": 2,
+        "deletions": 1,
+        "insertions": 1
+      },
+      "cer_space_count": {
+        "n": 36,
+        "errors": 13,
+        "substitutions": 2,
+        "deletions": 4,
+        "insertions": 7
+      }
+    },
+    {
+      "id": "en_over_100_percent",
+      "wer": {
+        "n": 1,
+        "errors": 3,
+        "substitutions": 1,
+        "deletions": 0,
+        "insertions": 2
+      },
+      "cer_space_count": {
+        "n": 3,
+        "errors": 8,
+        "substitutions": 3,
+        "deletions": 0,
+        "insertions": 5
+      }
+    },
+    {
+      "id": "en_repeated_words",
+      "wer": {
+        "n": 4,
+        "errors": 2,
+        "substitutions": 0,
+        "deletions": 1,
+        "insertions": 1
+      },
+      "cer_space_count": {
+        "n": 7,
+        "errors": 2,
+        "substitutions": 2,
+        "deletions": 0,
+        "insertions": 0
+      }
+    },
+    {
+      "id": "en_extra_spaces",
+      "wer": {
+        "n": 4,
+        "errors": 0,
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 0
+      },
+      "cer_space_count": {
+        "n": 22,
+        "errors": 4,
+        "substitutions": 0,
+        "deletions": 3,
+        "insertions": 1
+      }
+    },
+    {
+      "id": "en_case_sensitive",
+      "wer": {
+        "n": 2,
+        "errors": 2,
+        "substitutions": 2,
+        "deletions": 0,
+        "insertions": 0
+      },
+      "cer_space_count": {
+        "n": 11,
+        "errors": 2,
+        "substitutions": 2,
+        "deletions": 0,
+        "insertions": 0
+      }
+    },
+    {
+      "id": "empty_ref",
+      "wer": {
+        "n": 0,
+        "errors": 2,
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 2
+      },
+      "cer_space_count": {
+        "n": 0,
+        "errors": 11,
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 11
+      }
+    },
+    {
+      "id": "empty_hyp",
+      "wer": {
+        "n": 2,
+        "errors": 2,
+        "substitutions": 0,
+        "deletions": 2,
+        "insertions": 0
+      },
+      "cer_space_count": {
+        "n": 11,
+        "errors": 11,
+        "substitutions": 0,
+        "deletions": 11,
+        "insertions": 0
+      }
+    },
+    {
+      "id": "both_empty",
+      "wer": {
+        "n": 0,
+        "errors": 0,
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 0
+      },
+      "cer_space_count": {
+        "n": 0,
+        "errors": 0,
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 0
+      }
+    },
+    {
+      "id": "ja_identical",
+      "wer": {
+        "n": 1,
+        "errors": 0,
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 0
+      },
+      "cer_space_count": {
+        "n": 10,
+        "errors": 0,
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 0
+      }
+    },
+    {
+      "id": "ja_char_errors",
+      "wer": {
+        "n": 1,
+        "errors": 1,
+        "substitutions": 1,
+        "deletions": 0,
+        "insertions": 0
+      },
+      "cer_space_count": {
+        "n": 13,
+        "errors": 6,
+        "substitutions": 3,
+        "deletions": 0,
+        "insertions": 3
+      }
+    },
+    {
+      "id": "ja_swapped",
+      "wer": {
+        "n": 1,
+        "errors": 1,
+        "substitutions": 1,
+        "deletions": 0,
+        "insertions": 0
+      },
+      "cer_space_count": {
+        "n": 2,
+        "errors": 2,
+        "substitutions": 0,
+        "deletions": 1,
+        "insertions": 1
+      }
+    },
+    {
+      "id": "ja_wakachi",
+      "wer": {
+        "n": 6,
+        "errors": 2,
+        "substitutions": 2,
+        "deletions": 0,
+        "insertions": 0
+      },
+      "cer_space_count": {
+        "n": 15,
+        "errors": 3,
+        "substitutions": 2,
+        "deletions": 1,
+        "insertions": 0
+      }
+    },
+    {
+      "id": "ja_fullwidth_alnum",
+      "wer": {
+        "n": 1,
+        "errors": 1,
+        "substitutions": 1,
+        "deletions": 0,
+        "insertions": 0
+      },
+      "cer_space_count": {
+        "n": 5,
+        "errors": 5,
+        "substitutions": 5,
+        "deletions": 0,
+        "insertions": 0
+      }
+    },
+    {
+      "id": "ja_halfwidth_kana",
+      "wer": {
+        "n": 1,
+        "errors": 1,
+        "substitutions": 1,
+        "deletions": 0,
+        "insertions": 0
+      },
+      "cer_space_count": {
+        "n": 3,
+        "errors": 6,
+        "substitutions": 3,
+        "deletions": 0,
+        "insertions": 3
+      }
+    },
+    {
+      "id": "ja_combining_mark",
+      "wer": {
+        "n": 1,
+        "errors": 1,
+        "substitutions": 1,
+        "deletions": 0,
+        "insertions": 0
+      },
+      "cer_space_count": {
+        "n": 1,
+        "errors": 2,
+        "substitutions": 1,
+        "deletions": 0,
+        "insertions": 1
+      }
+    },
+    {
+      "id": "emoji_and_symbols",
+      "wer": {
+        "n": 3,
+        "errors": 2,
+        "substitutions": 2,
+        "deletions": 0,
+        "insertions": 0
+      },
+      "cer_space_count": {
+        "n": 10,
+        "errors": 2,
+        "substitutions": 1,
+        "deletions": 1,
+        "insertions": 0
+      }
+    },
+    {
+      "id": "mixed_ja_en",
+      "wer": {
+        "n": 6,
+        "errors": 1,
+        "substitutions": 1,
+        "deletions": 0,
+        "insertions": 0
+      },
+      "cer_space_count": {
+        "n": 20,
+        "errors": 6,
+        "substitutions": 4,
+        "deletions": 2,
+        "insertions": 0
+      }
+    }
+  ]
+}
