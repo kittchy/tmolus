@@ -4,14 +4,28 @@ from tmolus._tmolus import (
     ConfigError,
     FormatError,
     MissingKeyError,
+    Result,
+    Score,
+    Segments,
     TmolusError,
     __version__,
+    cer,
+    evaluate,
+    load,
+    wer,
 )
 
 __all__ = [
     "ConfigError",
     "FormatError",
     "MissingKeyError",
+    "Result",
+    "Score",
+    "Segments",
     "TmolusError",
     "__version__",
+    "cer",
+    "evaluate",
+    "load",
+    "wer",
 ]

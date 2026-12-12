@@ -1,0 +1,187 @@
+"""evaluate、wer、cer の結果と、引数の誤りが例外になることを確かめる。"""
+
+import json
+import threading
+from pathlib import Path
+
+import pytest
+import tmolus
+
+REF = [
+    {"session_id": "s1", "speaker": "A", "words": "今日は 晴れ"},
+    {"session_id": "s2", "speaker": "B", "words": "はい"},
+]
+HYP = [
+    {"session_id": "s1", "speaker": "A", "words": "今日わ 晴れ"},
+    {"session_id": "s2", "speaker": "B", "words": "はい"},
+]
+
+
+def write(path: Path, segments: list[dict]) -> Path:
+    path.write_text(json.dumps(segments, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+def test_prd_example(tmp_path: Path) -> None:
+    """PRD 7 章の例のうち WER / CER の部分。"""
+    ref = tmolus.load(write(tmp_path / "ref.seglst.json", REF))
+    hyp = tmolus.load(write(tmp_path / "hyp.seglst.json", HYP))
+    result = tmolus.evaluate(ref, hyp, metrics=["cer", "wer"], normalizer="nfkc")
+    assert "cer" in str(result)
+    assert result["cer"].rate == pytest.approx(1 / 7)
+    assert result["cer"].signature.startswith("CER | tok=char | norm=nfkc | tmolus ")
+    assert result["wer"].rate == pytest.approx(1 / 3)
+    assert [s["session_id"] for s in result.sessions] == ["s1", "s2"]
+    assert result.sessions[0]["cer"]["substitutions"] == 1
+    assert result.sessions[1]["wer"]["errors"] == 0
+    assert tmolus.cer("今日は晴れ", "今日わ晴れ").rate == pytest.approx(0.2)
+
+
+def test_inputs_of_every_kind_give_same_counts(tmp_path: Path) -> None:
+    ref_path = write(tmp_path / "ref.seglst.json", REF)
+    hyp_path = write(tmp_path / "hyp.seglst.json", HYP)
+    expected = tmolus.evaluate(REF, HYP, metrics=["cer"])["cer"]
+    for ref, hyp in [
+        (ref_path, hyp_path),
+        (str(ref_path), str(hyp_path)),
+        (tmolus.load(ref_path), HYP),
+        (tuple(REF), tuple(HYP)),
+    ]:
+        score = tmolus.evaluate(ref, hyp, metrics=["cer"])["cer"]
+        assert (score.n, score.errors) == (expected.n, expected.errors)
+
+
+def test_dict_of_utterances() -> None:
+    result = tmolus.evaluate(
+        {"utt1": "a b c", "utt2": "d"}, {"utt1": "a x c", "utt2": "d"}, metrics=["wer"]
+    )
+    score = result["wer"]
+    assert (score.n, score.substitutions, score.rate) == (4, 1, 0.25)
+    assert result.sessions[0] == {
+        "session_id": "utt1",
+        "wer": {
+            "rate": pytest.approx(1 / 3),
+            "errors": 1,
+            "n": 3,
+            "substitutions": 1,
+            "deletions": 0,
+            "insertions": 0,
+        },
+    }
+
+
+def test_to_dict_and_to_json() -> None:
+    result = tmolus.evaluate({"u": "a b"}, {"u": "a"}, metrics=["wer"])
+    d = result.to_dict()
+    assert d["metrics"]["wer"]["deletions"] == 1
+    assert d["metrics"]["wer"]["signature"] == result["wer"].signature
+    assert d["sessions"] == result.sessions
+    assert d["warnings"] == []
+    assert json.loads(result.to_json()) == d
+    with pytest.raises(KeyError):
+        result["cer"]
+    assert "wer" in result
+    assert None not in result
+
+
+def test_missing_hyp_session_is_warning() -> None:
+    result = tmolus.evaluate({"a": "x", "b": "y"}, {"a": "x"}, metrics=["wer"])
+    assert result["wer"].deletions == 1
+    assert result.warnings == ["session `b` is missing in hyp; scored as empty"]
+
+
+def test_empty_reference_rate_is_none() -> None:
+    score = tmolus.wer("", "a b")
+    assert score.rate is None
+    assert score.insertions == 2
+
+
+def test_cer_space() -> None:
+    assert tmolus.cer("a b", "ab").errors == 0
+    assert tmolus.cer("a b", "ab", cer_space="count").deletions == 1
+
+
+def test_custom_normalizer() -> None:
+    result = tmolus.evaluate({"u": "A b"}, {"u": "a B"}, metrics=["wer"], normalizer=str.lower)
+    assert result["wer"].errors == 0
+    assert "norm=custom" in result["wer"].signature
+    assert tmolus.wer("A", "a", normalizer=str.lower).errors == 0
+
+
+def test_list_of_texts_is_summed() -> None:
+    score = tmolus.wer(["a b", "c"], ["a b", "x"])
+    assert (score.n, score.errors) == (3, 1)
+
+
+def test_errors() -> None:
+    with pytest.raises(tmolus.ConfigError):
+        tmolus.evaluate(REF, HYP, metrics=["cpcer"])  # type: ignore[list-item]
+    with pytest.raises(tmolus.ConfigError):
+        tmolus.evaluate(REF, HYP, metrics=["bleu"])  # type: ignore[list-item]
+    with pytest.raises(tmolus.ConfigError):
+        tmolus.evaluate(REF, HYP, metrics=["wer", "wer"])
+    with pytest.raises(tmolus.ConfigError):
+        tmolus.evaluate(REF, HYP, metrics=[])
+    with pytest.raises(tmolus.ConfigError):
+        tmolus.evaluate(REF, HYP, metrics=["wer"], normalizer="lower")  # type: ignore[arg-type]
+    with pytest.raises(tmolus.ConfigError):
+        tmolus.cer("a", "b", cer_space="all")  # type: ignore[arg-type]
+    with pytest.raises(tmolus.ConfigError):
+        tmolus.wer(["a"], ["a", "b"])
+    with pytest.raises(tmolus.ConfigError):
+        tmolus.wer("a", ["a"])
+    with pytest.raises(tmolus.MissingKeyError):
+        tmolus.evaluate([{"session_id": "s"}], HYP[:1], metrics=["wer"])
+    with pytest.raises(tmolus.FormatError):
+        tmolus.evaluate(REF, [{"session_id": "zz", "words": "a"}], metrics=["wer"])
+    with pytest.raises(tmolus.FormatError):
+        tmolus.evaluate([{"words": "a"}], HYP, metrics=["wer"])
+    with pytest.raises(tmolus.FormatError):
+        tmolus.evaluate([{"session_id": "s", "x": object()}], HYP, metrics=["wer"])
+    with pytest.raises(tmolus.FormatError, match="wrap segments in a list"):
+        tmolus.evaluate(REF[0], HYP, metrics=["wer"])  # type: ignore[arg-type]
+    with pytest.raises(tmolus.FormatError):
+        tmolus.evaluate({"u": 1}, HYP, metrics=["wer"])  # type: ignore[dict-item]
+    with pytest.raises(TypeError):
+        tmolus.evaluate(1, HYP, metrics=["wer"])  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        tmolus.wer("a", "b", normalizer=lambda s: 1)  # type: ignore[arg-type, return-value]
+
+
+def test_normalizer_exception_propagates() -> None:
+    def boom(_: str) -> str:
+        raise ValueError("boom")
+
+    with pytest.raises(ValueError, match="boom"):
+        tmolus.wer("a", "b", normalizer=boom)
+
+
+def test_runs_in_threads() -> None:
+    ref = {f"u{i}": "a b c d " * 200 for i in range(50)}
+    hyp = {f"u{i}": "a x c d " * 200 for i in range(50)}
+    rates: list[float | None] = []
+    threads = [
+        threading.Thread(
+            target=lambda: rates.append(tmolus.evaluate(ref, hyp, metrics=["wer"])["wer"].rate)
+        )
+        for _ in range(4)
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert rates == [pytest.approx(0.25)] * 4
+
+
+def test_numeric_like_values_are_accepted() -> None:
+    """numpy の数値のように int や float の部分型でない数も時刻に使える。"""
+
+    class Seconds:
+        def __init__(self, value: float) -> None:
+            self.value = value
+
+        def __float__(self) -> float:
+            return self.value
+
+    segs = [{"session_id": "s", "start_time": Seconds(0.5), "end_time": Seconds(1.0), "words": "a"}]
+    assert tmolus.evaluate(segs, segs, metrics=["wer"])["wer"].errors == 0

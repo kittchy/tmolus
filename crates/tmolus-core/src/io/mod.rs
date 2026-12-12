@@ -7,6 +7,9 @@ pub mod validate;
 
 use std::fs;
 use std::path::Path;
+use std::str::FromStr;
+
+use serde_json::Value;
 
 use crate::model::Segment;
 use crate::{Error, Result};
@@ -49,6 +52,25 @@ impl Format {
     }
 }
 
+impl FromStr for Format {
+    type Err = Error;
+
+    /// 形式の名前（`seglst`、`jsonl`、`stm`、`rttm`、`ctm`、`lhotse`）から形式を決める。
+    fn from_str(name: &str) -> Result<Self> {
+        match name {
+            "seglst" => Ok(Self::SegLst),
+            "jsonl" => Ok(Self::Jsonl),
+            "stm" => Ok(Self::Stm),
+            "rttm" => Ok(Self::Rttm),
+            "ctm" => Ok(Self::Ctm),
+            "lhotse" => Ok(Self::Lhotse),
+            _ => Err(Error::Config(format!(
+                "unknown format `{name}`: expected one of seglst, jsonl, stm, rttm, ctm, lhotse"
+            ))),
+        }
+    }
+}
+
 /// 文字列を指定の形式として読む。
 pub fn parse(text: &str, format: Format) -> Result<Vec<Segment>> {
     match format {
@@ -67,13 +89,23 @@ pub fn to_string(segments: &[Segment], format: Format) -> Result<String> {
     }
 }
 
+/// SegLST と同じ形の JSON の配列を segment の列にする。検証はしない。
+pub fn from_json(value: Value) -> Result<Vec<Segment>> {
+    seglst::from_value(value)
+}
+
+/// segment の列を SegLST と同じ形の JSON の配列にする。
+pub fn to_json(segments: &[Segment]) -> Value {
+    Value::Array(segments.iter().map(segment::to_value).collect())
+}
+
 /// file を読む。形式は拡張子で決める。
 pub fn read(path: impl AsRef<Path>) -> Result<Vec<Segment>> {
     let path = path.as_ref();
     read_as(path, Format::from_path(path)?)
 }
 
-/// file を指定の形式として読む。
+/// file を指定の形式として読む。拡張子は見ない。
 pub fn read_as(path: impl AsRef<Path>, format: Format) -> Result<Vec<Segment>> {
     let path = path.as_ref();
     let text = fs::read_to_string(path)
@@ -119,6 +151,35 @@ mod tests {
         }
         assert!(Format::from_path(Path::new("a.txt")).is_err());
         assert!(Format::from_path(Path::new("a")).is_err());
+    }
+
+    #[test]
+    fn format_is_decided_by_name() {
+        assert_eq!("seglst".parse(), Ok(Format::SegLst));
+        assert_eq!("jsonl".parse(), Ok(Format::Jsonl));
+        assert_eq!("lhotse".parse(), Ok(Format::Lhotse));
+        assert!(matches!("JSON".parse::<Format>(), Err(Error::Config(_))));
+    }
+
+    #[test]
+    fn read_as_ignores_extension() {
+        let dir = std::env::temp_dir().join(format!("tmolus-read-as-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.txt");
+        fs::write(&path, "{\"session_id\": \"s\"}\n").unwrap();
+        assert_eq!(read_as(&path, Format::Jsonl).unwrap()[0].session_id, "s");
+        assert!(read(&path).is_err());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn to_json_matches_seglst() {
+        let src = r#"[{"session_id": "s", "speaker": "A", "words": "a b", "x": 1}]"#;
+        let segments = seglst::parse(src).unwrap();
+        let expected: Value = serde_json::from_str(src).unwrap();
+        assert_eq!(to_json(&segments), expected);
+        assert_eq!(from_json(expected).unwrap(), segments);
+        assert!(from_json(Value::Null).is_err());
     }
 
     #[test]

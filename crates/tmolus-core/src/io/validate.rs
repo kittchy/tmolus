@@ -1,6 +1,7 @@
 //! 読み込んだ segment の検証。DD 3 章「読み込み時の検証」の表に対応する。
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 
 use crate::model::{Segment, Time};
 use crate::{Error, Result};
@@ -43,6 +44,43 @@ pub enum Warning {
         /// session の id
         session_id: String,
     },
+}
+
+impl fmt::Display for Side {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Reference => "ref",
+            Self::Hypothesis => "hyp",
+        })
+    }
+}
+
+impl fmt::Display for Warning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MissingHypSession { session_id } => {
+                write!(
+                    f,
+                    "session `{session_id}` is missing in hyp; scored as empty"
+                )
+            }
+            Self::SpeakerOverlap {
+                side,
+                session_id,
+                speaker,
+                overlap,
+            } => write!(
+                f,
+                "{side} session `{session_id}`: utterances of speaker `{speaker}` overlap by {}s",
+                overlap.as_secs_f64()
+            ),
+            Self::SegmentOverlap { side, session_id } => write!(
+                f,
+                "{side} session `{session_id}`: utterances overlap in time, so the joined order \
+                 is ambiguous; consider cp metrics"
+            ),
+        }
+    }
 }
 
 /// 1 つの file の segment を検証する。
@@ -162,6 +200,27 @@ mod tests {
             labels: BTreeMap::new(),
             extra: serde_json::Map::new(),
         }
+    }
+
+    #[test]
+    fn warnings_are_displayed() {
+        let missing = Warning::MissingHypSession {
+            session_id: "s".into(),
+        };
+        assert_eq!(
+            missing.to_string(),
+            "session `s` is missing in hyp; scored as empty"
+        );
+        let overlap = Warning::SpeakerOverlap {
+            side: Side::Reference,
+            session_id: "s".into(),
+            speaker: "A".into(),
+            overlap: Time::from_micros(1_500_000),
+        };
+        assert_eq!(
+            overlap.to_string(),
+            "ref session `s`: utterances of speaker `A` overlap by 1.5s"
+        );
     }
 
     #[test]
