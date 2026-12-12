@@ -8,10 +8,12 @@ use clap::{CommandFactory, ValueEnum};
 use serde_json::{Value, json};
 use tmolus::align::{AlignedOp, AlignedToken, Line, SessionAlignment};
 use tmolus::io;
+use tmolus::metric::{CpErrorRate, ErrorRate, Metric};
 use tmolus::model::Counts;
 use tmolus::report::{self, AlignReport, alignment_json};
+use tmolus::text::CerSpace;
 
-use crate::score::{CerSpaceArg, MetricArg, NormalizerArg, build_metric, parse_normalizer};
+use crate::score::{CerSpaceArg, NormalizerArg, parse_normalizer, tcp_metric};
 use crate::{Cli, ReadFormatArg, read_format, warning_message};
 
 #[derive(Debug, clap::Args)]
@@ -28,7 +30,7 @@ pub struct AlignArgs {
     hyp_format: Option<ReadFormatArg>,
     /// alignment を求める指標
     #[arg(long, value_enum)]
-    metric: MetricArg,
+    metric: AlignMetricArg,
     /// text の正規化。`,` で区切って組み合わせられる。適用の順は nfkc、lower、punct で固定
     #[arg(long, value_enum, value_delimiter = ',', default_value = "none")]
     normalizer: Vec<NormalizerArg>,
@@ -50,6 +52,17 @@ pub struct AlignArgs {
     /// 出力の形式
     #[arg(long, value_enum, default_value = "text")]
     format: OutputFormat,
+}
+
+/// `--metric` で選べる指標。alignment を持つ text の指標だけを並べる。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum AlignMetricArg {
+    Wer,
+    Cer,
+    Cpwer,
+    Cpcer,
+    Tcpwer,
+    Tcpcer,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -85,11 +98,18 @@ pub fn run(args: &AlignArgs) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let normalizer = parse_normalizer(&args.normalizer);
-    let metric = build_metric(args.metric, normalizer, args.cer_space, args.collar);
-    let words = matches!(
-        args.metric,
-        MetricArg::Wer | MetricArg::Cpwer | MetricArg::Tcpwer
-    );
+    let cer_space = match args.cer_space {
+        CerSpaceArg::Ignore => CerSpace::Ignore,
+        CerSpaceArg::Count => CerSpace::Count,
+    };
+    let (metric, words): (Box<dyn Metric>, bool) = match args.metric {
+        AlignMetricArg::Wer => (Box::new(ErrorRate::wer(normalizer)), true),
+        AlignMetricArg::Cer => (Box::new(ErrorRate::cer(normalizer, cer_space)), false),
+        AlignMetricArg::Cpwer => (Box::new(CpErrorRate::cpwer(normalizer)), true),
+        AlignMetricArg::Cpcer => (Box::new(CpErrorRate::cpcer(normalizer, cer_space)), false),
+        AlignMetricArg::Tcpwer => (tcp_metric(true, normalizer, cer_space, args.collar), true),
+        AlignMetricArg::Tcpcer => (tcp_metric(false, normalizer, cer_space, args.collar), false),
+    };
     let report = report::align(
         &reference,
         &hypothesis,

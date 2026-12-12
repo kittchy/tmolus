@@ -1,10 +1,12 @@
 //! 指標の共通 interface。新しい指標は [`Metric`] を実装して足す。
 
 mod cp;
+mod der;
 mod error_rate;
 mod tcp;
 
 pub use cp::CpErrorRate;
+pub use der::{Der, DerOverlap};
 pub use error_rate::ErrorRate;
 pub use tcp::TcpErrorRate;
 
@@ -89,6 +91,24 @@ pub struct DerScore {
     pub confusion: Time,
     /// ref の発話時間の合計
     pub total: Time,
+}
+
+impl DerScore {
+    /// 誤りの時間の合計（miss + false alarm + confusion）。
+    pub fn errors(&self) -> Time {
+        Time::from_micros(
+            self.miss
+                .as_micros()
+                .saturating_add(self.false_alarm.as_micros())
+                .saturating_add(self.confusion.as_micros()),
+        )
+    }
+
+    /// 誤り率。ref の発話時間の合計が 0 のときは `None`。
+    pub fn rate(&self) -> Option<f64> {
+        (self.total.as_micros() > 0)
+            .then(|| self.errors().as_micros() as f64 / self.total.as_micros() as f64)
+    }
 }
 
 /// 1 session の結果。

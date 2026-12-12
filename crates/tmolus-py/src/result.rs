@@ -5,10 +5,10 @@ use std::fmt::Write as _;
 use pyo3::exceptions::{PyIndexError, PyKeyError};
 use pyo3::prelude::*;
 use serde_json::{Map, Value, json};
-use tmolus::metric::SessionScore;
+use tmolus::metric::DerScore as CoreDerScore;
 use tmolus::model::Counts;
 use tmolus::report::{
-    AlignReport, MetricReport, Report, Total, alignment_json, assignment_json, counts_json,
+    AlignReport, MetricReport, Report, Total, alignment_json, session_score_json, total_json,
 };
 
 use crate::TmolusError;
@@ -93,11 +93,74 @@ impl Score {
     }
 }
 
+/// DER の全体の結果。時間は秒で、全 session の合計。率は合計から求める。
+#[pyclass(module = "tmolus", frozen)]
+#[derive(Debug, Clone)]
+pub struct DerScore {
+    der: CoreDerScore,
+    #[pyo3(get)]
+    signature: String,
+}
+
+#[pymethods]
+impl DerScore {
+    /// 誤り率。ref の発話時間の合計が 0 のときは `None`
+    #[getter]
+    fn rate(&self) -> Option<f64> {
+        self.der.rate()
+    }
+
+    /// 話しているのに検出されなかった時間（秒）
+    #[getter]
+    fn miss(&self) -> f64 {
+        self.der.miss.as_secs_f64()
+    }
+
+    /// 話していないのに検出された時間（秒）
+    #[getter]
+    fn false_alarm(&self) -> f64 {
+        self.der.false_alarm.as_secs_f64()
+    }
+
+    /// 別の話者とされた時間（秒）
+    #[getter]
+    fn confusion(&self) -> f64 {
+        self.der.confusion.as_secs_f64()
+    }
+
+    /// ref の発話時間の合計（秒）
+    #[getter]
+    fn total(&self) -> f64 {
+        self.der.total.as_secs_f64()
+    }
+
+    fn __repr__(&self) -> String {
+        let rate = self
+            .der
+            .rate()
+            .map_or_else(|| "None".to_owned(), |r| r.to_string());
+        format!(
+            "DerScore(rate={rate}, miss={}, false_alarm={}, confusion={}, total={})",
+            self.miss(),
+            self.false_alarm(),
+            self.confusion(),
+            self.total()
+        )
+    }
+}
+
+/// 1 つの指標の全体の結果。text の指標は [`Score`]、DER は [`DerScore`]。
+#[derive(Debug, Clone)]
+enum MetricScore {
+    Text(Score),
+    Der(DerScore),
+}
+
 /// `evaluate` の結果。`result["cer"]` で指標ごとの全体の値を引く。
 #[pyclass(module = "tmolus", name = "Result", frozen)]
 pub struct EvalResult {
     /// 指標の名前と全体の結果。渡した指標の順
-    scores: Vec<(String, Score)>,
+    scores: Vec<(String, MetricScore)>,
     /// `to_dict` と `to_json` が返す中身
     value: Value,
 }
@@ -109,8 +172,17 @@ impl EvalResult {
         let mut metrics = Map::new();
         let mut sessions: Vec<Map<String, Value>> = Vec::new();
         for m in &report.metrics {
-            let score = Score::from_metric(m)?;
-            let mut total = counts_json(&score.counts);
+            let score = match m.total {
+                Total::Text(counts) => MetricScore::Text(Score {
+                    counts,
+                    signature: m.signature.clone(),
+                }),
+                Total::Der(der) => MetricScore::Der(DerScore {
+                    der,
+                    signature: m.signature.clone(),
+                }),
+            };
+            let mut total = total_json(&m.total);
             total.insert("signature".into(), m.signature.clone().into());
             metrics.insert(m.name.clone(), Value::Object(total));
             scores.push((m.name.clone(), score));
@@ -121,13 +193,7 @@ impl EvalResult {
                     row.insert("session_id".into(), id.clone().into());
                     sessions.push(row);
                 }
-                if let SessionScore::Text(text) = score {
-                    let mut detail = counts_json(&text.counts);
-                    if let Some(a) = &text.assignment {
-                        detail.extend(assignment_json(a));
-                    }
-                    sessions[i].insert(m.name.clone(), Value::Object(detail));
-                }
+                sessions[i].insert(m.name.clone(), Value::Object(session_score_json(score)));
             }
         }
         let warnings: Vec<String> = report.warnings.iter().map(ToString::to_string).collect();
@@ -141,31 +207,64 @@ impl EvalResult {
         })
     }
 
-    /// 全体の結果の表。
+    /// 全体の結果の表。text の指標と DER は列が違うので、表を分ける。
     fn table(&self) -> String {
-        let mut out = format!(
-            "{:<8} {:>8} {:>8} {:>8} {:>6} {:>6} {:>6}\n",
-            "metric", "rate", "errors", "n", "sub", "del", "ins"
-        );
+        let rate =
+            |r: Option<f64>| r.map_or_else(|| "-".to_owned(), |r| format!("{:.2}%", r * 100.0));
+        let mut text = String::new();
+        let mut der = String::new();
+        let mut signatures = String::new();
         for (name, s) in &self.scores {
-            let rate = s
-                .counts
-                .rate()
-                .map_or_else(|| "-".to_owned(), |r| format!("{:.2}%", r * 100.0));
-            let c = &s.counts;
+            match s {
+                MetricScore::Text(s) => {
+                    let c = &s.counts;
+                    let _ = writeln!(
+                        text,
+                        "{name:<8} {:>8} {:>8} {:>8} {:>6} {:>6} {:>6}",
+                        rate(c.rate()),
+                        c.errors(),
+                        c.n,
+                        c.sub,
+                        c.del,
+                        c.ins
+                    );
+                    let _ = writeln!(signatures, "{}", s.signature);
+                }
+                MetricScore::Der(s) => {
+                    let _ = writeln!(
+                        der,
+                        "{name:<8} {:>8} {:>9.2} {:>9.2} {:>9.2} {:>9.2}",
+                        rate(s.der.rate()),
+                        s.miss(),
+                        s.false_alarm(),
+                        s.confusion(),
+                        s.total()
+                    );
+                    let _ = writeln!(signatures, "{}", s.signature);
+                }
+            }
+        }
+        let mut out = String::new();
+        if !text.is_empty() {
             let _ = writeln!(
                 out,
-                "{name:<8} {rate:>8} {:>8} {:>8} {:>6} {:>6} {:>6}",
-                c.errors(),
-                c.n,
-                c.sub,
-                c.del,
-                c.ins
+                "{:<8} {:>8} {:>8} {:>8} {:>6} {:>6} {:>6}",
+                "metric", "rate", "errors", "n", "sub", "del", "ins"
             );
+            out += &text;
         }
-        for (_, s) in &self.scores {
-            let _ = writeln!(out, "{}", s.signature);
+        if !der.is_empty() {
+            if !out.is_empty() {
+                out.push('\n');
+            }
+            let _ = writeln!(
+                out,
+                "{:<8} {:>8} {:>9} {:>9} {:>9} {:>9}",
+                "metric", "rate", "miss", "fa", "confusion", "total"
+            );
+            out += &der;
         }
+        out += &signatures;
         out.pop();
         out
     }
@@ -173,12 +272,12 @@ impl EvalResult {
 
 #[pymethods]
 impl EvalResult {
-    fn __getitem__(&self, name: &str) -> PyResult<Score> {
-        self.scores
-            .iter()
-            .find(|(n, _)| n == name)
-            .map(|(_, s)| s.clone())
-            .ok_or_else(|| PyKeyError::new_err(name.to_owned()))
+    fn __getitem__<'py>(&self, py: Python<'py>, name: &str) -> PyResult<Bound<'py, PyAny>> {
+        match self.scores.iter().find(|(n, _)| n == name) {
+            Some((_, MetricScore::Text(s))) => Ok(Bound::new(py, s.clone())?.into_any()),
+            Some((_, MetricScore::Der(s))) => Ok(Bound::new(py, s.clone())?.into_any()),
+            None => Err(PyKeyError::new_err(name.to_owned())),
+        }
     }
 
     fn __contains__(&self, name: &Bound<'_, PyAny>) -> bool {
