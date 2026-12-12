@@ -49,13 +49,7 @@ fn py_to_json(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
         return Ok(Value::Bool(b.is_true()));
     }
     if obj.is_instance_of::<PyInt>() {
-        if let Ok(i) = obj.extract::<i64>() {
-            return Ok(i.into());
-        }
-        if let Ok(u) = obj.extract::<u64>() {
-            return Ok(u.into());
-        }
-        return Err(FormatError::new_err(format!("integer out of range: {obj}")));
+        return py_int_to_json(obj);
     }
     if let Ok(f) = obj.cast::<PyFloat>() {
         return Number::from_f64(f.value())
@@ -83,10 +77,9 @@ fn py_to_json(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
             .map(Value::Array);
     }
     // numpy の整数や小数は int や float の部分型ではないので、__index__ と __float__ で読む
+    // __index__ を持つ数は整数なので、i64 にも u64 にも収まらなければ float に丸めず FormatError にする
     if obj.hasattr("__index__")? {
-        if let Ok(i) = obj.extract::<i64>() {
-            return Ok(i.into());
-        }
+        return py_int_to_json(obj);
     }
     if obj.hasattr("__float__")? {
         if let Some(n) = obj.extract::<f64>().ok().and_then(Number::from_f64) {
@@ -97,6 +90,17 @@ fn py_to_json(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
         "cannot convert {} to JSON",
         obj.get_type().name()?
     )))
+}
+
+/// 整数を i64、u64 の順で読む。どちらにも収まらなければ `FormatError` にする。
+fn py_int_to_json(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
+    if let Ok(i) = obj.extract::<i64>() {
+        return Ok(i.into());
+    }
+    if let Ok(u) = obj.extract::<u64>() {
+        return Ok(u.into());
+    }
+    Err(FormatError::new_err(format!("integer out of range: {obj}")))
 }
 
 /// `evaluate` の ref や hyp を segment の列にする。
