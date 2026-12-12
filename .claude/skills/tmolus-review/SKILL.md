@@ -1,0 +1,43 @@
+---
+name: tmolus-review
+description: tmolus の pull request をレビューし、GitHub に日本語でコメントする。GitHub Actions の Claude PR Review workflow から呼ばれる。手元で「この PR をレビューして」と言われたときにも使う。
+---
+
+# tmolus の PR レビュー
+
+pull request の差分を読み、下の観点で問題を探して GitHub にコメントする。
+
+## 進め方
+
+1. `gh pr view <番号>` で PR の目的を読む
+2. `gh pr diff <番号>` で差分を読む。必要なら周辺のコードも読む
+3. 設計書 `docs/prd.html`（要件）と `docs/dd.html`（詳細設計）のうち、差分に関わる箇所を読む
+4. 下の「レビュー観点」で問題を探す
+5. 「コメントの書き方」に従って投稿する
+
+## レビュー観点
+
+### 共通
+
+- バグ・境界値・エラー処理の漏れ
+- セキュリティ上の問題
+- 性能上の問題（不要なコピー、計算量）
+- テストの不足。追加・変更した振る舞いにテストがあるか
+- 設計書（`docs/prd.html`, `docs/dd.html`）と食い違っていないか
+
+### Rust（`crates/`）
+
+- `unwrap()` / `expect()` / `panic!` をライブラリのコードで使っていないか。エラーは `tmolus-core` のエラー型で返す
+- 公開 API の変更が `tmolus-py` の binding と `python/tmolus/_tmolus.pyi` に反映されているか
+
+### Python（`python/`, `tests/python/`）
+
+- 型ヒントが `.pyi` と一致しているか
+
+## コメントの書き方
+
+- すべて日本語で書く
+- 重要度の高い指摘を優先する。細かい好みの指摘は控える
+- 特定の行への指摘は `mcp__github_inline_comment__create_inline_comment`（`confirmed: true` を付ける）で書く
+- 全体の所感は `gh pr comment` で 1 件だけ書く。問題が無ければその旨を短く書く
+- GitHub へのコメントだけを出力とし、レビュー本文をメッセージとして返さない
