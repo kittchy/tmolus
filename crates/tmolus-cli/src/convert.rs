@@ -3,10 +3,10 @@
 use std::path::PathBuf;
 
 use clap::ValueEnum;
-use tmolus::io::validate::{self, Side, Warning};
+use tmolus::io::validate::{self, Side};
 use tmolus::io::{self, Format};
 
-use crate::format_from_path;
+use crate::{format_from_path, warning_message};
 
 #[derive(Debug, clap::Args)]
 pub struct ConvertArgs {
@@ -53,26 +53,7 @@ pub fn run(args: &ConvertArgs) -> tmolus::Result<()> {
     let segments = io::read_as(&args.input, from)?;
     // ref か hyp かは convert では決まらない。Side は警告の文面にしか効かないので Reference を渡す
     for w in validate::validate(&segments, Side::Reference)? {
-        eprintln!("tmolus: warning: {}", warning_message(&w));
+        eprintln!("tmolus: warning: {}", warning_message(&w, false));
     }
     io::write_as(&args.output, &segments, to)
-}
-
-/// 警告の文面。convert には ref と hyp の区別が無いので、side を書かない。
-fn warning_message(w: &Warning) -> String {
-    match w {
-        Warning::SpeakerOverlap {
-            session_id,
-            speaker,
-            overlap,
-            ..
-        } => format!(
-            "session `{session_id}`: utterances of speaker `{speaker}` overlap for {}s",
-            overlap.as_secs_f64()
-        ),
-        Warning::SegmentOverlap { session_id, .. } => format!(
-            "session `{session_id}`: utterances overlap in time, so their order is ambiguous"
-        ),
-        Warning::MissingHypSession { .. } => w.to_string(),
-    }
 }
