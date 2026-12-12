@@ -1,5 +1,12 @@
 //! `tmolus score` を binary として動かし、出力と終了 code を確かめる。
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "テストの helper では失敗をその場で止めてよい"
+)]
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};

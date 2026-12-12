@@ -4,6 +4,9 @@
 //! 話者の対応（[`assign`]）、alignment（[`align`]）、指標の計算（[`metric`]）、
 //! 集計と出力（[`report`]）の順に流れる。session ごとに独立して計算する。
 
+// core は library として使われるので標準出力に書かない。警告は戻り値で返す
+#![deny(clippy::print_stdout, clippy::print_stderr)]
+
 pub mod align;
 pub mod assign;
 pub mod error;

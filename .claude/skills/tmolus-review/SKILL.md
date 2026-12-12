@@ -12,8 +12,9 @@ pull request の差分を読み、下の観点で問題を探して GitHub に�
 1. `gh pr view <番号>` で PR の目的を読む
 2. `gh pr diff <番号>` で差分を読む。必要なら周辺のコードも読む
 3. 設計書 `docs/prd.html`（要件）と `docs/dd.html`（詳細設計）のうち、差分に関わる箇所を読む
-4. 下の「レビュー観点」で問題を探す
-5. 「コメントの書き方」に従って投稿する
+4. Rust の差分があるときは `.claude/rules/rust.md`（Rust の規約）を読む
+5. 下の「レビュー観点」で問題を探す
+6. 「コメントの書き方」に従って投稿する
 
 ## レビュー観点
 
@@ -27,8 +28,7 @@ pull request の差分を読み、下の観点で問題を探して GitHub に�
 
 ### Rust（`crates/`）
 
-- `unwrap()` / `expect()` / `panic!` をライブラリのコードで使っていないか。エラーは `tmolus` crate（`crates/tmolus-core`）のエラー型で返す
-- 公開 API の変更が `tmolus-py` の binding と `python/tmolus/_tmolus.pyi` に反映されているか
+- `.claude/rules/rust.md` の規約に沿っているか。lint で止まる項目は CI に任せ、「守らせ方: review」の項目を重点的に見る
 
 ### Python（`python/`, `tests/python/`）
 

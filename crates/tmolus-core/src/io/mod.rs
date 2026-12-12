@@ -33,6 +33,10 @@ pub enum Format {
 
 impl Format {
     /// path の拡張子から形式を決める。`.json` で終わる file は SegLST として扱う。
+    ///
+    /// # Errors
+    ///
+    /// 拡張子が無いときと、知らない拡張子のときは [`Error::Format`] を返す。
     pub fn from_path(path: &Path) -> Result<Self> {
         let ext = path
             .extension()
@@ -72,6 +76,10 @@ impl FromStr for Format {
 }
 
 /// 文字列を指定の形式として読む。
+///
+/// # Errors
+///
+/// 形式どおりに読めないときと、まだ読めない形式のときは [`Error::Format`] を返す。
 pub fn parse(text: &str, format: Format) -> Result<Vec<Segment>> {
     match format {
         Format::SegLst => seglst::parse(text),
@@ -81,6 +89,10 @@ pub fn parse(text: &str, format: Format) -> Result<Vec<Segment>> {
 }
 
 /// segment の列を指定の形式の文字列にする。
+///
+/// # Errors
+///
+/// まだ書けない形式のときは [`Error::Format`] を返す。
 pub fn to_string(segments: &[Segment], format: Format) -> Result<String> {
     match format {
         Format::SegLst => Ok(seglst::to_string(segments)),
@@ -90,6 +102,10 @@ pub fn to_string(segments: &[Segment], format: Format) -> Result<String> {
 }
 
 /// SegLST と同じ形の JSON の配列を segment の列にする。検証はしない。
+///
+/// # Errors
+///
+/// 配列でないときと、segment の key や型が合わないときは [`Error::Format`] を返す。
 pub fn from_json(value: Value) -> Result<Vec<Segment>> {
     seglst::from_value(value)
 }
@@ -100,12 +116,21 @@ pub fn to_json(segments: &[Segment]) -> Value {
 }
 
 /// file を読む。形式は拡張子で決める。
+///
+/// # Errors
+///
+/// 拡張子から形式が決まらないとき、file が読めないとき、形式どおりに読めないときは
+/// [`Error::Format`] を返す。
 pub fn read(path: impl AsRef<Path>) -> Result<Vec<Segment>> {
     let path = path.as_ref();
     read_as(path, Format::from_path(path)?)
 }
 
 /// file を指定の形式として読む。拡張子は見ない。
+///
+/// # Errors
+///
+/// file が読めないときと、形式どおりに読めないときは [`Error::Format`] を返す。
 pub fn read_as(path: impl AsRef<Path>, format: Format) -> Result<Vec<Segment>> {
     let path = path.as_ref();
     let text = fs::read_to_string(path)
@@ -115,12 +140,21 @@ pub fn read_as(path: impl AsRef<Path>, format: Format) -> Result<Vec<Segment>> {
 }
 
 /// file に書く。形式は拡張子で決める。
+///
+/// # Errors
+///
+/// 拡張子から形式が決まらないとき、まだ書けない形式のとき、file に書けないときは
+/// [`Error::Format`] を返す。
 pub fn write(path: impl AsRef<Path>, segments: &[Segment]) -> Result<()> {
     let path = path.as_ref();
     write_as(path, segments, Format::from_path(path)?)
 }
 
 /// file に指定の形式で書く。
+///
+/// # Errors
+///
+/// まだ書けない形式のときと、file に書けないときは [`Error::Format`] を返す。
 pub fn write_as(path: impl AsRef<Path>, segments: &[Segment], format: Format) -> Result<()> {
     let path = path.as_ref();
     let text = to_string(segments, format)?;

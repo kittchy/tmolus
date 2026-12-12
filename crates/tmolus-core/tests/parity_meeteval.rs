@@ -4,6 +4,13 @@
 //! `tests/parity/meeteval-cpwer/expected.json`。
 //! 誤りの総数、ref の token 数、置換・削除・挿入の内訳、話者の対応を比べる。
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "テストの helper では失敗をその場で止めてよい"
+)]
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 

@@ -1,0 +1,4 @@
+# テストでは unwrap / expect / panic を使ってよい（#[test] 関数と #[cfg(test)] の中だけに効く）
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true

@@ -23,7 +23,11 @@ pub struct Requirements {
 }
 
 impl Requirements {
-    /// すべての segment が必要な key を持つか確かめる。足りなければ最初に見つけた key を返す。
+    /// すべての segment が必要な key を持つか確かめる。
+    ///
+    /// # Errors
+    ///
+    /// 足りない key があれば、最初に見つけた key を [`Error::MissingKey`] で返す。
     pub fn check(&self, metric: &str, segments: &[Segment]) -> Result<()> {
         for seg in segments {
             let missing = if self.speaker && seg.speaker.is_none() {
@@ -104,6 +108,10 @@ pub trait Metric: Send + Sync {
     fn signature(&self) -> String;
 
     /// 1 session を採点する
+    ///
+    /// # Errors
+    ///
+    /// 必要な key が無いときは [`Error::MissingKey`] を返す。ほかの error は実装ごとに決める。
     fn score(&self, ctx: &SessionContext<'_>) -> Result<SessionScore>;
 }
 
