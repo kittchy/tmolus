@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tmolus DD</title>
+<meta name="claude:search" content="tmolus の設計書（Design Doc）。音声認識と話者ダイアライゼーションの評価パッケージについて、指標の厳密な定義（WER/CER、cpWER、tcpWER、DER）、data model、算法、Python API、CLI、test、配布、segment label への拡張点を 1 ページにまとめている。図と表が中心の技術文書。PRD とは別資料。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* 設計: PRD と同じ見た目の技術文書。1 カラム、表と code と図が主役。色は灰青 + teal、意味色は S/D/I と可否のみ */
+:root{--bg:#f3f5f7;--surface:#fff;--ink:#17212b;--muted:#5a6775;--line:#d3dae1;--accent:#0a6b6b;--accent-soft:#dff0ef;
+--sub:#9a5a00;--sub-bg:#fbefd6;--del:#a8242f;--del-bg:#fbe3e4;--ins:#1c58b0;--ins-bg:#e0ebfb;
+--body:"IBM Plex Sans JP","Hiragino Sans","Yu Gothic",sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0f151b;--surface:#172029;--ink:#e5ecf2;--muted:#94a2b0;--line:#2a3641;--accent:#56c5c1;--accent-soft:#12383a;--sub:#f0b860;--sub-bg:#3a2c10;--del:#f2878f;--del-bg:#3d1a1e;--ins:#86b2f5;--ins-bg:#16294a}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0f151b;--surface:#172029;--ink:#e5ecf2;--muted:#94a2b0;--line:#2a3641;--accent:#56c5c1;--accent-soft:#12383a;--sub:#f0b860;--sub-bg:#3a2c10;--del:#f2878f;--del-bg:#3d1a1e;--ins:#86b2f5;--ins-bg:#16294a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.8}
+main{max-width:880px;margin:0 auto;padding:40px 20px 80px;display:flex;flex-direction:column;gap:48px}
+h1,h2,h3{text-wrap:balance;line-height:1.4;margin:0}
+h2{font-size:1.35rem;padding-bottom:8px;border-bottom:2px solid var(--ink)}
+h3{font-size:1.02rem;margin-top:8px}
+p{margin:0;max-width:40em}
+ul{margin:0;padding-left:1.3em;max-width:40em}
+section{display:flex;flex-direction:column;gap:16px}
+code,pre{font-family:var(--mono);font-size:.86em}
+code{background:var(--accent-soft);padding:1px 5px;border-radius:3px}
+pre{margin:0;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:14px 16px;overflow-x:auto;line-height:1.65}
+pre code{background:none;padding:0}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.9rem;background:var(--surface);font-variant-numeric:tabular-nums}
+th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top;line-height:1.6}
+th{font-weight:700;background:var(--accent-soft)}
+.muted{color:var(--muted)}
+.note{font-size:.88rem;color:var(--muted)}
+a{color:var(--accent)}
+a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.chip{display:inline-block;font-size:.75rem;font-weight:700;padding:1px 8px;border-radius:999px;border:1.5px solid var(--accent);color:var(--accent);white-space:nowrap}
+.chip.done{background:var(--accent);color:var(--surface)}
+.chip.open{border-color:var(--sub);color:var(--sub)}
+figure{margin:0;display:flex;flex-direction:column;gap:8px}
+figure svg{max-width:100%;height:auto;display:block;background:var(--surface);border:1px solid var(--line);border-radius:6px}
+figcaption{font-size:.88rem;color:var(--muted);max-width:40em}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+
+<style>
+header{display:flex;flex-direction:column;gap:12px}
+header h1{font-size:1.9rem}
+.kicker{font-family:var(--mono);font-size:.8rem;color:var(--muted)}
+.lead{font-size:1.05rem}
+</style>
+<header>
+  <div class="kicker">Design Doc v5 ・ 2026-12-12 ・ 対象は最初のリリース（WER/CER、cpWER、tcpWER、DER）</div>
+  <h1>tmolus DD</h1>
+  <p class="lead">tmolus をどう作るかを決める文書です。何を作るか、なぜ作るかは <a href="./prd.html">tmolus PRD</a> にあります。</p>
+  <p>既存ツールの挙動は、MeetEval 0.4.3、pyannote.metrics 4.3.0、jiwer 4.0.0 の source と sclite の公式 doc を読んで確かめました。確かめられなかった点は 15 章に書いています。</p>
+</header>
+
+<section id="open">
+  <h2>1. 決めてほしい点</h2>
+  <p>挙動が利用者から見える所で、判断が分かれるものです。U1〜U4 と U8〜U15 は決定済みです。U5〜U7 は私の提案で、異論がなければこのまま進めます。</p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th style="width:2.5em">#</th><th style="width:11em">論点</th><th>採る案</th><th>採らない案</th><th style="width:4.5em">状態</th></tr></thead>
+    <tbody>
+      <tr><td>U1</td><td>tcp 系の collar の既定値</td><td id="u1">既定値を置かない。tcp 系を選んだら <code>collar</code> は必須。MeetEval と同じ</td><td>既定を 5 秒にする（CHiME-7 の値）</td><td><span class="chip done" id="su1">決定</span></td></tr>
+      <tr><td>U2</td><td>CER での空白</td><td id="u2">option で切り替える。既定は数えない。<code>cer_space="count"</code> で空白も 1 文字として数える（jiwer の挙動）</td><td>どちらかに固定する</td><td><span class="chip done" id="su2">決定</span></td></tr>
+      <tr><td>U3</td><td>DER の collar の意味</td><td id="u3">境界を中心とした全幅の秒数。<code>0.5</code> は前後 0.25 秒ずつ（pyannote.metrics と同じ）。引数名は <code>der_collar_width</code></td><td>片側ぶんの秒数（md-eval と同じ）</td><td><span class="chip done" id="su3">決定</span></td></tr>
+      <tr><td>U4</td><td>segment label の置き場所</td><td id="u4"><code>labels</code> という key の下にまとめる</td><td>segment の直下に並べる</td><td><span class="chip done" id="su4">決定</span></td></tr>
+      <tr><td>U5</td><td>CER の 1 文字の単位</td><td>Unicode の code point。Python 製の既存ツールと数が合う</td><td>書記素（見た目の 1 文字）</td><td><span class="chip">提案</span></td></tr>
+      <tr><td>U6</td><td>ref が空のときの誤り率</td><td><code>None</code> を返し、件数だけ持つ。MeetEval と同じ</td><td>挿入数を返す（jiwer の挙動）</td><td><span class="chip">提案</span></td></tr>
+      <tr><td>U7</td><td>時刻の内部表現</td><td>整数のマイクロ秒。比較は有理数で厳密に行う</td><td>f64（倍精度浮動小数）</td><td><span class="chip">提案</span></td></tr>
+      <tr><td>U8</td><td>対応する Python の版</td><td>3.12 以上。3.10 は 2026 年 10 月にサポートが終わり、3.11 も 2027 年 10 月に終わる</td><td>3.11 以上</td><td><span class="chip done">決定</span></td></tr>
+      <tr><td>U9</td><td>責任の境界</td><td>SegLST を受け取って評価するところまで。表記ゆれは利用者が入力の前に揃える</td><td>日本語向けの正規化を本体か別 package で持つ</td><td><span class="chip done">決定</span></td></tr>
+      <tr><td>U10</td><td>DER の UEM</td><td>DER と同時に、任意の引数として対応する</td><td>後回し、または対応しない</td><td><span class="chip done">決定</span></td></tr>
+      <tr><td>U11</td><td>信頼区間の時期</td><td>時刻系の直後、HTML レポートの前に入れる</td><td>最後の段階</td><td><span class="chip done">決定</span></td></tr>
+      <tr><td>U12</td><td>数値の基準</td><td>MeetEval 0.4.3 に固定する。版を上げるときは差を確認してから決める</td><td>最新版に追従する</td><td><span class="chip done">決定</span></td></tr>
+      <tr><td>U13</td><td>単語単位の時刻</td><td>hyp や ref に単語の時刻があれば実測値を使い、無ければ推定する。時刻系の段階で対応する</td><td>推定だけにする</td><td><span class="chip done">決定</span></td></tr>
+      <tr><td>U14</td><td>使い方の入口</td><td>会議、発話単位の ASR、長い音声の ASR、話者分離だけ、の 4 つとも正面から扱う</td><td>会議だけを中心にする</td><td><span class="chip done">決定</span></td></tr>
+      <tr><td>U15</td><td>公開の形</td><td>個人の OSS。MIT と Apache-2.0 の併記。repo は最初のリリースで公開。名前は最小の機能が動いた時点で 0.0.1 を出して確保する</td><td>—</td><td><span class="chip done">決定</span></td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="layout">
+  <h2>2. 全体構成</h2>
+<pre><code>tmolus/
+├── Cargo.toml                 # workspace
+├── crates/
+│   ├── tmolus-core/         # 計算のすべて。Python にも CLI にも依存しない
+│   │   └── src/
+│   │       ├── model.rs       # Segment、Token、Time
+│   │       ├── io/            # seglst、jsonl、stm、rttm、ctm、lhotse
+│   │       ├── text/          # normalizer、tokenizer
+│   │       ├── align/         # Levenshtein、時刻制約つき Levenshtein
+│   │       ├── assign/        # 話者の対応（Hungarian 法）
+│   │       ├── metric/        # wer、cp、tcp、der、Metric trait
+│   │       └── report/        # 集計、signature、alignment の出力
+│   ├── tmolus-cli/          # command line（binary 名は tmolus）
+│   └── tmolus-py/           # PyO3 の binding
+├── python/tmolus/           # __init__.py、型 stub（.pyi）、py.typed
+├── tests/parity/              # 既存ツールの出力と突き合わせる data
+└── tools/gen_parity.py        # 突き合わせ用の期待値を作る script</code></pre>
+  <p>依存の向きは一方向です。<code>tmolus-cli</code> と <code>tmolus-py</code> が <code>tmolus-core</code> を使い、逆はありません。計算の実装は core に 1 つだけなので、Python と CLI で数値がずれません。</p>
+  <figure>
+    <div class="scroll">
+    <svg viewBox="0 0 700 150" role="img" aria-label="入力から結果までの 6 段の処理の流れ" style="min-width:620px;color:var(--ink)">
+      <defs><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+      <g fill="none" stroke="currentColor" stroke-width="1.2">
+        <rect x="10" y="40" width="96" height="56" rx="5"/><rect x="126" y="40" width="96" height="56" rx="5"/><rect x="242" y="40" width="96" height="56" rx="5"/>
+        <rect x="358" y="40" width="96" height="56" rx="5" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="2"/><rect x="474" y="40" width="96" height="56" rx="5" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="2"/><rect x="590" y="40" width="100" height="56" rx="5"/>
+      </g>
+      <g font-size="12" font-weight="700" fill="currentColor" text-anchor="middle">
+        <text x="58" y="64">読み込み</text><text x="174" y="64">正規化</text><text x="290" y="64">tokenize</text><text x="406" y="64">話者の対応</text><text x="522" y="64">alignment</text><text x="640" y="64">集計</text>
+      </g>
+      <g font-size="10.5" fill="currentColor" opacity=".75" text-anchor="middle">
+        <text x="58" y="82">形式の判定と検証</text><text x="174" y="82">nfkc か関数</text><text x="290" y="82">word / char</text><text x="406" y="82">cp 系のみ</text><text x="522" y="82">tcp は時刻つき</text><text x="640" y="82">件数と signature</text>
+      </g>
+      <g stroke="currentColor" stroke-width="1.3" marker-end="url(#a1)">
+        <line x1="106" y1="68" x2="124" y2="68"/><line x1="222" y1="68" x2="240" y2="68"/><line x1="338" y1="68" x2="356" y2="68"/><line x1="454" y1="68" x2="472" y2="68"/><line x1="570" y1="68" x2="588" y2="68"/>
+      </g>
+      <text x="10" y="24" font-size="11" fill="currentColor">session ごとに独立して流れる。session をまたぐ並列化はここで行う</text>
+      <text x="358" y="122" font-size="11" fill="currentColor">計算時間のほとんどはこの 2 段（7 章）</text>
+    </svg>
+    </div>
+    <figcaption>1 session の処理の流れです。DER は text を使わないので、正規化と tokenize を通らず、読み込みの後に時間軸の計算へ進みます。</figcaption>
+  </figure>
+</section>
+
+<section id="model">
+  <h2>3. data model</h2>
+<pre><code>pub struct Segment {
+    pub session_id: String,
+    pub speaker: Option&lt;String&gt;,
+    pub start_time: Option&lt;Time&gt;,
+    pub end_time: Option&lt;Time&gt;,
+    pub words: String,
+    pub labels: BTreeMap&lt;String, LabelValue&gt;,        // 14 章。最初のリリースでは保持するだけ
+    pub extra: serde_json::Map&lt;String, Value&gt;,       // 未知の key。捨てずに持つ
+}
+
+pub struct Time(i64);                                 // マイクロ秒
+
+pub struct Token {
+    pub id: u32,                                      // 文字列を数値にしたもの。比較を速くする
+    pub segment: u32,                                 // 元の segment の番号
+    pub span: Option&lt;Span&gt;,                           // 推定した時刻（tcp 系のみ）
+}
+
+pub enum Op { Match { r: u32, h: u32 }, Sub { r: u32, h: u32 }, Del { r: u32 }, Ins { h: u32 } }
+
+pub struct Counts { pub n: u64, pub sub: u64, pub del: u64, pub ins: u64 }</code></pre>
+  <p>token が元の segment の番号を持つ点が重要です。alignment の結果から「どの発話のどの文字が誤ったか」を引けます。CLI の表示、HTML レポート、将来の label 評価がすべてこれに乗ります。</p>
+  <h3>時刻は整数で持つ（U7）</h3>
+  <p>tcp 系は「区間が重なるか」の判定で結果が変わります。浮動小数だと、境界がちょうど一致する入力で判定が揺れます。MeetEval は Python の <code>Decimal</code> で時刻を持ち、この問題を避けています。</p>
+  <p>tmolus は時刻をマイクロ秒の整数で持ちます。segment を文字数で割った位置は分数になるので、分母と分子を掛け合わせて整数のまま大小を比べます。割り算をしないので誤差が出ません。</p>
+  <h3>読み込み時の検証</h3>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>条件</th><th>扱い</th></tr></thead>
+    <tbody>
+      <tr><td>選んだ指標に必要な key が無い</td><td>error。どの指標にどの key が足りないかを示す</td></tr>
+      <tr><td><code>end_time</code> が <code>start_time</code> より前</td><td>error</td></tr>
+      <tr><td>ref にある session が hyp に無い</td><td>hyp を空として採点し、警告を出す</td></tr>
+      <tr><td>hyp にしかない session</td><td>error（ref の指定漏れの可能性が高い）</td></tr>
+      <tr><td>同じ話者の発話どうしが時間で重なる</td><td>採点は続け、警告と重なりの秒数を結果に載せる</td></tr>
+      <tr><td>1 session の話者が 20 人を超える</td><td>error。MeetEval と同じ上限。入力の取り違えを疑う</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="text">
+  <h2>4. 正規化と tokenize</h2>
+  <h3>normalizer</h3>
+  <p>既定は <code>none</code>（何もしない）です。黙って text を書き換えると、何を測った数字か分からなくなるためです。選んだ名前は signature に出します。</p>
+  <p>tmolus の責任は SegLST を受け取って評価するところまでです（U9）。表記ゆれを揃える処理は持ちません。本体が持つのは、言語に依らない NFKC だけです。</p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th style="width:8em">名前</th><th>内容</th></tr></thead>
+    <tbody>
+      <tr><td><code>none</code></td><td>何もしない</td></tr>
+      <tr><td><code>nfkc</code></td><td>Unicode の NFKC 正規化。全角英数と半角カナを揃える</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>Python からは関数も渡せます。関数は core に入る前に全 segment へ適用します。signature には <code>norm=custom</code> と出します。</p>
+  <p class="note">MeetEval 付属の正規化は英語向けです。<code>lower,rm([^a-z0-9 ])</code> は日本語の文字をすべて消します。互換機能としては持ち込みません。</p>
+  <h3>tokenizer</h3>
+  <div class="scroll">
+  <table>
+    <thead><tr><th style="width:5em">単位</th><th>分け方</th><th>指標名</th></tr></thead>
+    <tbody>
+      <tr><td><code>word</code></td><td>空白で区切る。MeetEval と同じ</td><td><code>wer</code>、<code>cpwer</code>、<code>tcpwer</code></td></tr>
+      <tr><td><code>char</code></td><td>既定では空白を除き（U2）、code point ごとに分ける（U5）</td><td><code>cer</code>、<code>cpcer</code>、<code>tcpcer</code></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p><code>cer_space="count"</code> を指定すると、空白も 1 文字として数えます。jiwer と同じ挙動です。このとき signature は <code>tok=char+space</code> になります。</p>
+  <p>日本語の <code>wer</code> は、空白で分かち書きされた text を前提にします。形態素解析は tmolus に入れません。MeCab や Sudachi で分けてから渡してもらいます。</p>
+</section>
+
+<style>
+.def{background:var(--surface);border-left:4px solid var(--accent);padding:10px 14px;max-width:44em}
+.cmp td:nth-child(n+2){white-space:nowrap}
+</style>
+<section id="metrics">
+  <h2>5. 指標の定義</h2>
+  <h3>5.1 共通</h3>
+  <div class="def">誤り率 = (S + D + I) ÷ N。S は置換、D は削除、I は挿入の件数、N は ref の token 数。</div>
+  <ul>
+    <li>複数 session の合算は、件数を足してから割ります。session ごとの率の平均は使いません。</li>
+    <li>誤り率は 100% を超えることがあります。</li>
+    <li>N が 0 のとき、率は <code>None</code> です（U6）。件数は返します。</li>
+    <li>alignment の cost は S、D、I とも 1 です。MeetEval、jiwer と同じです。</li>
+  </ul>
+  <p>sclite は cost が違います（一致 0、挿入 3、削除 3、置換 4）。そのため sclite とは S / D / I の内訳が合わないことがあり、総数も一致しない場合がありえます。sclite は参考値として差を記録する対象にします。</p>
+  <h3>5.2 内訳は一意に決まらない</h3>
+  <p>誤りの総数は一意ですが、内訳は違います。ref「あい」と hyp「いあ」は、置換 2 回でも、削除 1 回と挿入 1 回でも総数 2 です。どちらを選ぶかは実装の規則しだいです。</p>
+  <p>MeetEval は cpWER の内訳を kaldialign から得ています。tmolus は同じ規則を実装して内訳まで合わせることを目標にします。合わせきれない場合、検証は総数と N の一致で行います。</p>
+  <h3>5.3 WER / CER</h3>
+  <p>session 内の発話を <code>start_time</code> の順に並べ、1 本につないで比べます。時刻が無ければ入力の順です。話者は見ません。</p>
+  <p class="note">MeetEval の同等の関数は、1 session に発話が 2 つ以上あると error にします。tmolus はつなぎます。発話が時間で重なる会議では並び順に意味がなくなるので、その場合は警告を出して cp 系を勧めます。</p>
+  <h3>5.4 cpWER / cpCER</h3>
+  <ol style="margin:0;padding-left:1.4em;max-width:40em">
+    <li>話者ごとに発話を <code>start_time</code> の順でつなぐ。</li>
+    <li>ref の話者と hyp の話者のすべての組について、誤りの総数を求める。</li>
+    <li>総数の合計が最小になる 1 対 1 の対応を選ぶ（Hungarian 法）。</li>
+    <li>人数が違うときは、足りない側に空の話者を補う。余った hyp の話者は全部が挿入、余った ref の話者は全部が削除になる。</li>
+  </ol>
+  <p>結果には、選ばれた対応表と、余った話者の数も載せます。</p>
+  <h3>5.5 tcpWER / tcpCER</h3>
+  <p>cpWER に「時刻が離れた token どうしは対応させない」という制約を足したものです。発話の中の token の時刻は与えられないので、次の方法で推定します。MeetEval の既定と同じです。</p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th style="width:4em">側</th><th>token の時刻</th></tr></thead>
+    <tbody>
+      <tr><td>ref</td><td>発話の区間を、token の文字数に比例して分けた区間</td></tr>
+      <tr><td>hyp</td><td>同じ方法で分けた区間の中心の 1 点。そこから前後に collar 秒だけ広げる</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>入力に単語単位の時刻があるときは、推定せずにその値を使います（U13）。SegLST の <code>words</code>、<code>start_time</code>、<code>end_time</code> を同じ長さの list にした形で受けます。MeetEval が扱う形と同じです。このとき signature に <code>timing=word</code> と出します。</p>
+  <div class="def">ref の token と hyp の token は、ref の区間と hyp の範囲が重なるときだけ、一致または置換として対応できる。端がちょうど接するだけの場合は重なりと見なさない。削除と挿入は常に選べる。</div>
+  <figure>
+    <div class="scroll">
+    <svg viewBox="0 0 700 210" role="img" aria-label="ref の token の区間と、hyp の token の点を collar で広げた範囲が重なれば対応でき、重ならなければ対応できない" style="min-width:600px;color:var(--ink)">
+      <g font-size="12" fill="currentColor">
+        <text x="14" y="58">ref「き」</text><text x="14" y="100">hyp「き」</text><text x="14" y="158">hyp「き」</text>
+        <text x="14" y="24" font-weight="700">時間 →</text>
+      </g>
+      <line x1="90" y1="186" x2="680" y2="186" stroke="currentColor" stroke-width="1"/>
+      <g font-size="10.5" fill="currentColor" text-anchor="middle" opacity=".75">
+        <text x="110" y="202">0</text><text x="210" y="202">2</text><text x="310" y="202">4</text><text x="410" y="202">6</text><text x="510" y="202">8</text><text x="610" y="202">10</text>
+      </g>
+      <g stroke="currentColor" stroke-width="1" opacity=".25">
+        <line x1="110" y1="34" x2="110" y2="186"/><line x1="210" y1="34" x2="210" y2="186"/><line x1="310" y1="34" x2="310" y2="186"/><line x1="410" y1="34" x2="410" y2="186"/><line x1="510" y1="34" x2="510" y2="186"/><line x1="610" y1="34" x2="610" y2="186"/>
+      </g>
+      <rect x="110" y="44" width="50" height="20" fill="currentColor" opacity=".85"/>
+      <text x="170" y="59" font-size="11" fill="currentColor">区間 0〜1 秒</text>
+      <line x1="172.5" y1="96" x2="672.5" y2="96" stroke="var(--accent)" stroke-width="3"/>
+      <circle cx="422.5" cy="96" r="5" fill="var(--accent)"/>
+      <text x="360" y="86" font-size="11" fill="currentColor">点 6.25 秒、collar 5 秒 → 範囲 1.25〜11.25 秒</text>
+      <text x="172" y="120" font-size="11" fill="var(--del)" font-weight="700">ref の区間（〜1 秒）に届かない → 対応できない</text>
+      <line x1="97.5" y1="154" x2="297.5" y2="154" stroke="var(--accent)" stroke-width="3"/>
+      <circle cx="197.5" cy="154" r="5" fill="var(--accent)"/>
+      <text x="306" y="150" font-size="11" fill="currentColor">点 1.75 秒、collar 2 秒 → 範囲 −0.25〜3.75 秒</text>
+      <text x="306" y="168" font-size="11" fill="var(--accent)" font-weight="700">ref の区間と重なる → 対応できる</text>
+    </svg>
+    </div>
+    <figcaption>黒い帯が ref の token の区間、丸が hyp の token の点、線が collar で広げた範囲です。重なりがあるときだけ、2 つの token を一致または置換として結べます。</figcaption>
+  </figure>
+  <p>計算例です。ref は 0〜4 秒の「きょうは」、hyp は 6〜8 秒の「きょうは」とします。文字は全部合っていますが、時刻が 6 秒ずれています。</p>
+  <div class="scroll">
+  <table class="cmp">
+    <thead><tr><th>指標</th><th>誤り</th><th>誤り率</th><th style="white-space:normal">理由</th></tr></thead>
+    <tbody>
+      <tr><td>cpCER</td><td>0</td><td>0%</td><td style="white-space:normal">時刻を見ない</td></tr>
+      <tr><td>tcpCER、collar 5 秒</td><td>2</td><td>50%</td><td style="white-space:normal">ref の先頭の「き」だけがどの hyp にも届かない。削除 1 と挿入 1</td></tr>
+      <tr><td>tcpCER、collar 1 秒</td><td>8</td><td>200%</td><td style="white-space:normal">どの組も重ならない。削除 4 と挿入 4</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <h3>5.6 DER</h3>
+  <div class="def">DER = (miss + false alarm + confusion) ÷ ref の発話時間の合計。どれも「話者 × 秒」で数える。2 人が同時に話した 1 秒は 2 秒ぶんになる。</div>
+  <p>各時点で、ref で話している人数を R、hyp で話している人数を H、対応が合っている人数を C とします。</p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th style="width:8em">成分</th><th>その時点の量</th><th>意味</th></tr></thead>
+    <tbody>
+      <tr><td>miss</td><td>max(0, R − H)</td><td>話しているのに検出されなかった</td></tr>
+      <tr><td>false alarm</td><td>max(0, H − R)</td><td>話していないのに検出された</td></tr>
+      <tr><td>confusion</td><td>min(R, H) − C</td><td>検出はされたが、別の話者とされた</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <ul>
+    <li>話者の対応は、重なった時間の合計が最大になる 1 対 1 の対応です（Hungarian 法）。pyannote.metrics と同じです。</li>
+    <li>時間は frame に区切りません。発話の端を順にたどり、区間ごとに厳密に足します。</li>
+    <li>既定は collar 0、重なった発話も採点する、です。MeetEval の wrapper と pyannote.metrics の既定と同じです。</li>
+    <li><code>uem</code> に評価区間を渡すと、その区間だけを採点します（U10）。UEM の file か、session ごとの区間の list を受けます。無ければ、ref と hyp の発話がある範囲の全体を採点します。</li>
+    <li><code>der_overlap="exclude"</code> で、ref で 2 人以上が話す区間を採点から外します。md-eval の <code>-1</code> に当たります。</li>
+  </ul>
+  <h3>collar の意味はツールで 2 倍違う（U3）</h3>
+  <figure>
+    <div class="scroll">
+    <svg viewBox="0 0 770 150" role="img" aria-label="同じ collar 0.25 でも md-eval は境界の前後 0.25 秒ずつ計 0.5 秒を外し、pyannote.metrics は前後 0.125 秒ずつ計 0.25 秒を外す" style="min-width:600px;color:var(--ink)">
+      <g font-size="12" fill="currentColor">
+        <text x="14" y="52">md-eval</text><text x="14" y="68" font-size="10.5" opacity=".75">-c 0.25</text>
+        <text x="14" y="108">pyannote.metrics</text><text x="14" y="124" font-size="10.5" opacity=".75">collar=0.25</text>
+      </g>
+      <line x1="400" y1="20" x2="400" y2="138" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 3"/>
+      <text x="400" y="14" font-size="11" fill="currentColor" text-anchor="middle">ref の発話の境界</text>
+      <rect x="280" y="42" width="240" height="22" fill="var(--sub-bg)" stroke="var(--sub)" stroke-width="1.5"/>
+      <text x="530" y="58" font-size="11" fill="currentColor">前後 0.25 秒ずつ。幅 0.5 秒を外す</text>
+      <rect x="340" y="98" width="120" height="22" fill="var(--sub-bg)" stroke="var(--sub)" stroke-width="1.5"/>
+      <text x="470" y="114" font-size="11" fill="currentColor">前後 0.125 秒ずつ。幅 0.25 秒を外す</text>
+    </svg>
+    </div>
+    <figcaption>同じ「collar 0.25」でも、採点から外れる幅が 2 倍違います。pyannote.metrics で <code>collar=0.5</code> と書くと、md-eval の <code>-c 0.25</code> と同じになります。</figcaption>
+  </figure>
+  <p>tmolus は pyannote.metrics の意味（全幅の秒数）を採ります。md-eval や論文の「collar 0.25」を再現するときは <code>der_collar_width=0.5</code> と書きます。</p>
+  <p>読み違いを防ぐため、signature には全幅と片側の両方を出します（例: <code>collar=0.50s(±0.25s)</code>）。README にも同じ対応表を載せます。</p>
+  <p>計算例です。ref は A が 0〜10 秒、B が 10〜20 秒。hyp は X が 0〜12 秒、Y が 12〜18 秒とします。対応は A と X、B と Y です。</p>
+  <div class="scroll">
+  <table class="cmp">
+    <thead><tr><th>設定</th><th>ref の合計</th><th>confusion</th><th>miss</th><th>DER</th></tr></thead>
+    <tbody>
+      <tr><td>collar 0</td><td>20.0 秒</td><td>2.0 秒（10〜12 秒）</td><td>2.0 秒（18〜20 秒）</td><td>20.0%</td></tr>
+      <tr><td>collar 0.5 秒（前後 0.25 秒ずつ）</td><td>19.0 秒</td><td>1.75 秒</td><td>1.75 秒</td><td>18.4%</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <h3>5.7 signature</h3>
+<pre><code>tcpCER | tok=char | norm=nfkc | collar=5.0s | tmolus 0.1.0
+DER    | collar=0.50s(±0.25s) | overlap=include | tmolus 0.1.0</code></pre>
+  <p>項目の順は固定します。結果に影響する設定は、既定値のままでも必ず出します。</p>
+</section>
+
+<section id="py">
+  <h2>6. Python API</h2>
+<pre><code>def load(path, *, format=None) -&gt; Segments
+def evaluate(ref, hyp, *, metrics, normalizer="none", collar=None, cer_space="ignore",
+             der_collar_width=0.0, der_overlap="include", uem=None, jobs=None) -&gt; Result
+def align(ref, hyp, *, metric, normalizer="none", collar=None) -&gt; list[Alignment]
+def wer(ref, hyp, *, normalizer="none") -&gt; Score      # 文字列か文字列の list
+def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></pre>
+  <p><code>collar</code> は tcp 系の指標を選んだときだけ必須です（U1）。指定がなければ <code>ConfigError</code> にします。<code>der_collar_width</code> は全幅の秒数です（U3）。</p>
+  <h3>4 つの使い方</h3>
+  <div class="scroll">
+  <table>
+    <thead><tr><th style="width:11em">使い方</th><th>入力</th><th>呼び方</th></tr></thead>
+    <tbody>
+      <tr><td>長い会議</td><td>話者と時刻つきの SegLST</td><td><code>evaluate(ref, hyp, metrics=["cpcer", "tcpcer", "der"], collar=5)</code></td></tr>
+      <tr><td>発話単位の ASR</td><td>1 発話を 1 session とした SegLST。または id と文字列の対応</td><td><code>evaluate(ref, hyp, metrics=["cer"])</code>。<code>ref</code> と <code>hyp</code> に <code>{"utt1": "…"}</code> の dict も渡せる</td></tr>
+      <tr><td>長い音声の ASR</td><td>話者なしの SegLST</td><td><code>evaluate(ref, hyp, metrics=["cer"])</code></td></tr>
+      <tr><td>話者分離だけ</td><td>text なしの SegLST、または RTTM</td><td><code>evaluate(ref, hyp, metrics=["der"], uem="ref.uem")</code></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>発話単位では、結果の <code>sessions</code> がそのまま発話ごとの内訳になります。</p>
+  <p><code>ref</code> と <code>hyp</code> には、file の path、<code>Segments</code>、<code>list[dict]</code> のどれでも渡せます。</p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th style="width:7em">型</th><th>中身</th></tr></thead>
+    <tbody>
+      <tr><td><code>Score</code></td><td><code>rate</code>、<code>errors</code>、<code>n</code>、<code>substitutions</code>、<code>deletions</code>、<code>insertions</code>、<code>signature</code>。cp 系は <code>assignment</code>（話者の対応表）も持つ</td></tr>
+      <tr><td><code>DerScore</code></td><td><code>rate</code>、<code>miss</code>、<code>false_alarm</code>、<code>confusion</code>、<code>total</code>（秒）、<code>signature</code></td></tr>
+      <tr><td><code>Result</code></td><td><code>result["tcpcer"]</code> で全体の値。<code>result.sessions</code> で session ごとの内訳。<code>to_dict()</code>、<code>to_json()</code></td></tr>
+      <tr><td><code>Alignment</code></td><td>8 章の形式。<code>session_id</code>、<code>ops</code>、<code>assignment</code></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <ul>
+    <li>計算中は GIL（Python の全体 lock）を手放します。他の thread を止めません。</li>
+    <li><code>jobs</code> は並列数です。既定は CPU の core 数です。</li>
+    <li>例外は <code>KikurageError</code> を親に、<code>FormatError</code>（file が読めない）、<code>MissingKeyError</code>（key が足りない）、<code>ConfigError</code>（引数の組み合わせが不正）の 3 つです。</li>
+    <li>型 stub を同梱します。editor の補完と型検査が効きます。</li>
+  </ul>
+</section>
+
+<section id="perf">
+  <h2>7. 算法と性能</h2>
+  <h3>長い session の CER が重い</h3>
+  <p>1 時間の会議は 2〜3 万文字になります。素直な動的計画法は ref と hyp の長さの積ぶんの表を作るので、3 万 × 3 万で 9 億マスです。誤りの位置まで求めるには表を残す必要があり、1 マス 1 byte でも約 900 MB になります。</p>
+  <p>対策は、表の対角線の近くだけを計算する方法です（Ukkonen の帯つき計算）。計算量は「長さ × 誤りの数」に比例します。誤り率 10% なら 10 分の 1 ほどで済みます。帯の幅は小さく始め、足りなければ倍にします。</p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th style="width:9em">場面</th><th>方法</th></tr></thead>
+    <tbody>
+      <tr><td>総数だけ要る</td><td>帯つき計算。表は 2 行ぶんだけ持つ。cp 系の話者の総当たりはここ</td></tr>
+      <tr><td>誤りの位置も要る</td><td>帯の中だけ向きを記録する。選ばれた話者の対応についてだけ行う</td></tr>
+      <tr><td>tcp 系</td><td>時刻の制約が帯の役目をする。collar の範囲の外は計算しない</td></tr>
+      <tr><td>話者の対応</td><td>ref 話者 × hyp 話者の組を並列に計算し、Hungarian 法で選ぶ</td></tr>
+      <tr><td>DER</td><td>発話の端を時刻順にたどる。発話数にほぼ比例する</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>token は文字列のまま比べません。読み込み時に数値の id に置き換え、整数の比較にします。</p>
+  <p class="note">速度の目標値は置きません。MeetEval と同じ data で測り、結果を README に載せます。測る前に「何倍速い」とは書きません。</p>
+</section>
+
+<section id="align-json">
+  <h2>8. alignment の出力形式</h2>
+  <p>CLI の色つき表示と、後で作る HTML レポートが共通で読む形式です。</p>
+<pre><code>{
+  "session_id": "mtg-001",
+  "metric": "cpcer",
+  "signature": "cpCER | tok=char | norm=none | tmolus 0.1.0",
+  "assignment": {"A": "A", "B": "B"},
+  "ops": [
+    {"op": "match", "ref": [0, 7],  "hyp": [0, 7]},
+    {"op": "ins",                   "hyp": [0, 8]},
+    {"op": "sub",   "ref": [1, 8],  "hyp": [1, 8]},
+    {"op": "del",   "ref": [2, 0]}
+  ]
+}</code></pre>
+  <p><code>[0, 7]</code> は「0 番目の segment の 7 番目の token」です。元の segment に戻れるので、表示側は発話の時刻、話者、追加の key を自由に引けます。</p>
+</section>
+
+<section id="cli">
+  <h2>9. CLI</h2>
+<pre><code>tmolus score   &lt;ref&gt; &lt;hyp&gt; --metrics cer,tcpcer,der [--collar 5] [--normalizer nfkc]
+                              [--cer-space count] [--der-collar-width 0.5] [--der-overlap exclude]
+                              [--per-session] [--format table|json]
+tmolus align   &lt;ref&gt; &lt;hyp&gt; --metric cpcer [--session ID] [--only-errors]
+                              [--color auto|always|never] [--format text|json]
+tmolus convert &lt;in&gt; &lt;out&gt;  [--from FORMAT] [--to FORMAT]</code></pre>
+  <ul>
+    <li>色は端末に出すときだけ付けます。pipe や file への出力では付けません。環境変数 <code>NO_COLOR</code> があれば付けません。</li>
+    <li>色が無くても読めるよう、記号を併用します。<code>[a→b]</code> が置換、<code>[-a-]</code> が削除、<code>{+a+}</code> が挿入です。</li>
+    <li>終了 code は、成功が 0、実行時の error が 1、引数の誤りが 2 です。</li>
+    <li>形式は拡張子で決めます。<code>.seglst.json</code>、<code>.jsonl</code>、<code>.stm</code>、<code>.rttm</code>、<code>.ctm</code> です。</li>
+  </ul>
+</section>
+
+<section id="test">
+  <h2>10. test</h2>
+  <div class="scroll">
+  <table>
+    <thead><tr><th style="width:8em">種類</th><th>内容</th></tr></thead>
+    <tbody>
+      <tr><td>単体</td><td>5 章の計算例をそのまま test にする。空の入力、話者 1 人、人数違いなどの境界も含める</td></tr>
+      <tr><td>性質</td><td>乱数で作った入力で、成り立つべき関係を確かめる。例: cpWER は話者の名前を入れ替えても変わらない。collar を広げると tcpWER は増えない</td></tr>
+      <tr><td>突き合わせ</td><td>既存ツールの出力と件数を比べる（下の表）</td></tr>
+      <tr><td>fuzz</td><td>壊れた file を読ませても落ちないことを確かめる</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>指標</th><th>相手</th><th>一致を求めるもの</th></tr></thead>
+    <tbody>
+      <tr><td>WER / CER</td><td>jiwer 4.0.0</td><td>総数と N。CER は <code>cer_space="count"</code> で比べる</td></tr>
+      <tr><td>cpWER、tcpWER</td><td>MeetEval 0.4.3</td><td>総数、N、話者の対応。内訳は 5.2 のとおり</td></tr>
+      <tr><td>DER</td><td>pyannote.metrics 4.3.0、md-eval</td><td>miss、false alarm、confusion、合計の秒数</td></tr>
+      <tr><td>WER</td><td>sclite</td><td>差を記録するだけ。一致は求めない</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>期待値は <code>tools/gen_parity.py</code> で作り、JSON として repo に入れます。CI は JSON と比べるだけなので、CI に MeetEval を入れる必要がありません。相手の版は固定します（U12）。版を上げるときは、期待値を作り直して差を確認してから決めます。</p>
+  <p class="note">検証用の data は、自作のものと、license が明確な公開 data だけを使います。MeetEval の <code>example_files</code>（MIT）が候補です。</p>
+</section>
+
+<section id="dist">
+  <h2>11. build と配布</h2>
+  <div class="scroll">
+  <table>
+    <thead><tr><th style="width:8em">項目</th><th>内容</th></tr></thead>
+    <tbody>
+      <tr><td>Python</td><td>maturin で build する。abi3 の wheel を 1 platform につき 1 つ作る。Python 3.12 以上（U8）</td></tr>
+      <tr><td>platform</td><td>Linux（x86_64、aarch64。glibc と musl）、macOS（arm64、x86_64）、Windows（x86_64）</td></tr>
+      <tr><td>必須依存</td><td>0 個</td></tr>
+      <tr><td>任意依存</td><td><code>tmolus[pandas]</code>、<code>tmolus[polars]</code>。結果を表に変換する機能だけが使う</td></tr>
+      <tr><td>Rust</td><td>core と CLI を crates.io に出す。CLI の binary は GitHub Releases にも置く</td></tr>
+      <tr><td>CI</td><td>GitHub Actions。push ごとに test、tag で wheel を build して公開する</td></tr>
+      <tr><td>license</td><td>MIT と Apache-2.0 の併記（U15）</td></tr>
+      <tr><td>公開</td><td>repo は最初のリリースで公開する。WER/CER が動いた時点で 0.0.1 を出して名前を確保する</td></tr>
+      <tr><td>版</td><td>workspace 全体で 1 つの版番号。指標の数値が変わる変更は、0.x の間は minor を上げる</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="ci">
+  <h2>12. 信頼区間</h2>
+  <p>時刻系の次に作ります（U11）。2 つのモデルの差が偶然の範囲かどうかを示します。</p>
+  <ul>
+    <li>方法は bootstrap です。session を重複ありで選び直し、誤り率を計算し直すことを繰り返します。</li>
+    <li>選び直す単位は session です。発話単位の評価では、1 発話が 1 session なので発話が単位になります。</li>
+    <li>alignment は 1 回だけ計算します。繰り返すのは session ごとの件数の足し合わせだけなので、軽い処理です。</li>
+    <li>2 つのモデルを比べるときは、同じ session の組で差を取ります（対応のある bootstrap）。</li>
+    <li>結果には、区間、繰り返しの回数、乱数の種を載せます。種を固定すれば同じ区間が出ます。</li>
+  </ul>
+  <p class="note">session が少ないと区間は広くなります。session が 1 つしかないときは計算せず、その旨を返します。</p>
+</section>
+
+<section id="ext">
+  <h2>13. 拡張の入口</h2>
+  <p>指標は共通の trait を実装します。新しい指標は、この trait の実装を 1 つ足すだけで入ります。</p>
+<pre><code>pub trait Metric {
+    fn name(&amp;self) -&gt; &amp;str;
+    fn requires(&amp;self) -&gt; Requirements;                        // 必要な key
+    fn score(&amp;self, ctx: &amp;SessionContext) -&gt; Result&lt;SessionScore&gt;;
+}</code></pre>
+  <p><code>SessionContext</code> は 1 session ぶんの segment、token、話者の対応、alignment を持ちます。同じ alignment を複数の指標が使うとき、計算は 1 回です。</p>
+</section>
+
+<style>
+.flow td:first-child{font-weight:700;background:var(--accent-soft)}
+</style>
+<section id="labels">
+  <h2>14. segment label への備え</h2>
+  <p>感情、疑問、フィラー、話題などの label を segment に付け、将来それを採点できるようにします。最初のリリースでは採点しません。形式と内部構造だけを先に決めます。</p>
+  <h3>形式（U4）</h3>
+<pre><code>{"session_id": "mtg-001", "speaker": "A",
+ "start_time": 12.30, "end_time": 15.82,
+ "words": "えっと来週の定例って何時からでしたっけ",
+ "labels": {
+   "emotion": "neutral",
+   "dialog_act": "question",
+   "topic": ["schedule", "time"],
+   "filler": true
+ }}</code></pre>
+  <ul>
+    <li>値は、文字列、文字列の list（複数 label）、真偽値、数値のどれかです。</li>
+    <li>label の名前と値の種類は自由です。tmolus は決めません。</li>
+    <li>SegLST は追加の key を許すので、この file は MeetEval でもそのまま読めます。</li>
+    <li><code>labels</code> の下にまとめる理由は、SegLST が将来足す key と名前がぶつからないようにするためです。</li>
+  </ul>
+  <h3>難しいのは「どの発話とどの発話を比べるか」</h3>
+  <p>hyp の発話の切れ目は ref と一致しません。label を比べる相手の決め方が 3 通りあり、どれも今回作る部品の上に載ります。</p>
+  <div class="scroll">
+  <table class="flow">
+    <thead><tr><th style="width:8em">方法</th><th>相手の決め方</th><th>使う部品</th><th>向く label</th></tr></thead>
+    <tbody>
+      <tr><td>token 経由</td><td>label を token に写し、alignment で結ばれた token の組で一致を数える</td><td>cp 系、tcp 系の alignment（8 章）</td><td>疑問、フィラー、話題。内容に付く label</td></tr>
+      <tr><td>時間経由</td><td>label の値を「話者」のように扱い、重なった秒数で一致を数える</td><td>DER の時間軸の計算</td><td>感情。text が無くても付く label</td></tr>
+      <tr><td>id 経由</td><td>ref と同じ切れ目で hyp を作り、発話の id で突き合わせる</td><td>読み込みと集計だけ</td><td>分類器だけを評価したいとき</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <h3>今回の設計に入れておくこと</h3>
+  <ul>
+    <li><code>Segment</code> に <code>labels</code> を持たせる。読み書きと変換で落とさない。</li>
+    <li>token が元の segment の番号を持つ（3 章）。token 経由の方法の前提です。</li>
+    <li>alignment の出力に segment の番号を残す（8 章）。</li>
+    <li>DER の時間軸の計算を、話者に限らない「class の重なり」の関数として書く。</li>
+    <li>指標を <code>Metric</code> trait にする（13 章）。label の指標を後から足せます。</li>
+    <li>id 経由のために、任意の key <code>segment_id</code> を予約する。</li>
+  </ul>
+  <p class="note">採点の式（正解率、F1、混同行列のどれを出すか）と、音声認識の誤りと label の誤りをどう切り分けるかは、研究の主題そのものなので、ここでは決めません。</p>
+</section>
+
+<section id="unverified">
+  <h2>15. 確かめられなかった点</h2>
+  <ul>
+    <li>md-eval の script 本体は取得できませんでした。collar の意味と <code>-1</code> の挙動は、MeetEval の wrapper の source と issue、論文の記述で裏を取っています。UEM が無いときに md-eval が採点する範囲は未確認です。突き合わせ test で確かめます。</li>
+    <li>kaldialign が内訳を選ぶ規則（5.2）は未調査です。実装の最初に調べます。</li>
+    <li>帯つき計算の効果（7 章）は未計測です。</li>
+    <li>CTM と Lhotse の読み込みの細部は、この文書では決めていません。時刻系の実装に入る前に追記します。</li>
+  </ul>
+</section>
+
+</main>
+</body>
+</html>

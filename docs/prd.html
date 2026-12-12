@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tmolus PRD</title>
+<meta name="claude:search" content="tmolus の PRD（要求と方針をまとめた文書）。Rust で実装し Python から呼べる、音声認識（ASR）と話者ダイアライゼーションの評価パッケージの設計書。既存ツール（MeetEval、pyannote.metrics、sclite など）の現状、指標の体系、SegLST 互換のデータ形式、Python API と CLI、アーキテクチャ図、定性評価レポート、名前候補、進め方を 1 ページにまとめている。読みもの形式の技術設計ドキュメント。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* 設計: 技術設計書。1 カラム、表と図を主役にする。色は紙の灰青 + 深い teal 1 色、S/D/I だけ意味色を持つ */
+:root{--bg:#f3f5f7;--surface:#fff;--ink:#17212b;--muted:#5a6775;--line:#d3dae1;--accent:#0a6b6b;--accent-soft:#dff0ef;
+--sub:#9a5a00;--sub-bg:#fbefd6;--del:#a8242f;--del-bg:#fbe3e4;--ins:#1c58b0;--ins-bg:#e0ebfb;
+--body:"IBM Plex Sans JP","Hiragino Sans","Yu Gothic",sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0f151b;--surface:#172029;--ink:#e5ecf2;--muted:#94a2b0;--line:#2a3641;--accent:#56c5c1;--accent-soft:#12383a;--sub:#f0b860;--sub-bg:#3a2c10;--del:#f2878f;--del-bg:#3d1a1e;--ins:#86b2f5;--ins-bg:#16294a}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0f151b;--surface:#172029;--ink:#e5ecf2;--muted:#94a2b0;--line:#2a3641;--accent:#56c5c1;--accent-soft:#12383a;--sub:#f0b860;--sub-bg:#3a2c10;--del:#f2878f;--del-bg:#3d1a1e;--ins:#86b2f5;--ins-bg:#16294a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.8}
+main{max-width:860px;margin:0 auto;padding:40px 20px 80px;display:flex;flex-direction:column;gap:48px}
+h1,h2,h3{text-wrap:balance;line-height:1.4;margin:0}
+h2{font-size:1.35rem;padding-bottom:8px;border-bottom:2px solid var(--ink)}
+h3{font-size:1.02rem;margin-top:8px}
+p{margin:0;max-width:40em}
+section{display:flex;flex-direction:column;gap:16px}
+code,pre{font-family:var(--mono);font-size:.86em}
+code{background:var(--accent-soft);padding:1px 5px;border-radius:3px}
+pre{margin:0;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:14px 16px;overflow-x:auto;line-height:1.65}
+pre code{background:none;padding:0}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.9rem;background:var(--surface);font-variant-numeric:tabular-nums}
+th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top;line-height:1.6}
+th{font-weight:700;background:var(--accent-soft)}
+.muted{color:var(--muted)}
+.note{font-size:.88rem;color:var(--muted)}
+a{color:var(--accent)}
+a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+
+<style>
+header{display:flex;flex-direction:column;gap:12px}
+header h1{font-size:1.9rem;letter-spacing:.01em}
+.kicker{font-family:var(--mono);font-size:.8rem;color:var(--muted)}
+.lead{font-size:1.05rem}
+</style>
+<header>
+  <div class="kicker">PRD v8 ・ 2026-12-12</div>
+  <h1>tmolus PRD</h1>
+  <p class="lead">tmolus（トモーロス）は、音声認識と話者ダイアライゼーションを、定量と定性の両方で評価する OSS です。core を Rust で書き、Python から <code>uv add</code> だけで使える形にします。</p>
+  <p>この文書は何を作るか、なぜ作るかをまとめた PRD です。どう作るかは <a href="./dd.html">tmolus DD</a> に分けました。</p>
+</header>
+
+<style>
+.chip{display:inline-block;font-size:.75rem;font-weight:700;padding:1px 8px;border-radius:999px;border:1.5px solid var(--accent);color:var(--accent);white-space:nowrap}
+.chip.done{background:var(--accent);color:var(--surface)}
+.chip.open{border-color:var(--sub);color:var(--sub)}
+</style>
+
+<style>
+.axis td:first-child{font-weight:700;background:var(--accent-soft)}
+.cell-new{font-family:var(--mono);font-size:.88em}
+.later{color:var(--muted)}
+</style>
+
+<style>
+figure{margin:0;display:flex;flex-direction:column;gap:8px}
+figure svg{max-width:100%;height:auto;display:block;background:var(--surface);border:1px solid var(--line);border-radius:6px}
+figcaption{font-size:.88rem;color:var(--muted);max-width:40em}
+</style>
+
+<style>
+.mock.term pre{border:0;padding:0;background:none}
+.mock{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:14px 16px;display:flex;flex-direction:column;gap:10px;font-size:.95rem}
+.mock .row{display:grid;grid-template-columns:3.2em 2.6em 1fr;gap:8px;align-items:baseline}
+.mock .who{font-family:var(--mono);font-size:.8rem;color:var(--muted)}
+.mock .spk{font-weight:700}
+.tok-s{background:var(--sub-bg);color:var(--sub);text-decoration:underline wavy;text-underline-offset:3px}
+.tok-d{background:var(--del-bg);color:var(--del);text-decoration:line-through}
+.tok-i{background:var(--ins-bg);color:var(--ins);font-weight:700}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:.82rem}
+.legend span{padding:0 6px;border-radius:3px}
+.tag{font-family:var(--mono);font-size:.72rem;border:1px solid var(--line);border-radius:3px;padding:0 6px;color:var(--muted);align-self:flex-start}
+hr.sep{border:0;border-top:1px dashed var(--line);margin:2px 0;width:100%}
+</style>
+
+<style>
+.claim{background:var(--surface);border-left:4px solid var(--accent);padding:12px 16px;font-size:1.08rem;font-weight:500;max-width:42em}
+.mx td,.mx th{text-align:center}
+.mx td:first-child,.mx th:first-child{text-align:left;font-weight:700}
+.mx th.me,.mx td.me{background:var(--accent-soft)}
+.mx small{display:block;font-weight:400;color:var(--muted);font-size:.78rem;line-height:1.4}
+</style>
+<section id="why">
+  <h2>1. 背景と目的</h2>
+  <div class="claim">会議の音声認識を「誰が、いつ、何を言ったか」まで一度に評価できて、1 行で入る道具がありません。それを作ります。</div>
+  <h3>背景: いま困っていること</h3>
+  <p>会議の書き起こしは、文字が合っているだけでは足りません。発言者が合っているか、時刻が合っているかも要ります。この 3 つを測るには、いま 3 種類の道具が必要です。</p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th style="width:9em">困りごと</th><th>起きていること</th><th>その結果</th></tr></thead>
+    <tbody>
+      <tr><td>道具が分かれている</td><td>文字の誤りは sclite か jiwer、話者つきの誤りは MeetEval、話者分離は pyannote.metrics か md-eval で測る</td><td>入力形式を道具ごとに変換する。指標どうしを同じ条件で比べにくい</td></tr>
+      <tr><td>入れるのが重い</td><td>MeetEval は source 配布だけで、install のたびに C++ の build が走る。pyannote.metrics は pandas、scikit-learn など 6 個を必須にする。sclite は自分で build する</td><td>CI、notebook、新しい PC で、評価環境を作るたびに時間を取られる</td></tr>
+      <tr><td>数字の条件が見えない</td><td>collar（境界の許容幅）の意味がツールで 2 倍違う。CER で空白を数えるかも違う。正規化はレシピの script に散らばる</td><td>「CER 8%」と書かれても、同じ条件の数字か分からない。再現に手間がかかる</td></tr>
+      <tr><td>数字から原因に戻れない</td><td>指標は率を返すだけ。誤りの中身を見るには、別の command や別の画面が要る</td><td>悪化の原因が、文字か、話者か、時刻かを切り分けるのに時間がかかる</td></tr>
+      <tr><td>日本語が後回し</td><td>MeetEval は空白で区切られた text が前提。付属の正規化は英語向け</td><td>文字単位に分ける前処理を各自が書く。書き方しだいで数字が変わる</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <h3>目的: 作ると何が変わるか</h3>
+  <ul style="margin:0;padding-left:1.3em;max-width:40em">
+    <li><strong>1 行で入る。</strong><code>uv add tmolus</code> だけで、compiler も追加の依存も要りません。CI でも notebook でも同じ数字が出ます。</li>
+    <li><strong>1 回で全部測る。</strong>同じ入力から CER、cpCER、tcpCER、DER をまとめて出します。形式の変換は要りません。</li>
+    <li><strong>条件が数字に付いてくる。</strong>正規化、文字の単位、collar を 1 行の signature として結果に付けます。数字を貼るだけで再現できます。</li>
+    <li><strong>数字から原因に戻れる。</strong>同じ command で、誤りの位置を色つきで表示します。</li>
+    <li><strong>日本語の CER を標準で扱う。</strong>文字単位の分割を本体の機能として持ちます。空白で区切る前処理は要りません。</li>
+  </ul>
+  <p>指標を同じ条件で並べると、差そのものが診断になります。これは道具が分かれていると得にくい情報です。</p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th style="width:15em">指標の出方</th><th>読み取れること</th></tr></thead>
+    <tbody>
+      <tr><td>CER は低いが cpCER が高い</td><td>文字は合っている。発言者を取り違えている</td></tr>
+      <tr><td>cpCER は低いが tcpCER が高い</td><td>文字と発言者は合っている。時刻がずれている</td></tr>
+      <tr><td>DER は低いが cpCER が高い</td><td>誰がいつ話したかは合っている。認識した文字が誤っている</td></tr>
+      <tr><td>cpCER は低いが DER が高い</td><td>内容と発言者は合っている。発話の区間の切り方が粗い</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <h3>誰のためのものか</h3>
+  <ul style="margin:0;padding-left:1.3em;max-width:40em">
+    <li>会議の音声認識や話者分離を開発していて、モデルを変えるたびに評価を回す人。まず私たち自身です。</li>
+    <li>評価を CI に組み込みたい人。</li>
+    <li>論文や報告に数字を載せ、条件ごと再現できるようにしたい人。</li>
+    <li>日本語の会議 data を扱う人。</li>
+  </ul>
+  <h3>成功の基準</h3>
+  <ol style="margin:0;padding-left:1.4em;max-width:40em">
+    <li><code>uv add tmolus</code> が、Linux、macOS、Windows で compiler なしに通る。</li>
+    <li>検証用の data で、cpWER と tcpWER の誤りの総数が MeetEval と一致する。DER の各成分が pyannote.metrics と一致する。</li>
+    <li>1 回の呼び出しで、4 系統の指標と signature が出る。</li>
+    <li>誤りの原因（文字、話者、時刻）を、追加の道具なしで CLI から確かめられる。</li>
+    <li>私たちの評価 script から、MeetEval と pyannote.metrics の import を外せる。</li>
+  </ol>
+  <h3>作らない選択肢と、選ばない理由</h3>
+  <div class="scroll">
+  <table>
+    <thead><tr><th style="width:12em">選択肢</th><th>良い点</th><th>足りない点</th></tr></thead>
+    <tbody>
+      <tr><td>MeetEval に wheel を足す PR を送る</td><td>install の不満だけなら最短で解ける</td><td>依存の多さ、DER が外部 script 頼みな点、条件の明示、日本語の扱いは変わらない</td></tr>
+      <tr><td>既存の道具を束ねる script を書く</td><td>すぐ作れる。数値は既存のまま</td><td>依存は全部の合計になり、さらに重くなる。collar や空白の扱いの食い違いは残る</td></tr>
+      <tr><td>何もしない</td><td>手間がかからない</td><td>上の 5 つの困りごとが、評価のたびに繰り返される</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="landscape">
+  <h2>2. 他のツールとの違い</h2>
+  <p>既存の道具が劣っているわけではありません。守備範囲が違います。tmolus が狙うのは、表の左端の列を 1 つの package で満たすことです。</p>
+  <div class="scroll">
+  <table class="mx" style="min-width:720px">
+    <thead><tr><th style="width:11.5em"></th><th class="me">tmolus<small>目標。まだ存在しない</small></th><th>MeetEval</th><th>pyannote.metrics</th><th>sclite</th><th>jiwer</th></tr></thead>
+    <tbody>
+      <tr><td>文字や単語の誤り<small>WER、CER</small></td><td class="me">○</td><td>○<small>CER は文字を空白で区切って渡す</small></td><td>△<small>MeetEval を呼ぶ</small></td><td>○</td><td>○</td></tr>
+      <tr><td>話者つきの誤り<small>cpWER、tcpWER</small></td><td class="me">○</td><td>○<small>この分野の基準</small></td><td>△<small>MeetEval を呼ぶ</small></td><td>—</td><td>—</td></tr>
+      <tr><td>話者分離の誤り<small>DER</small></td><td class="me">○</td><td>△<small>外部の script を実行する</small></td><td>○</td><td>—</td><td>—</td></tr>
+      <tr><td>1 回の呼び出しで全部</td><td class="me">○</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+      <tr><td>compiler なしで入る</td><td class="me">○</td><td>—<small>source 配布のみ</small></td><td>○</td><td>—<small>自分で build</small></td><td>○</td></tr>
+      <tr><td>必須依存の数</td><td class="me">0</td><td>5</td><td>6</td><td>—<small>C の program</small></td><td>2</td></tr>
+      <tr><td>条件を結果に明記<small>signature</small></td><td class="me">○</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+      <tr><td>誤りを目で確認</td><td class="me">○<small>CLI の色つき表示。後で HTML</small></td><td>○<small>HTML の viewer</small></td><td>△<small>notebook 上の図</small></td><td>○<small>text の report</small></td><td>○<small>text の表示</small></td></tr>
+      <tr><td>日本語の CER が標準機能</td><td class="me">○</td><td>—<small>前処理が要る</small></td><td>—</td><td>—<small>前処理が要る</small></td><td>○<small>空白も 1 文字に数える</small></td></tr>
+      <tr><td>segment label の採点</td><td class="me">将来<small>形式だけ先に備える</small></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="note">○ は標準でできる、△ は他の道具に頼る、— はできない、または見当たらない、の意味です。「条件を結果に明記」の — は、今回調べた範囲で該当する機能が見当たらなかったという意味です。</p>
+  <p>違いは 3 点にまとまります。</p>
+  <ul style="margin:0;padding-left:1.3em;max-width:40em">
+    <li><strong>MeetEval との違い。</strong>指標の定義は同じで、数値も合わせます。違うのは、入れやすさ、DER を自前で計算すること、条件の明示、日本語の扱いです。MeetEval を置き換えるのではなく、同じ数字を軽く出す実装という位置づけです。</li>
+    <li><strong>pyannote.metrics との違い。</strong>DER の計算は同じ考え方です。違うのは、text の指標を同じ package で扱うことと、依存が 0 であることです。</li>
+    <li><strong>sclite、jiwer との違い。</strong>話者と時刻を扱います。会議のように複数人が話す音声では、ここが評価の中心になります。</li>
+  </ul>
+  <h3>各ツールの現状</h3>
+  <p>版と依存は 2026-12-12 に PyPI の metadata で確認しました。</p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th style="width:9.5em">ツール</th><th>測れるもの</th><th>実装と配布</th><th>困る点</th></tr></thead>
+    <tbody>
+      <tr><td><a href="https://github.com/fgnt/meeteval">MeetEval</a> 0.4.3<br><span class="muted">2025-09-08</span></td><td>cpWER、ORC-WER、MIMO-WER、tcpWER、tcORC-WER、DI-cpWER。DER は dscore と md-eval の wrapper</td><td>Python + Cython（C++）。PyPI は sdist（source 配布）のみ</td><td>install のたびに C++ の build が走る。必須依存は Cython、kaldialign、numpy、scipy、packaging の 5 個。最終リリースから 15 か月</td></tr>
+      <tr><td><a href="https://pypi.org/project/pyannote.metrics/">pyannote.metrics</a> 4.3.0<br><span class="muted">2026-12-02</span></td><td>DER、JER など diarization 系。transcription 系は extra で MeetEval を呼ぶ</td><td>pure Python の wheel。Python 3.11 以上</td><td>numpy、pandas、scikit-learn、scipy、pyannote-core、pyannote-database が入る。入力は pyannote の <code>Annotation</code> 型</td></tr>
+      <tr><td><a href="https://github.com/usnistgov/SCTK">sclite</a>（SCTK 2.4.12）</td><td>WER、CER</td><td>C。自分で build する。ESPnet のレシピが採点に使う</td><td>正規化と option がレシピの shell に散らばり、何を測った数字か追いにくい</td></tr>
+      <tr><td><a href="https://pypi.org/project/jiwer/">jiwer</a> 4.0.0</td><td>WER、CER、MER、WIL</td><td>pure Python + rapidfuzz</td><td>話者と時刻を扱わない</td></tr>
+      <tr><td><a href="https://pypi.org/project/werx/">werx</a> 0.3.1 / <a href="https://docs.rs/crate/rwer/latest">rwer</a></td><td>WER（rwer は CER も）</td><td>Rust。werx は PyO3 の wheel</td><td>話者と時刻を扱わない</td></tr>
+      <tr><td><a href="https://github.com/desh2608/spyder">spyder</a></td><td>DER</td><td>C++ + Python binding</td><td>DER 専用。入力は RTTM</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>Rust で cpWER、tcpWER、DER まで扱うパッケージは、今回の検索では見つかりませんでした。空いているのは「話者と時刻を扱える」「install が軽い」の交点です。</p>
+  <p>pyannote.metrics が今月の版でも MeetEval を呼んでいる点は重要です。MeetEval の数値がこの分野の基準であり、新しいパッケージは数値を MeetEval に合わせる必要があります。</p>
+</section>
+
+<section id="position">
+  <h2>3. 方針とやらないこと</h2>
+  <h3>速度を主役にしない理由</h3>
+  <p>MeetEval の重い部分はすでに C++ です。WER だけなら rapidfuzz や werx も十分速いです。「Rust だから速い」は差になりにくく、未計測の主張にもなります。</p>
+  <p>挙げてもらった不満は、install、余計な依存、仕様の見づらさ、viewer の見づらさでした。どれも速度の問題ではありません。Rust は「compiler なしで入る wheel」と「依存 0」を実現する手段として使います。</p>
+  <p>速度が効く場面は 2 つあります。長い会議での tcpWER と、bootstrap（再標本化）による信頼区間の計算です。ここは benchmark を取ってから数字で示します。</p>
+  <h3>やらないこと</h3>
+  <ul style="margin:0;padding-left:1.3em;max-width:40em">
+    <li>モデルの推論。評価だけを担当する</li>
+    <li>pandas や numpy を必須にすること</li>
+    <li>MeetEval の全指標を最初から揃えること</li>
+    <li>表記ゆれ（数字、漢字とかな）の吸収。利用者が入力の前に揃える</li>
+  </ul>
+  <h3>責任の境界</h3>
+  <p>tmolus の責任は「SegLST を受け取り、評価して返す」までです。SegLST を作るまでの処理は利用者の側にあります。表記ゆれを揃える、分かち書きをする、モデルの出力を SegLST に直す、がこれに当たります。</p>
+  <p>本体が持つ text の加工は、言語に依らない Unicode の正規化（NFKC）と、利用者が渡す関数の適用だけです。</p>
+  <h3>最初の範囲には入れないが、備えること</h3>
+  <p>segment ごとに label を付け、その label を採点する機能を将来の研究として入れます。例は、感情、疑問、フィラー、時刻の話題などです。</p>
+  <p>最初のリリースでは採点しません。data 形式に <code>labels</code> を持てるようにし、内部で発話と token の対応を保つところまでを行います。詳しくは <a href="./dd.html#labels">DD の 14 章</a> にあります。</p>
+</section>
+
+<section id="decisions">
+  <h2>4. 決めたこと</h2>
+  <p>骨格は次の 12 点で、すべて合意済みです。</p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th style="width:9em">項目</th><th>内容</th><th style="width:5em">状態</th></tr></thead>
+    <tbody>
+      <tr><td>名前</td><td id="d-name"><code>tmolus</code>（トモーロス）。パンとアポロンの演奏を聞いて勝敗を決めた、審判役の山の神の名前</td><td><span class="chip done" id="s-name">決定</span></td></tr>
+      <tr><td>データ形式</td><td id="d-format">独自形式は作らない。MeetEval の SegLST と互換の JSON を標準にする。RTTM・STM・CTM・Lhotse は変換して読む</td><td><span class="chip done" id="s-format">決定</span></td></tr>
+      <tr><td>最初の指標</td><td id="d-scope">WER/CER、cpWER/cpCER、tcpWER/tcpCER、DER の 4 系統に絞る</td><td><span class="chip done" id="s-scope">決定</span></td></tr>
+      <tr><td>定性評価</td><td id="d-viewer">まず CLI に色つきの alignment を出す。HTML レポートはその後に作る。音声は相対 path 参照と埋め込みの両方をサポートする</td><td><span class="chip done" id="s-viewer">決定</span></td></tr>
+      <tr><td>配布</td><td>PyPI に abi3 wheel（Python の版をまたいで使える binary）を置く。install 時に compiler を要求しない。Python 側の必須依存は 0 個。対応は Python 3.12 以上</td><td><span class="chip done">決定</span></td></tr>
+      <tr><td>売り</td><td>install の軽さ、定義の明示、読みやすいレポートの 3 つ。速度は主役にしない（理由は 3 章）。数値は MeetEval に合わせる（10 章）</td><td><span class="chip done">決定</span></td></tr>
+      <tr><td>CLI の名前</td><td><code>tmolus</code> だけにする。短い別名は作らない</td><td><span class="chip done">決定</span></td></tr>
+      <tr><td>責任の境界</td><td>SegLST を受け取って評価するところまで。表記ゆれを揃えるのは利用者の側（3 章）</td><td><span class="chip done">決定</span></td></tr>
+      <tr><td>主な使い方</td><td>長い会議の評価、発話単位の ASR 評価、長い音声の ASR 評価、話者分離だけの評価。4 つとも正面の入口として扱う</td><td><span class="chip done">決定</span></td></tr>
+      <tr><td>公開の形</td><td>個人の OSS。license は MIT と Apache-2.0 の併記。repo は最初のリリースで公開する。業務の data や code は検証用に使わない</td><td><span class="chip done">決定</span></td></tr>
+      <tr><td>名前の確保</td><td>最小の機能が動いた時点で 0.0.1 を PyPI と crates.io に出す</td><td><span class="chip done">決定</span></td></tr>
+      <tr><td>将来の拡張</td><td>segment ごとの label（感情、疑問、フィラー、話題など）を採点できるようにする。最初の範囲には入れず、形式と内部構造だけ備える</td><td><span class="chip done">決定</span></td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="metrics">
+  <h2>5. 指標の体系</h2>
+  <p>WER 系の指標は 3 つの設定の組み合わせで説明できます。個別の関数を並べず、この 3 軸を API の引数にします。</p>
+  <div class="scroll">
+  <table class="axis">
+    <thead><tr><th style="width:14em">話者の扱い ＼ 時刻</th><th>時刻を使わない</th><th>時刻で制約する（collar つき）</th></tr></thead>
+    <tbody>
+      <tr><td>話者を見ない</td><td class="cell-new">WER / CER</td><td class="muted">なし</td></tr>
+      <tr><td>話者の対応を最適化する<br><span class="note">ref と hyp の話者 label を総当たりで対応づける</span></td><td class="cell-new">cpWER / cpCER</td><td class="cell-new">tcpWER / tcpCER</td></tr>
+      <tr><td>発話ごとに stream へ割り当てる<br><span class="note">話者 label を使わない分離系の評価</span></td><td class="cell-new later">ORC-WER（後回し）</td><td class="cell-new later">tcORC-WER（後回し）</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>3 つ目の軸は token の単位です。<code>word</code> なら WER、<code>char</code> なら CER になります。tcpCER は「話者対応を最適化 × 時刻制約あり × char」です。</p>
+  <p>DER は text を使わず、時間だけを数える別系統です。miss（検出漏れ）、false alarm（誤検出）、confusion（話者の取り違え）の 3 つに分けて出します。collar と overlap の扱いは流儀が割れるので、必ず結果に明記します。</p>
+  <h3>signature で定義を固定する</h3>
+  <p>すべてのスコアに、設定を 1 行にした文字列を付けます。論文や Slack に数字を貼るとき、この 1 行を添えれば条件が再現できます。</p>
+<pre><code>tcpCER | tok=char | norm=nfkc | collar=5.0s | tmolus 0.1.0
+DER    | collar=0.50s(±0.25s) | overlap=include | tmolus 0.1.0</code></pre>
+</section>
+
+<section id="format">
+  <h2>6. データ形式</h2>
+  <p>標準は SegLST 互換の JSON です。segment の list で、1 segment が 1 発話です。人が読めて、MeetEval の利用者が変換なしで移れます。</p>
+<pre><code>[
+  {"session_id": "mtg-001", "speaker": "A",
+   "start_time": 12.30, "end_time": 15.82,
+   "words": "来週の定例は木曜に変更します"},
+  {"session_id": "mtg-001", "speaker": "B",
+   "start_time": 15.10, "end_time": 17.45,
+   "words": "資料は明日までに共有しますね"}
+]</code></pre>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>指標</th><th>必要な key</th></tr></thead>
+    <tbody>
+      <tr><td>WER / CER</td><td><code>session_id</code>、<code>words</code></td></tr>
+      <tr><td>cpWER / cpCER</td><td>上に加えて <code>speaker</code></td></tr>
+      <tr><td>tcpWER / tcpCER</td><td>上に加えて <code>start_time</code>、<code>end_time</code></td></tr>
+      <tr><td>DER</td><td><code>session_id</code>、<code>speaker</code>、<code>start_time</code>、<code>end_time</code>（<code>words</code> は不要）</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>SegLST に足すのは 2 点だけです。大きい data 向けに JSONL（1 行 1 segment）も読みます。未知の key は捨てずに保持し、レポートの詳細欄に出します（例: <code>audio_path</code>）。</p>
+  <h3>他の形式は変換して読む</h3>
+  <div class="scroll">
+  <table>
+    <thead><tr><th style="width:9em">形式</th><th style="width:3em">読む</th><th style="width:3em">書く</th><th>対応</th></tr></thead>
+    <tbody>
+      <tr><td>Lhotse の SupervisionSet<br><span class="note">icefall が使う manifest</span></td><td>○</td><td>—</td><td><code>recording_id</code>→<code>session_id</code>、<code>text</code>→<code>words</code>、<code>start + duration</code>→<code>end_time</code></td></tr>
+      <tr><td>STM</td><td>○</td><td>○</td><td>1 行 1 発話。そのまま対応する</td></tr>
+      <tr><td>RTTM</td><td>○</td><td>○</td><td>text を持たない。DER 専用</td></tr>
+      <tr><td>CTM</td><td>○</td><td>—</td><td>単語単位の時刻つき。話者を持たない</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>RTTM を標準にしない点は賛成です。ただし読む機能は外せません。公開 dataset の正解や pyannote の出力が RTTM で配られているためです。</p>
+</section>
+
+<section id="api">
+  <h2>7. Python API と CLI</h2>
+  <p>入口は <code>load</code> と <code>evaluate</code> の 2 つです。file path、<code>list[dict]</code>、文字列のどれを渡しても動きます。</p>
+<pre><code>import tmolus
+
+ref = tmolus.load("ref.seglst.json")   # 拡張子で形式を判定する
+hyp = tmolus.load("hyp.seglst.json")
+
+result = tmolus.evaluate(
+    ref, hyp,
+    metrics=["cer", "cpcer", "tcpcer", "der"],
+    normalizer="nfkc",       # none、nfkc、または関数
+    collar=5.0,              # tcp 系で許す時刻のずれ（秒）
+)
+
+print(result)                   # 全体の表
+result["tcpcer"].rate           # 0.123
+result["tcpcer"].signature      # 設定を表す 1 行
+result.sessions                 # session ごとの内訳（list[dict]）
+result.to_html("report.html")   # 定性評価レポート
+
+tmolus.cer("今日は晴れ", "今日わ晴れ")   # 文字列 2 つだけでも使える</code></pre>
+  <p>結果は S / D / I の件数まで持ちます。割合だけを返すと、複数 session を正しく合算できないためです。pandas や polars への変換は、入っていれば使える任意機能にします。</p>
+<pre><code>tmolus score   ref.seglst.json hyp.seglst.json --metrics cer,tcpcer,der
+tmolus report  ref.seglst.json hyp.seglst.json -o report.html
+tmolus align   ref.seglst.json hyp.seglst.json --metric cpcer   # 色つきの alignment
+tmolus convert hyp.rttm hyp.seglst.json</code></pre>
+</section>
+
+<section id="arch">
+  <h2>8. 全体像</h2>
+  <figure>
+    <div class="scroll">
+    <svg viewBox="0 0 660 520" role="img" aria-label="core crate の中で入力から結果までが 5 段で流れ、Python API と CLI が core を呼び、結果の alignment が HTML レポートに埋め込まれる" style="min-width:560px;color:var(--ink)">
+      <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+      <rect x="16" y="16" width="344" height="488" rx="8" fill="none" stroke="currentColor" stroke-dasharray="5 4" stroke-width="1.2"/>
+      <text x="28" y="38" font-size="12" font-weight="700" fill="currentColor">core crate（Rust）</text>
+      <g font-size="13" fill="currentColor" stroke="currentColor" stroke-width="1.2">
+        <rect x="40" y="52" width="296" height="52" rx="5" fill="none"/>
+        <rect x="40" y="142" width="296" height="52" rx="5" fill="none"/>
+        <rect x="40" y="232" width="296" height="52" rx="5" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="2"/>
+        <rect x="40" y="322" width="296" height="52" rx="5" fill="none"/>
+        <rect x="40" y="412" width="296" height="52" rx="5" fill="none"/>
+        <rect x="440" y="52" width="204" height="52" rx="5" fill="none"/>
+        <rect x="440" y="186" width="204" height="52" rx="5" fill="none"/>
+        <rect x="440" y="278" width="204" height="52" rx="5" fill="none"/>
+        <rect x="440" y="412" width="204" height="52" rx="5" fill="none"/>
+      </g>
+      <g font-size="13" font-weight="700" fill="currentColor">
+        <text x="56" y="74">入力</text><text x="56" y="164">正規化と tokenize</text><text x="56" y="254">話者の割当と alignment</text><text x="56" y="344">集計</text><text x="56" y="434">結果</text>
+        <text x="456" y="74">他形式の file</text><text x="456" y="208">Python API</text><text x="456" y="300">CLI</text><text x="456" y="434">HTML レポート</text>
+      </g>
+      <g font-size="11" fill="currentColor" opacity=".75">
+        <text x="56" y="92">SegLST 互換 JSON / JSONL</text><text x="56" y="182">preset か callable。word / char</text><text x="56" y="272">ここが計算の中心。session ごとに並列</text><text x="56" y="362">S/D/I、miss / false alarm / confusion</text><text x="56" y="452">スコア、signature、alignment</text>
+        <text x="456" y="92">STM、RTTM、CTM、Lhotse</text><text x="456" y="226">PyO3 + maturin の abi3 wheel</text><text x="456" y="318">単体 binary</text><text x="456" y="452">1 ファイル。サーバ不要</text>
+      </g>
+      <g stroke="currentColor" stroke-width="1.4" fill="none" marker-end="url(#ah)">
+        <line x1="188" y1="104" x2="188" y2="140"/><line x1="188" y1="194" x2="188" y2="230"/><line x1="188" y1="284" x2="188" y2="320"/><line x1="188" y1="374" x2="188" y2="410"/>
+        <line x1="440" y1="78" x2="338" y2="78"/><line x1="440" y1="212" x2="362" y2="212"/><line x1="440" y1="304" x2="362" y2="304"/><line x1="336" y1="438" x2="438" y2="438"/>
+      </g>
+      <g font-size="11" fill="currentColor">
+        <text x="198" y="126">segment の列</text><text x="198" y="216">時刻つき token の列</text><text x="198" y="306">編集操作の列（一致 / S / D / I）</text><text x="198" y="396">session ごとの件数</text>
+        <text x="372" y="70">変換</text><text x="388" y="204">呼ぶ</text><text x="388" y="296">呼ぶ</text><text x="364" y="430">埋め込む</text>
+      </g>
+    </svg>
+    </div>
+    <figcaption>計算は core crate に 1 本だけ置きます。Python API と CLI は同じ core を呼ぶ薄い層なので、どちらから使っても同じ数値になります。HTML レポートは結果の alignment を埋め込んだ静的な file です。</figcaption>
+  </figure>
+  <p>crate の分け方、data model、算法は <a href="./dd.html">DD</a> に書きました。</p>
+</section>
+
+<section id="report">
+  <h2>9. 定性評価</h2>
+  <h3>先に作る: CLI の色つき alignment</h3>
+  <p>ref と hyp を 1 行に重ねて出します。色に加えて記号でも区別するので、色が使えない環境や file への保存でも読めます。</p>
+  <div class="mock term">
+    <span class="tag">サンプル（架空の会議）</span>
+<pre><code>$ tmolus align ref.seglst.json hyp.seglst.json --metric cpcer
+
+mtg-001   cpCER 52.8%   (S 2 / D 8 / I 9 / N 36)
+
+ 12.3s A  来週の定例は木曜<span class="tok-i">{+日+}</span>に変更します
+ 15.1s B  資料は明日までに<span class="tok-s">[共有→強要]</span>しますね
+ 17.9s A  <span class="tok-d">[-はいお願いします-]</span>
+ 17.9s B  <span class="tok-i">{+はいお願いします+}</span></code></pre>
+    <div class="legend"><span class="tok-s">[a→b] 置換 S</span><span class="tok-d">[-a-] 削除 D</span><span class="tok-i">{+a+} 挿入 I</span></div>
+  </div>
+  <p>最後の 2 行は、文字は全部合っているのに話者を取り違えた例です。この会議の CER は 8.3%（3 / 36）ですが、cpCER は 52.8%（19 / 36）になります。数字の差がどこから来たかを、その場で追えます。</p>
+  <h3>その後に作る: HTML レポート</h3>
+  <p><code>report.html</code> を 1 つ出力します。file を開くだけで見られ、Slack や PR に添付できます。</p>
+  <ul style="margin:0;padding-left:1.3em;max-width:40em">
+    <li>session 一覧。誤り率の高い順に並べ替えられる</li>
+    <li>話者ごとの lane に発話を並べた timeline。DER の miss / false alarm / confusion を帯で重ねる</li>
+    <li>ref と hyp の alignment。S / D / I を色と形の両方で区別する</li>
+    <li>よく間違える組み合わせの集計（例: 共有 → 強要）</li>
+    <li>2 システムの比較。A では合っていて B で間違えた箇所だけを絞り込む</li>
+  </ul>
+  <h3>HTML で音声をどう扱うか</h3>
+  <p>方法は 4 つあります。</p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th style="width:8.5em">方法</th><th>仕組み</th><th>長所</th><th>短所</th></tr></thead>
+    <tbody>
+      <tr><td>相対 path で参照</td><td><code>&lt;audio src="audio/mtg-001.flac#t=12.3,15.8"&gt;</code> と書く。<code>#t=開始,終了</code> は browser 標準の区間再生</td><td>HTML が小さい。音声の変換が要らない</td><td>HTML と音声を同じ folder ごと渡す必要がある</td></tr>
+      <tr><td>drag &amp; drop</td><td>開いた画面に音声 file を落とす。browser の中で読むだけで、外には送らない</td><td>HTML 単体で共有できる</td><td>見る人が音声を手元に持っている必要がある</td></tr>
+      <tr><td>base64 で埋め込む</td><td>音声を文字列に変換して HTML の中に書き込む</td><td>完全に 1 ファイルで完結する</td><td>サイズが約 1.33 倍になる。16 kHz mono の WAV は 1 時間で約 115 MB あり、圧縮か切り出しが必須</td></tr>
+      <tr><td>local server</td><td><code>tmolus serve</code> で手元に server を立てる</td><td>長時間、多数の session に強い</td><td>file として共有できない</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>相対 path 参照と埋め込みの両方をサポートします。既定は相対 path 参照で、SegLST の <code>audio_path</code> をそのまま使います。音声が見つからないときは drag &amp; drop で渡せます。</p>
+<pre><code>tmolus report ref.seglst.json hyp.seglst.json -o report.html                        # 相対 path 参照
+tmolus report ref.seglst.json hyp.seglst.json -o report.html --embed-audio errors   # 誤り区間だけ埋め込む
+tmolus report ref.seglst.json hyp.seglst.json -o report.html --embed-audio all      # 全部埋め込む</code></pre>
+  <p>埋め込みの実装は 2 段階を提案します。最初は <code>errors</code> だけを作ります。WAV から誤り区間を切り出すだけなら codec が要らず、依存が増えません。16 kHz mono なら 1 分ぶんで約 2 MB です。</p>
+  <p><code>all</code> は圧縮が前提になります。codec を必須依存にすると「軽く入る」という売りと衝突するので、追加機能（Cargo の feature と Python の extra）として分けます。</p>
+</section>
+
+<section id="parity">
+  <h2>10. 正しさの担保</h2>
+  <p>評価ツールは、数字が信用されなければ使われません。既存ツールと件数が一致することを CI で毎回検証します。</p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>指標</th><th>突き合わせる相手</th></tr></thead>
+    <tbody>
+      <tr><td>WER / CER</td><td>jiwer、sclite</td></tr>
+      <tr><td>cpWER、tcpWER</td><td>MeetEval</td></tr>
+      <tr><td>DER</td><td>md-eval、pyannote.metrics</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>割合ではなく件数で比べます。指標の厳密な定義と、既存ツールごとの違いは <a href="./dd.html#metrics">DD の 5 章</a> にまとめました。差が出る箇所は、理由を書いて残します。tcpWER は segment 内の単語時刻の推定方法で値が変わるので、既定を MeetEval に合わせます。</p>
+</section>
+
+<section id="plan">
+  <h2>11. 進め方</h2>
+  <div class="scroll">
+  <table>
+    <thead><tr><th style="width:4em">段階</th><th style="width:9em">名前</th><th>作るもの</th></tr></thead>
+    <tbody>
+      <tr><td>M0</td><td>仕様</td><td>指標の定義書、schema、検証用 data、既存ツールと突き合わせる test の枠組み</td></tr>
+      <tr><td>M1</td><td>最小リリース</td><td>WER/CER と cpWER/cpCER、SegLST の読み書き、Python wheel、CLI。<code>tmolus align</code> で色つきの alignment を出す。WER/CER が動いた時点で 0.0.1 を出して名前を確保する</td></tr>
+      <tr><td>M2</td><td>時刻系</td><td>tcpWER/tcpCER、DER、UEM（評価区間の指定）、単語単位の時刻の入力、STM・RTTM・CTM・Lhotse の変換</td></tr>
+      <tr><td>M3</td><td>信頼区間</td><td>bootstrap による信頼区間と、2 つのモデルの差の判定</td></tr>
+      <tr><td>M4</td><td>HTML レポート</td><td>session 一覧、timeline、2 システム比較。音声は相対 path 参照、drag &amp; drop、誤り区間の埋め込み</td></tr>
+      <tr><td>M5</td><td>拡張</td><td>ORC-WER 系、JER、segment label の採点（研究）</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>M0 を先に置く理由は、実装より定義で揉めるからです。collar の既定値、空の ref の扱い、overlap の数え方を先に文章で決めます。</p>
+</section>
+
+<section id="names">
+  <h2>12. 名前</h2>
+  <p>名前は <code>tmolus</code>（読み: トモーロス）です。</p>
+  <h3>由来</h3>
+  <ul style="margin:0;padding-left:1.3em;max-width:40em">
+    <li>トモーロスは、アナトリアのリュディア地方にいた山の神です（<a href="https://ftp.theoi.com/Georgikos/OrosTmolos.html">theoi.com</a>）。</li>
+    <li>牧神パンとアポロンが演奏の優劣を競ったとき、審判を務めてアポロンの勝ちを宣言しました（<a href="https://ogcma.byu.edu/MidasJudgment1.0000_Reid.htm">ogcma.byu.edu</a>）。</li>
+    <li>この判定を不当だと言い張ったミダス王は、怒ったアポロンに耳をロバの耳へ変えられました。</li>
+    <li>オウィディウスが『変身物語』第 11 巻でこの勝負を語っています（<a href="https://greekmythology.com/Other_Gods/Pan/pan.html">greekmythology.com</a>）。</li>
+    <li>対戦相手をパンではなくサテュロスのマルシュアスとする伝承もあります（<a href="https://www.wikiwand.com/en/articles/Tmolus_(mythology)">wikiwand</a>）。</li>
+  </ul>
+  <h3>決めた理由</h3>
+  <ol style="margin:0;padding-left:1.4em;max-width:40em">
+    <li><strong>役割が一致する。</strong>書記でも聞き手でもなく「音を聞いて勝敗を決めた審判」で、採点ツールの役割そのものです。</li>
+    <li><strong>短い。</strong>6 文字なので、CLI の command にしても打ちやすいです。</li>
+    <li><strong>被りがない。</strong>2026-12-12 時点で PyPI、npm、crates.io がすべて空きでした。GitHub の同名は個人プロフィール用の 1 件だけです。</li>
+    <li><strong>検索で埋もれない。</strong>知名度が低いぶん、検索するとこの package が出ます。</li>
+  </ol>
+  <p class="note">登録はまだしていません。ギリシア語形の <code>tmolos</code> も同日時点で 3 か所とも空きです。打ち間違いに備えるなら、合わせて確保する手があります。</p>
+  <h3>以前の案</h3>
+  <p class="note">食べ物・植物から付ける案: <code>kikurage</code>（木耳）、<code>kikicha</code>（聞き茶）、<code>kinkan</code>（金柑）、<code>nodoame</code>（のど飴）、<code>hozuki</code>（鬼灯）、<code>awabancha</code>（阿波晩茶）、<code>kikizake</code>（利き酒）。意味から付ける案: <code>saiten</code>（採点）、<code>kikiwake</code>（聞き分け）、<code>kikitori</code>（聞き取り）、<code>tenbin</code>（天秤）、<code>meetscore</code>、<code>soramimi</code>（空耳）、<code>darenani</code>（誰・何）、<code>kikite</code>（聞き手）、<code>earmark</code>、<code>saywhat</code>、<code>marubatsu</code>（○×）。</p>
+</section>
+
+<section id="open">
+  <h2>13. 未確認の点とリスク</h2>
+  <ul style="margin:0;padding-left:1.3em;max-width:40em">
+    <li>MeetEval の GitHub 上の commit 状況は確認できていません。確認できたのは PyPI の最終リリース日だけです。</li>
+    <li>pyannote-core の GitHub ページは取得できず、PyPI の metadata で代用しました。</li>
+    <li>名前は PyPI と crates.io の空きだけ見ました。GitHub の同名 project と商標は未確認です。</li>
+    <li>速度の優位は未計測です。</li>
+    <li>SegLST は text の key 名が <code>words</code> です。日本語では違和感があるので、<code>text</code> を別名として受けるかは要検討です。</li>
+  </ul>
+</section>
+
+</main>
+</body>
+</html>
