@@ -208,7 +208,7 @@ fn warning_session(w: &Warning) -> Option<&str> {
         Warning::MissingHypSession { session_id }
         | Warning::SpeakerOverlap { session_id, .. }
         | Warning::SegmentOverlap { session_id, .. } => Some(session_id),
-        Warning::SkippedRttmLines { .. } => None,
+        Warning::StmLabelLines { .. } | Warning::SkippedRttmLines { .. } => None,
     }
 }
 

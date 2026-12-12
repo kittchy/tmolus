@@ -9,9 +9,17 @@ use super::text::{self, Source};
 use crate::model::Segment;
 use crate::{Error, Result};
 
-/// STM の文字列を読む。1 行が 1 segment になる。
-pub(super) fn parse(input: &str, src: Source<'_>) -> Result<Vec<Segment>> {
-    text::records(input)
+/// transcript の先頭に label（`<o,f0,male>` の形）がある行の数と、最初の行番号。
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct LabelLines {
+    pub count: usize,
+    pub first_line: Option<usize>,
+}
+
+/// STM の文字列を読む。1 行が 1 segment になる。label のある行も transcript として読み、数えて返す。
+pub(super) fn parse(input: &str, src: Source<'_>) -> Result<(Vec<Segment>, LabelLines)> {
+    let mut labels = LabelLines::default();
+    let segments = text::records(input)
         .map(|(line, record)| {
             let (cols, transcript) = text::split_head(record, 5);
             let [file, channel, speaker, begin, end] = cols.as_slice() else {
@@ -20,6 +28,10 @@ pub(super) fn parse(input: &str, src: Source<'_>) -> Result<Vec<Segment>> {
                     "expected at least 5 columns: filename channel speaker begin end",
                 ));
             };
+            if transcript.split([' ', '\t']).next().is_some_and(is_label) {
+                labels.count += 1;
+                labels.first_line.get_or_insert(line);
+            }
             let mut extra = Map::new();
             extra.insert("channel".into(), (*channel).into());
             Ok(Segment {
@@ -32,7 +44,13 @@ pub(super) fn parse(input: &str, src: Source<'_>) -> Result<Vec<Segment>> {
                 extra,
             })
         })
-        .collect()
+        .collect::<Result<_>>()?;
+    Ok((segments, labels))
+}
+
+/// NIST の STM の label の形か。`<` で始まり `>` で終わり、`,` を含む（`<unk>` は含まない）。
+fn is_label(token: &str) -> bool {
+    token.len() > 2 && token.starts_with('<') && token.ends_with('>') && token.contains(',')
 }
 
 /// STM の文字列にする。1 segment を 1 行にし、入力の順を保つ。
@@ -77,7 +95,7 @@ mod tests {
 
     #[test]
     fn columns_go_to_fields() {
-        let segments = parse(SAMPLE, Source(None)).unwrap();
+        let segments = parse(SAMPLE, Source(None)).unwrap().0;
         assert_eq!(segments.len(), 2);
         let a = &segments[0];
         assert_eq!(a.session_id, "ES2004a");
@@ -92,9 +110,17 @@ mod tests {
     }
 
     #[test]
-    fn label_column_is_part_of_transcript() {
-        let segments = parse("s 1 A 0 1 <o,f0,male> hello\n", Source(None)).unwrap();
-        assert_eq!(segments[0].words.as_deref(), Some("<o,f0,male> hello"));
+    fn label_column_is_part_of_transcript_and_counted() {
+        let input = "s 1 A 0 1 <unk> a\ns 1 A 1 2 <o,f0,male> hello\ns 1 A 2 3 <O,F,00>\n";
+        let (segments, labels) = parse(input, Source(None)).unwrap();
+        assert_eq!(segments[1].words.as_deref(), Some("<o,f0,male> hello"));
+        assert_eq!(
+            labels,
+            LabelLines {
+                count: 2,
+                first_line: Some(2)
+            }
+        );
     }
 
     #[test]
@@ -114,18 +140,18 @@ mod tests {
 
     #[test]
     fn write_round_trips() {
-        let segments = parse(SAMPLE, Source(None)).unwrap();
+        let segments = parse(SAMPLE, Source(None)).unwrap().0;
         let written = to_string(&segments).unwrap();
         assert_eq!(
             written,
             "ES2004a 1 A 12.3 15.82 okay  let's start\nES2004a 2 B 16 17\n"
         );
-        assert_eq!(parse(&written, Source(None)).unwrap(), segments);
+        assert_eq!(parse(&written, Source(None)).unwrap().0, segments);
     }
 
     #[test]
     fn write_without_channel_uses_1() {
-        let mut segments = parse("s 1 A 0 1 a\n", Source(None)).unwrap();
+        let mut segments = parse("s 1 A 0 1 a\n", Source(None)).unwrap().0;
         segments[0].extra.clear();
         assert_eq!(to_string(&segments).unwrap(), "s 1 A 0 1 a\n");
         segments[0].extra.insert("channel".into(), 3.into());
@@ -134,7 +160,7 @@ mod tests {
 
     #[test]
     fn write_rejects_what_stm_cannot_hold() {
-        let base = parse("s 1 A 0 1 a\n", Source(None)).unwrap();
+        let base = parse("s 1 A 0 1 a\n", Source(None)).unwrap().0;
         type Change = fn(&mut Segment);
         let cases: [(&str, Change); 6] = [
             ("`session_id`", |s| s.session_id = "a b".into()),

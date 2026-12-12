@@ -42,7 +42,8 @@ impl Format {
     ///
     /// # Errors
     ///
-    /// 拡張子が無いときと、知らない拡張子のときは [`Error::Format`] を返す。
+    /// 拡張子が無いときと、知らない拡張子のときは [`Error::Format`] を返す。`.gz` のときは、
+    /// 先に解凍するよう文面で勧める。
     pub fn from_path(path: &Path) -> Result<Self> {
         let ext = path
             .extension()
@@ -54,6 +55,10 @@ impl Format {
             Some("stm") => Ok(Self::Stm),
             Some("rttm") => Ok(Self::Rttm),
             Some("ctm") => Ok(Self::Ctm),
+            Some("gz") => Err(Error::Format(format!(
+                "cannot tell the format from the extension: {}; decompress .gz files first",
+                path.display()
+            ))),
             _ => Err(Error::Format(format!(
                 "cannot tell the format from the extension: {}",
                 path.display()
@@ -110,7 +115,17 @@ fn parse_from(text: &str, format: Format, path: Option<&Path>) -> Result<Loaded>
     let segments = match format {
         Format::SegLst => seglst::parse(text)?,
         Format::Jsonl => jsonl::parse(text)?,
-        Format::Stm => stm::parse(text, src)?,
+        Format::Stm => {
+            let (segments, labels) = stm::parse(text, src)?;
+            if let Some(first_line) = labels.first_line {
+                warnings.push(Warning::StmLabelLines {
+                    file: name.clone().unwrap_or_else(|| "<input>".into()),
+                    count: labels.count,
+                    first_line,
+                });
+            }
+            segments
+        }
         Format::Rttm => {
             let (segments, skipped) = rttm::parse(text, src)?;
             if skipped > 0 {
@@ -252,6 +267,10 @@ mod tests {
             assert_eq!(Format::from_path(Path::new(path)), Ok(expected), "{path}");
         }
         assert!(Format::from_path(Path::new("a.txt")).is_err());
+        assert!(matches!(
+            Format::from_path(Path::new("a.jsonl.gz")),
+            Err(Error::Format(m)) if m.ends_with("decompress .gz files first")
+        ));
         assert!(Format::from_path(Path::new("a")).is_err());
     }
 
@@ -327,6 +346,23 @@ mod tests {
             [Warning::SkippedRttmLines {
                 file: path.display().to_string(),
                 count: 1
+            }]
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn stm_label_lines_are_warned() {
+        let dir = std::env::temp_dir().join(format!("tmolus-stm-label-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.stm");
+        fs::write(&path, "s 1 A 0 1 a\ns 1 A 1 2 <o,f0,male> b\n").unwrap();
+        assert_eq!(
+            load(&path, None).unwrap().warnings,
+            [Warning::StmLabelLines {
+                file: path.display().to_string(),
+                count: 1,
+                first_line: 2
             }]
         );
         fs::remove_dir_all(&dir).unwrap();

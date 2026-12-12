@@ -70,10 +70,8 @@ fn format_from_path(path: &Path, flag: Option<&str>, direction: Direction) -> Fo
             };
             format!("format {f:?} cannot be {verb}: {}", path.display())
         }
-        Err(_) => format!(
-            "cannot tell the format from the extension: {}",
-            path.display()
-        ),
+        Err(tmolus::Error::Format(message)) => message,
+        Err(e) => e.to_string(),
     };
     let message = match flag {
         Some(flag) => format!("{message}\n\nuse {flag} to specify the format"),
@@ -123,6 +121,14 @@ fn warning_message(w: &Warning, with_side: bool) -> String {
             "{}session `{session_id}`: utterances overlap in time, so their order is ambiguous; \
              consider cp metrics",
             prefix(*side)
+        ),
+        Warning::StmLabelLines {
+            file,
+            count,
+            first_line,
+        } => format!(
+            "{file}: {count} STM line(s) start the transcript with a label like <o,f0,male> \
+             (first at line {first_line}); it is read as a word, so remove labels first"
         ),
         Warning::SkippedRttmLines { file, count } => {
             format!("{file}: skipped {count} RTTM line(s) whose type is not SPEAKER")

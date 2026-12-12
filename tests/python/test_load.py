@@ -94,6 +94,16 @@ def test_skipped_rttm_lines_are_warned(tmp_path: Path) -> None:
     assert "skipped 1 RTTM line(s)" in segments.warnings[0]
 
 
+def test_stm_label_lines_are_warned(tmp_path: Path) -> None:
+    stm = tmp_path / "ref.stm"
+    stm.write_text("s 1 A 0 1 <o,f0,male> hello\n", encoding="utf-8")
+    segments = tmolus.load(stm)
+    assert segments.to_list()[0]["words"] == "<o,f0,male> hello"
+    assert "1 STM line(s)" in segments.warnings[0]
+    result = tmolus.evaluate(segments, [{"session_id": "s", "words": "hello"}], metrics=["wer"])
+    assert any("STM line(s)" in w for w in result.warnings)
+
+
 def test_rttm_cannot_be_scored_with_text_metrics(tmp_path: Path) -> None:
     rttm = tmp_path / "hyp.rttm"
     rttm.write_text("SPEAKER s 1 0 1 <NA> <NA> A <NA> <NA>\n", encoding="utf-8")

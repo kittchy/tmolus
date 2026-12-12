@@ -44,6 +44,15 @@ pub enum Warning {
         /// session の id
         session_id: String,
     },
+    /// STM の 6 列目に `<o,f0,male>` の形の label がある行。label も transcript として読んだ
+    StmLabelLines {
+        /// 読んだ file
+        file: String,
+        /// 該当した行数
+        count: usize,
+        /// 最初に該当した行の番号（1 から数える）
+        first_line: usize,
+    },
     /// RTTM の `SPEAKER` 以外の type の行を読み飛ばした
     SkippedRttmLines {
         /// 読んだ file
@@ -85,6 +94,15 @@ impl fmt::Display for Warning {
                 f,
                 "{side} session `{session_id}`: utterances overlap in time, so the joined order \
                  is ambiguous; consider cp metrics"
+            ),
+            Self::StmLabelLines {
+                file,
+                count,
+                first_line,
+            } => write!(
+                f,
+                "{file}: {count} STM line(s) start the transcript with a label like <o,f0,male> \
+                 (first at line {first_line}); it is read as a word, so remove labels first"
             ),
             Self::SkippedRttmLines { file, count } => write!(
                 f,
