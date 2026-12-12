@@ -117,7 +117,11 @@ pub trait Metric: Send + Sync {
     fn score(&self, ctx: &SessionContext<'_>) -> Result<SessionScore>;
 
     /// 1 session の alignment を、元の segment の位置に戻して返す。
-    /// alignment を持たない指標は `Error::Config` を返す
+    ///
+    /// # Errors
+    ///
+    /// alignment を持たない指標（既定の実装）は [`Error::Config`] を返す。
+    /// 必要な key が無いときは [`Error::MissingKey`] を返す。
     fn align(&self, ctx: &SessionContext<'_>) -> Result<SessionAlignment> {
         let _ = ctx;
         Err(Error::Config(format!(

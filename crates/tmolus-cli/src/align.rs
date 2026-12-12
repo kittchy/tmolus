@@ -106,7 +106,7 @@ pub fn run(args: &AlignArgs) -> Result<(), Box<dyn std::error::Error>> {
             };
             to_text(&report, args.only_errors, style)
         }
-        OutputFormat::Json => to_json(&report, args.only_errors),
+        OutputFormat::Json => to_json(&report, args.only_errors)?,
     };
     match std::io::stdout().lock().write_all(output.as_bytes()) {
         // `| head` のように読み手が先に閉じたときは、正常に終える
@@ -248,7 +248,7 @@ fn render(ops: &[AlignedOp], style: Style) -> String {
 }
 
 /// 結果を JSON にする。`alignments` に session ごとの alignment、`warnings` に警告を入れる。
-fn to_json(report: &AlignReport, only_errors: bool) -> String {
+fn to_json(report: &AlignReport, only_errors: bool) -> serde_json::Result<String> {
     let alignments: Vec<Value> = report
         .sessions
         .iter()
@@ -267,7 +267,7 @@ fn to_json(report: &AlignReport, only_errors: bool) -> String {
         .map(|w| warning_message(w, true))
         .collect();
     let value = json!({ "alignments": alignments, "warnings": warnings });
-    let mut out = serde_json::to_string_pretty(&value).expect("a JSON value always serializes");
+    let mut out = serde_json::to_string_pretty(&value)?;
     out.push('\n');
-    out
+    Ok(out)
 }

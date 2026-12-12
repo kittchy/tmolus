@@ -119,7 +119,14 @@ pub struct AlignReport {
 /// ref と hyp の alignment を、session ごとに元の segment の位置に戻して返す。
 ///
 /// 検証と session の扱いは [`evaluate`] と同じ。`session` を渡すと、その session だけを返し、
-/// 警告もその session のものだけにする。ref に無い session を渡すと `Error::Config` を返す。
+/// 警告もその session のものだけにする。
+///
+/// # Errors
+///
+/// - ref に無い session を `session` に渡したとき、指標が alignment を持たないときは [`Error::Config`]
+/// - 指標に必要な key が ref か hyp に無いときは [`Error::MissingKey`]
+/// - ref が空のとき、読み込み時の検証に通らないとき、hyp にしか無い session があるときは
+///   [`Error::Format`]
 pub fn align(
     reference: &[Segment],
     hypothesis: &[Segment],
