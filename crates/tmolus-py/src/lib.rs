@@ -11,12 +11,12 @@ use pyo3::exceptions::{PyException, PyTypeError};
 use pyo3::prelude::*;
 use tmolus::io::validate::{Side, validate};
 use tmolus::io::{self, Format};
-use tmolus::metric::{CpErrorRate, ErrorRate, Metric};
+use tmolus::metric::{CpErrorRate, Der, DerOverlap, ErrorRate, Metric};
 use tmolus::model::Segment;
 use tmolus::report;
 use tmolus::text::{CerSpace, Normalizer};
 
-use crate::result::{Alignment, Alignments, EvalResult, Score};
+use crate::result::{Alignment, Alignments, DerScore, EvalResult, Score};
 
 create_exception!(tmolus, TmolusError, PyException, "tmolus の例外の親。");
 create_exception!(
@@ -94,7 +94,20 @@ fn load(py: Python<'_>, path: PathBuf, format: Option<&str>) -> PyResult<Segment
 
 /// ref と hyp を、選んだ指標で全体と session ごとに採点する。
 #[pyfunction]
-#[pyo3(signature = (reference, hypothesis, *, metrics, normalizer = None, cer_space = "ignore"))]
+#[pyo3(signature = (
+    reference,
+    hypothesis,
+    *,
+    metrics,
+    normalizer = None,
+    cer_space = "ignore",
+    der_collar_width = 0.0,
+    der_overlap = "include",
+))]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Python の keyword 引数をそのまま受ける"
+)]
 fn evaluate(
     py: Python<'_>,
     reference: &Bound<'_, PyAny>,
@@ -102,12 +115,17 @@ fn evaluate(
     metrics: Vec<String>,
     normalizer: Option<&Bound<'_, PyAny>>,
     cer_space: &str,
+    der_collar_width: f64,
+    der_overlap: &str,
 ) -> PyResult<EvalResult> {
     let (norm, custom) = parse_normalizer(normalizer)?;
     let cer_space = parse_cer_space(cer_space)?;
+    let der = DerOverlap::from_name(der_overlap)
+        .and_then(|overlap| Der::new(der_collar_width, overlap))
+        .map_err(to_py_err)?;
     let mut selected: Vec<Box<dyn Metric>> = Vec::with_capacity(metrics.len());
     for name in &metrics {
-        let metric = parse_metric(name, norm, cer_space)?;
+        let metric = parse_metric(name, norm, cer_space, der)?;
         if selected.iter().any(|m| m.name() == metric.name()) {
             return Err(ConfigError::new_err(format!(
                 "metric `{name}` is selected twice"
@@ -142,7 +160,7 @@ fn align(
     cer_space: &str,
 ) -> PyResult<Alignments> {
     let (norm, custom) = parse_normalizer(normalizer)?;
-    let metric = parse_metric(metric, norm, parse_cer_space(cer_space)?)?;
+    let metric = parse_metric(metric, norm, parse_cer_space(cer_space)?, Der::default())?;
     let mut reference = convert::to_segments(py, reference)?;
     let mut hypothesis = convert::to_segments(py, hypothesis)?;
     if let Some(func) = custom {
@@ -155,21 +173,27 @@ fn align(
     Ok(Alignments::from_report(&report))
 }
 
-/// 指標の名前から core の指標を作る。
-fn parse_metric(name: &str, norm: Normalizer, cer_space: CerSpace) -> PyResult<Box<dyn Metric>> {
+/// 指標の名前から core の指標を作る。`der` は DER を選んだときに使う。
+fn parse_metric(
+    name: &str,
+    norm: Normalizer,
+    cer_space: CerSpace,
+    der: Der,
+) -> PyResult<Box<dyn Metric>> {
     Ok(match name {
         "wer" => Box::new(ErrorRate::wer(norm)),
         "cer" => Box::new(ErrorRate::cer(norm, cer_space)),
         "cpwer" => Box::new(CpErrorRate::cpwer(norm)),
         "cpcer" => Box::new(CpErrorRate::cpcer(norm, cer_space)),
-        "tcpwer" | "tcpcer" | "der" => {
+        "der" => Box::new(der),
+        "tcpwer" | "tcpcer" => {
             return Err(ConfigError::new_err(format!(
                 "metric `{name}` is not supported yet"
             )));
         }
         _ => {
             return Err(ConfigError::new_err(format!(
-                "unknown metric `{name}`: expected wer, cer, cpwer or cpcer"
+                "unknown metric `{name}`: expected wer, cer, cpwer, cpcer or der"
             )));
         }
     })
@@ -318,8 +342,8 @@ fn apply_custom(func: &Bound<'_, PyAny>, segments: &mut [Segment]) -> PyResult<(
 mod _tmolus {
     #[pymodule_export]
     use super::{
-        Alignment, Alignments, ConfigError, EvalResult, FormatError, MissingKeyError, Score,
-        Segments, TmolusError, align, cer, evaluate, load, wer,
+        Alignment, Alignments, ConfigError, DerScore, EvalResult, FormatError, MissingKeyError,
+        Score, Segments, TmolusError, align, cer, evaluate, load, wer,
     };
 
     use pyo3::prelude::*;

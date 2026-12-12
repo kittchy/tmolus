@@ -166,6 +166,32 @@ CER 系の指標は、既定では空白を数えません（signature は `tok=
 `--cer-space count`（Python は `cer_space="count"`）で空白も 1 文字として数えます（signature は `tok=char+space`）。
 このとき、発話の両端の空白は数えず、間の空白は続いていても 1 つずつ数えます。jiwer 4.0.0 の CER と同じです。
 
+### DER（話者分離）
+
+main の版で使えます（0.1.0 には入っていません）。`speaker`、`start_time`、`end_time` があれば、`words` は要りません。
+
+```python
+result = tmolus.evaluate(ref, hyp, metrics=["der"], der_collar_width=0.5)
+print(result["der"])  # DerScore(rate=..., miss=..., false_alarm=..., confusion=..., total=...)
+```
+
+```sh
+tmolus score ref.seglst.json hyp.seglst.json --metrics der --der-collar-width 0.5
+```
+
+- miss、false alarm、confusion、total は「話者 × 秒」です。2 人が同時に話した 1 秒は 2 秒と数えます。
+- 時間は frame に区切らず、発話の端の時刻で厳密に足します。
+- 話者の対応は、重なった時間の合計が最大になる 1 対 1 の対応です（pyannote.metrics と同じ）。
+- `--der-overlap exclude`（Python は `der_overlap="exclude"`）で、ref で 2 人以上が話す時間を採点から外します。
+
+collar の意味は、ツールによって 2 倍違います。tmolus は pyannote.metrics と同じく、境界を中心とした**全幅**の秒数を取ります。
+
+| 外す幅 | tmolus | pyannote.metrics | md-eval |
+| --- | --- | --- | --- |
+| 境界の前後 0.25 秒ずつ | `der_collar_width=0.5` | `collar=0.5` | `-c 0.25` |
+
+signature には全幅と片側の両方を出します（例: `DER | collar=0.50s(±0.25s) | overlap=include | tmolus 0.1.0`）。
+
 ### signature の読み方
 
 結果に影響する設定は、既定値のままでも必ず出します。数字を比べるときは、signature が同じかを先に確かめてください。
@@ -240,7 +266,7 @@ tmolus と数字が一致するもの:
 次のものは、まだありません。設計は [PRD](docs/prd.html) と [DD](docs/dd.html) にあります。
 
 - tcpWER / tcpCER（時刻つきの指標）
-- DER（話者分離の指標）
+- DER（話者分離の指標。main には入っています）
 - STM、RTTM、CTM、Lhotse の読み込み
 - 単語ごとの時刻を持つ入力
 - 信頼区間
