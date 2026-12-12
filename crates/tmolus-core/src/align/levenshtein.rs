@@ -47,11 +47,12 @@ impl Band {
     ///
     /// 対角線から `d = h - r` だけ離れたマスを通る経路の cost は、少なくとも
     /// `|d| + |delta - d|` になる（`delta` は長さの差）。これが `t` 以下の `d` を含める。
-    fn new(t: u64, delta: i64) -> Self {
+    /// 表の外に出る分は `m`（ref の長さ）と `n`（hyp の長さ）で切り詰める。
+    fn new(t: u64, delta: i64, m: usize, n: usize) -> Self {
         let extra = (t.saturating_sub(delta.unsigned_abs()) / 2) as i64;
         Self {
-            lo: delta.min(0) - extra,
-            hi: delta.max(0) + extra,
+            lo: (delta.min(0) - extra).max(-(m as i64)),
+            hi: (delta.max(0) + extra).min(n as i64),
         }
     }
 
@@ -91,7 +92,7 @@ fn with_growing_band<T>(
     let max = (reference.len() + hypothesis.len()) as u64;
     let mut t = delta.unsigned_abs().max(8);
     loop {
-        let (cost, result) = run(Band::new(t, delta));
+        let (cost, result) = run(Band::new(t, delta, reference.len(), hypothesis.len()));
         if u64::from(cost) <= t || t >= max {
             return result;
         }
