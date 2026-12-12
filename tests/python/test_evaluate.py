@@ -115,7 +115,7 @@ def test_list_of_texts_is_summed() -> None:
 
 def test_errors() -> None:
     with pytest.raises(tmolus.ConfigError):
-        tmolus.evaluate(REF, HYP, metrics=["cpcer"])  # type: ignore[list-item]
+        tmolus.evaluate(REF, HYP, metrics=["tcpcer"])  # type: ignore[list-item]
     with pytest.raises(tmolus.ConfigError):
         tmolus.evaluate(REF, HYP, metrics=["bleu"])  # type: ignore[list-item]
     with pytest.raises(tmolus.ConfigError):
@@ -185,3 +185,30 @@ def test_numeric_like_values_are_accepted() -> None:
 
     segs = [{"session_id": "s", "start_time": Seconds(0.5), "end_time": Seconds(1.0), "words": "a"}]
     assert tmolus.evaluate(segs, segs, metrics=["wer"])["wer"].errors == 0
+
+
+def test_cp_metrics_assign_speakers() -> None:
+    ref = [
+        {"session_id": "s", "speaker": "A", "words": "a b"},
+        {"session_id": "s", "speaker": "B", "words": "c"},
+        {"session_id": "s", "speaker": "C", "words": "d"},
+    ]
+    hyp = [
+        {"session_id": "s", "speaker": "x", "words": "c"},
+        {"session_id": "s", "speaker": "y", "words": "a b"},
+    ]
+    result = tmolus.evaluate(ref, hyp, metrics=["wer", "cpwer", "cpcer"])
+    cpwer = result["cpwer"]
+    assert (cpwer.n, cpwer.deletions, cpwer.errors) == (4, 1, 1)
+    assert cpwer.signature.startswith("cpWER | tok=word | norm=none | tmolus ")
+    session = result.sessions[0]
+    assert session["cpwer"]["assignment"] == {"A": "y", "B": "x"}
+    assert session["cpwer"]["unmatched_ref"] == ["C"]
+    assert session["cpwer"]["unmatched_hyp"] == []
+    assert session["cpcer"]["assignment"] == {"A": "y", "B": "x"}
+    assert "assignment" not in session["wer"]
+
+
+def test_cp_metrics_require_speaker() -> None:
+    with pytest.raises(tmolus.MissingKeyError, match="speaker"):
+        tmolus.evaluate({"u": "a"}, {"u": "a"}, metrics=["cpwer"])
