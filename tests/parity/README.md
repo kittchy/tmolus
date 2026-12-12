@@ -10,6 +10,8 @@ CI は JSON と比べるだけで、相手のツールは入れません。
 | directory | 相手 | 入力 | 期待値 | data の出どころと license |
 | --- | --- | --- | --- | --- |
 | `jiwer/` | jiwer 4.0.0 | `cases.json` | `expected.json` | 自作。repo と同じ MIT OR Apache-2.0 |
+| `meeteval/` | MeetEval 0.4.3 | `ref.*`、`hyp.*`（STM、SegLST、RTTM ほか） | なし（#11 で作る） | MeetEval v0.4.3 の `example_files`。MIT（`meeteval/LICENSE`） |
+| `ami/` | MeetEval 0.4.3 | `<会議>/ref.*`、`<会議>/vibevoice.*`（SegLST、RTTM、UEM） | なし（#11 で作る） | AMI Meeting Corpus から変換（CC BY 4.0）と、pyannote/AMI-diarization-setup（Apache-2.0）。詳細は `ami/README.md` |
 
 ## 期待値の作り方
 
