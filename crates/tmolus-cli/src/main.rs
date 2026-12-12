@@ -12,8 +12,8 @@ use std::process::ExitCode;
 
 use clap::error::ErrorKind;
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
-use tmolus::io::Format;
 use tmolus::io::validate::{Side, Warning};
+use tmolus::io::{self, Format};
 
 /// Meeting 音声の書き起こしと話者分離を評価する。
 #[derive(Debug, Parser)]
@@ -91,8 +91,13 @@ fn format_from_path<T: ValueEnum>(path: &Path, flag: &str) -> Format {
                 .filter_map(ValueEnum::to_possible_value)
                 .map(|v| format!("{flag} {}", v.get_name()))
                 .collect();
+            let hint = if io::is_gzip(path) {
+                "decompress it first, then ".to_owned()
+            } else {
+                String::new()
+            };
             format!(
-                "cannot tell the format from the extension: {}\n\nuse {} to specify the format",
+                "cannot tell the format from the extension: {}\n\n{hint}use {} to specify the format",
                 path.display(),
                 join_choices(&choices)
             )

@@ -133,9 +133,15 @@ pub fn read(path: impl AsRef<Path>) -> Result<Vec<Segment>> {
 ///
 /// # Errors
 ///
-/// file が読めないときと、形式どおりに読めないときは [`Error::Format`] を返す。
+/// file が読めないとき、拡張子が `.gz` のとき、形式どおりに読めないときは [`Error::Format`] を返す。
 pub fn read_as(path: impl AsRef<Path>, format: Format) -> Result<Vec<Segment>> {
     let path = path.as_ref();
+    if is_gzip(path) {
+        return Err(Error::Format(format!(
+            "gzip is not supported; decompress it first: {}",
+            path.display()
+        )));
+    }
     let text = fs::read_to_string(path)
         .map_err(|e| Error::Format(format!("cannot read {}: {e}", path.display())))?;
     // Windows の editor が付ける BOM は serde_json が受け付けないので外す
@@ -163,6 +169,13 @@ pub fn write_as(path: impl AsRef<Path>, segments: &[Segment], format: Format) ->
     let text = to_string(segments, format)?;
     fs::write(path, text)
         .map_err(|e| Error::Format(format!("cannot write {}: {e}", path.display())))
+}
+
+/// 拡張子が `.gz`（大文字小文字は問わない）なら真を返す。
+pub fn is_gzip(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("gz"))
 }
 
 fn unsupported(format: Format) -> Error {
@@ -228,6 +241,10 @@ mod tests {
             Err(Error::Format(m)) if m.contains("lhotse")
         ));
         assert!(matches!(
+            parse(&format!("[{text}]"), Format::SegLst),
+            Err(Error::Format(m)) if m.contains("lhotse")
+        ));
+        assert!(matches!(
             to_string(&[], Format::Lhotse),
             Err(Error::Format(_))
         ));
@@ -254,6 +271,17 @@ mod tests {
             assert_eq!(read(&path).unwrap(), segments, "{name}");
         }
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn gzip_is_rejected_before_reading() {
+        let path = Path::new("no-such-dir/supervisions.jsonl.GZ");
+        assert!(is_gzip(path));
+        assert!(!is_gzip(Path::new("a.jsonl")));
+        assert!(matches!(
+            read_as(path, Format::Lhotse),
+            Err(Error::Format(m)) if m.starts_with("gzip is not supported")
+        ));
     }
 
     #[test]
