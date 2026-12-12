@@ -1,0 +1,112 @@
+//! `tmolus convert` を binary として動かし、出力と終了 code を確かめる。
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn data(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data")
+        .join(name)
+}
+
+/// test ごとに空の一時 directory を作る。
+fn temp_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("tmolus-cli-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn tmolus(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_tmolus"))
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn path_str(path: &Path) -> &str {
+    path.to_str().unwrap()
+}
+
+#[test]
+fn jsonl_to_seglst_matches_expected() {
+    let dir = temp_dir("to-seglst");
+    let out = dir.join("out.seglst.json");
+    let output = tmolus(&["convert", path_str(&data("input.jsonl")), path_str(&out)]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(&out).unwrap(),
+        fs::read_to_string(data("expected.seglst.json")).unwrap()
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn seglst_to_jsonl_matches_expected() {
+    let dir = temp_dir("to-jsonl");
+    let out = dir.join("out.jsonl");
+    let output = tmolus(&[
+        "convert",
+        path_str(&data("expected.seglst.json")),
+        path_str(&out),
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(&out).unwrap(),
+        fs::read_to_string(data("expected.jsonl")).unwrap()
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn format_flags_override_extension() {
+    let dir = temp_dir("flags");
+    let input = dir.join("in.txt");
+    fs::copy(data("input.jsonl"), &input).unwrap();
+    let out = dir.join("out.txt");
+    let output = tmolus(&[
+        "convert",
+        path_str(&input),
+        path_str(&out),
+        "--from",
+        "jsonl",
+        "--to",
+        "seglst",
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(&out).unwrap(),
+        fs::read_to_string(data("expected.seglst.json")).unwrap()
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn runtime_errors_exit_with_1() {
+    let dir = temp_dir("runtime-error");
+    let missing = dir.join("missing.jsonl");
+    let out = dir.join("out.jsonl");
+    let output = tmolus(&["convert", path_str(&missing), path_str(&out)]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.starts_with("tmolus: format error:"), "{stderr}");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn argument_errors_exit_with_2() {
+    let cases: [&[&str]; 6] = [
+        &[],
+        &["convert", "a.jsonl"],
+        &["convert", "a.jsonl", "b.jsonl", "--to", "xml"],
+        // 拡張子から形式が決まらない
+        &["convert", "a.jsonl", "b.txt"],
+        &["convert", "a.txt", "b.jsonl"],
+        // まだ対応していない形式
+        &["convert", "a.jsonl", "b.stm"],
+    ];
+    for args in cases {
+        assert_eq!(tmolus(args).status.code(), Some(2), "{args:?}");
+    }
+}

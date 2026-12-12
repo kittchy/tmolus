@@ -1,0 +1,65 @@
+{
+  "metrics": [
+    {
+      "name": "wer",
+      "signature": "WER | tok=word | norm=none | tmolus {version}",
+      "rate": 0.5714285714285714,
+      "errors": 4,
+      "n": 7,
+      "substitutions": 2,
+      "deletions": 1,
+      "insertions": 1,
+      "sessions": [
+        {
+          "session_id": "mtg-001",
+          "rate": 0.5,
+          "errors": 3,
+          "n": 6,
+          "substitutions": 1,
+          "deletions": 1,
+          "insertions": 1
+        },
+        {
+          "session_id": "mtg-002",
+          "rate": 1.0,
+          "errors": 1,
+          "n": 1,
+          "substitutions": 1,
+          "deletions": 0,
+          "insertions": 0
+        }
+      ]
+    },
+    {
+      "name": "cer",
+      "signature": "CER | tok=char | norm=none | tmolus {version}",
+      "rate": 0.5333333333333333,
+      "errors": 8,
+      "n": 15,
+      "substitutions": 4,
+      "deletions": 2,
+      "insertions": 2,
+      "sessions": [
+        {
+          "session_id": "mtg-001",
+          "rate": 0.4166666666666667,
+          "errors": 5,
+          "n": 12,
+          "substitutions": 1,
+          "deletions": 2,
+          "insertions": 2
+        },
+        {
+          "session_id": "mtg-002",
+          "rate": 1.0,
+          "errors": 3,
+          "n": 3,
+          "substitutions": 3,
+          "deletions": 0,
+          "insertions": 0
+        }
+      ]
+    }
+  ],
+  "warnings": []
+}

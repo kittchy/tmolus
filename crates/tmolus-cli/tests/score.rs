@@ -1,0 +1,151 @@
+//! `tmolus score` を binary として動かし、出力と終了 code を確かめる。
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn data(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data")
+        .join(name)
+}
+
+/// 期待する出力を読む。signature の version は `{version}` と書いてあるので置き換える。
+fn expected(name: &str) -> String {
+    fs::read_to_string(data(name))
+        .unwrap()
+        .replace("{version}", env!("CARGO_PKG_VERSION"))
+}
+
+/// test ごとに空の一時 directory を作る。
+fn temp_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("tmolus-score-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn score(args: &[&str]) -> Output {
+    let reference = data("ref.jsonl");
+    let hypothesis = data("hyp.jsonl");
+    Command::new(env!("CARGO_BIN_EXE_tmolus"))
+        .arg("score")
+        .arg(reference)
+        .arg(hypothesis)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn stdout(output: &Output) -> String {
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    String::from_utf8(output.stdout.clone()).unwrap()
+}
+
+#[test]
+fn table_matches_expected() {
+    let output = score(&["--metrics", "wer,cer"]);
+    assert_eq!(stdout(&output), expected("score_table.txt"));
+    assert!(output.stderr.is_empty(), "{output:?}");
+}
+
+#[test]
+fn per_session_table_matches_expected() {
+    let output = score(&[
+        "--metrics",
+        "wer,cer",
+        "--normalizer",
+        "nfkc",
+        "--cer-space",
+        "count",
+        "--per-session",
+    ]);
+    assert_eq!(stdout(&output), expected("score_per_session.txt"));
+}
+
+#[test]
+fn json_matches_expected() {
+    let output = score(&["--metrics", "wer,cer", "--format", "json", "--per-session"]);
+    assert_eq!(stdout(&output), expected("score.json"));
+}
+
+#[test]
+fn repeated_metric_is_scored_once() {
+    let output = score(&["--metrics", "wer,cer", "--metrics", "wer"]);
+    assert_eq!(stdout(&output), expected("score_table.txt"));
+}
+
+#[test]
+fn warnings_go_to_stderr() {
+    let dir = temp_dir("warning");
+    let hyp = dir.join("hyp.jsonl");
+    // mtg-002 を hyp から除く
+    let text = fs::read_to_string(data("hyp.jsonl")).unwrap();
+    let lines: Vec<&str> = text.lines().filter(|l| !l.contains("mtg-002")).collect();
+    fs::write(&hyp, lines.join("\n")).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_tmolus"))
+        .arg("score")
+        .arg(data("ref.jsonl"))
+        .arg(&hyp)
+        .args(["--metrics", "wer"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(
+        stderr,
+        "tmolus: warning: session `mtg-002` is not in hyp; scored with an empty hyp\n"
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn missing_key_names_metric_and_key() {
+    let dir = temp_dir("missing-key");
+    let hyp = dir.join("hyp.jsonl");
+    fs::write(&hyp, "{\"session_id\": \"mtg-001\"}\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_tmolus"))
+        .arg("score")
+        .arg(data("ref.jsonl"))
+        .arg(&hyp)
+        .args(["--metrics", "cer"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "tmolus: metric `cer` requires key `words`\n"
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn argument_errors_exit_with_2() {
+    let ref_path = data("ref.jsonl");
+    let reference = ref_path.to_str().unwrap();
+    let cases: [&[&str]; 5] = [
+        // --metrics が無い
+        &["score", reference, reference],
+        // まだ実装していない指標
+        &["score", reference, reference, "--metrics", "cpwer"],
+        &[
+            "score",
+            reference,
+            reference,
+            "--metrics",
+            "wer",
+            "--format",
+            "csv",
+        ],
+        // 拡張子から形式が決まらない
+        &["score", reference, "hyp.txt", "--metrics", "wer"],
+        &["score", reference, "hyp.stm", "--metrics", "wer"],
+    ];
+    for args in cases {
+        let output = Command::new(env!("CARGO_BIN_EXE_tmolus"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+    }
+}

@@ -1,0 +1,6 @@
+metric    rate  errors   n  sub  del  ins
+wer     57.14%       4   7    2    1    1
+cer     53.33%       8  15    4    2    2
+
+wer  WER | tok=word | norm=none | tmolus {version}
+cer  CER | tok=char | norm=none | tmolus {version}
