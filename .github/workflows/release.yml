@@ -1,7 +1,7 @@
 name: Release
 
-# main で Cargo.toml の版を上げると、その版の tag（例: v0.1.0）を作り、wheel と sdist を build して
-# install を確かめてから PyPI に公開する。同じ版で tmolus（計算の library）と tmolus-cli を crates.io に公開する。
+# main で Cargo.toml の版を上げると、wheel と sdist を build して install を確かめ、その版の tag（例: v0.1.0）を
+# 作ってから PyPI に公開する。同じ版で tmolus（計算の library）と tmolus-cli を crates.io に公開する。
 # tag は GITHUB_TOKEN で作るので、tag の push では別の run は起きない。build から公開までこの run の中で行う。
 # 手で v で始まる tag を push したときも、同じく公開する。
 # main で workflow_dispatch を実行すると、tag が無い版について同じことを行う（失敗した公開のやり直し用）。
@@ -30,18 +30,16 @@ jobs:
   prepare:
     name: 公開する版を決める
     runs-on: ubuntu-latest
-    permissions:
-      # main で tag を作るのに要る
-      contents: write
     outputs:
       build: ${{ steps.decide.outputs.build }}
       publish: ${{ steps.decide.outputs.publish }}
+      create_tag: ${{ steps.decide.outputs.create_tag }}
       version: ${{ steps.decide.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: build と公開をするかを決め、要れば tag を作る
+      - name: build と公開をするかを決める
         id: decide
         env:
           GH_TOKEN: ${{ github.token }}
@@ -64,10 +62,9 @@ jobs:
               echo "build=false" >> "$GITHUB_OUTPUT"
               echo "publish=false" >> "$GITHUB_OUTPUT"
             else
-              gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/v$version" -f "sha=$GITHUB_SHA" > /dev/null
-              echo "tag v$version を $GITHUB_SHA に作った"
               echo "build=true" >> "$GITHUB_OUTPUT"
               echo "publish=true" >> "$GITHUB_OUTPUT"
+              echo "create_tag=true" >> "$GITHUB_OUTPUT"
             fi
           else
             echo "build=true" >> "$GITHUB_OUTPUT"
@@ -236,10 +233,29 @@ jobs:
           python -m pip install pytest
           python -m pytest tests/python
 
+  # build と install の確認が通ってから tag を作る。tag の有無を「公開に進んだか」の目印にするため、
+  # build が失敗したときは tag が残らず、修正を main に入れれば同じ版で公開をやり直せる。
+  create-tag:
+    name: tag を作る
+    if: needs.prepare.outputs.publish == 'true'
+    needs: [prepare, sdist, crates-package, test-wheels]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: tag を作る
+        if: needs.prepare.outputs.create_tag == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/v$VERSION" -f "sha=$GITHUB_SHA" > /dev/null
+          echo "tag v$VERSION を $GITHUB_SHA に作った"
+
   publish-pypi:
     name: PyPI に公開する
     if: needs.prepare.outputs.publish == 'true'
-    needs: [prepare, linux, macos, windows, sdist, test-wheels]
+    needs: [prepare, create-tag, linux, macos, windows, sdist, test-wheels]
     runs-on: ubuntu-latest
     environment:
       name: pypi

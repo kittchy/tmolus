@@ -298,8 +298,9 @@ $ uv run --no-sync ruff format --check
 ### リリース
 
 `Cargo.toml` の `[workspace.package]` の version と、workspace 依存 `tmolus` の version を上げる PR を main に merge します。
-[Release workflow](.github/workflows/release.yml) が `v<version>` の tag を作り、PyPI と crates.io に公開します。tag を手で打つ必要はありません。
-公開が途中で失敗したときは、その run の失敗した job を再実行します（公開済みの file と crate は飛ばします）。
+[Release workflow](.github/workflows/release.yml) が build と install の確認をしてから `v<version>` の tag を作り、PyPI と crates.io に公開します。tag を手で打つ必要はありません。
+build か install の確認で失敗したときは tag を作らないので、修正を main に入れたあと、main で Release workflow を手動実行（workflow_dispatch）すると同じ版で公開をやり直せます。
+tag を作った後の公開で失敗したときは、その run の失敗した job を再実行します（公開済みの file と crate は飛ばします）。
 tag が誤った commit を指しているときは、tag を消してから main で Release workflow を手動実行（workflow_dispatch）します。
 
 ## License
