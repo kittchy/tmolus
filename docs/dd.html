@@ -62,7 +62,7 @@ header h1{font-size:1.9rem}
 
 <section id="open">
   <h2>1. 決めてほしい点</h2>
-  <p>挙動が利用者から見える所で、判断が分かれるものです。U1〜U4 と U8〜U15 は決定済みです。U5〜U7 は私の提案で、異論がなければこのまま進めます。</p>
+  <p>挙動が利用者から見える所で、判断が分かれるものです。U1〜U15 はすべて決定済みです。</p>
   <div class="scroll">
   <table>
     <thead><tr><th style="width:2.5em">#</th><th style="width:11em">論点</th><th>採る案</th><th>採らない案</th><th style="width:4.5em">状態</th></tr></thead>
@@ -71,9 +71,9 @@ header h1{font-size:1.9rem}
       <tr><td>U2</td><td>CER での空白</td><td id="u2">option で切り替える。既定は数えない。<code>cer_space="count"</code> で空白も 1 文字として数える（jiwer の挙動）</td><td>どちらかに固定する</td><td><span class="chip done" id="su2">決定</span></td></tr>
       <tr><td>U3</td><td>DER の collar の意味</td><td id="u3">境界を中心とした全幅の秒数。<code>0.5</code> は前後 0.25 秒ずつ（pyannote.metrics と同じ）。引数名は <code>der_collar_width</code></td><td>片側ぶんの秒数（md-eval と同じ）</td><td><span class="chip done" id="su3">決定</span></td></tr>
       <tr><td>U4</td><td>segment label の置き場所</td><td id="u4"><code>labels</code> という key の下にまとめる</td><td>segment の直下に並べる</td><td><span class="chip done" id="su4">決定</span></td></tr>
-      <tr><td>U5</td><td>CER の 1 文字の単位</td><td>Unicode の code point。Python 製の既存ツールと数が合う</td><td>書記素（見た目の 1 文字）</td><td><span class="chip">提案</span></td></tr>
-      <tr><td>U6</td><td>ref が空のときの誤り率</td><td><code>None</code> を返し、件数だけ持つ。MeetEval と同じ</td><td>挿入数を返す（jiwer の挙動）</td><td><span class="chip">提案</span></td></tr>
-      <tr><td>U7</td><td>時刻の内部表現</td><td>整数のマイクロ秒。比較は有理数で厳密に行う</td><td>f64（倍精度浮動小数）</td><td><span class="chip">提案</span></td></tr>
+      <tr><td>U5</td><td>CER の 1 文字の単位</td><td>Unicode の code point。Python 製の既存ツールと数が合う</td><td>書記素（見た目の 1 文字）</td><td><span class="chip done">決定</span></td></tr>
+      <tr><td>U6</td><td>ref が空のときの誤り率</td><td><code>None</code> を返し、件数だけ持つ。MeetEval と同じ</td><td>挿入数を返す（jiwer の挙動）</td><td><span class="chip done">決定</span></td></tr>
+      <tr><td>U7</td><td>時刻の内部表現</td><td>整数のマイクロ秒。比較は有理数で厳密に行う</td><td>f64（倍精度浮動小数）</td><td><span class="chip done">決定</span></td></tr>
       <tr><td>U8</td><td>対応する Python の版</td><td>3.12 以上。3.10 は 2026 年 10 月にサポートが終わり、3.11 も 2027 年 10 月に終わる</td><td>3.11 以上</td><td><span class="chip done">決定</span></td></tr>
       <tr><td>U9</td><td>責任の境界</td><td>SegLST を受け取って評価するところまで。表記ゆれは利用者が入力の前に揃える</td><td>日本語向けの正規化を本体か別 package で持つ</td><td><span class="chip done">決定</span></td></tr>
       <tr><td>U10</td><td>DER の UEM</td><td>DER と同時に、任意の引数として対応する</td><td>後回し、または対応しない</td><td><span class="chip done">決定</span></td></tr>
@@ -92,7 +92,7 @@ header h1{font-size:1.9rem}
 <pre><code>tmolus/
 ├── Cargo.toml                 # workspace
 ├── crates/
-│   ├── tmolus-core/         # 計算のすべて。Python にも CLI にも依存しない
+│   ├── tmolus-core/           # 計算のすべて。Python にも CLI にも依存しない
 │   │   └── src/
 │   │       ├── model.rs       # Segment、Token、Time
 │   │       ├── io/            # seglst、jsonl、stm、rttm、ctm、lhotse
@@ -101,9 +101,9 @@ header h1{font-size:1.9rem}
 │   │       ├── assign/        # 話者の対応（Hungarian 法）
 │   │       ├── metric/        # wer、cp、tcp、der、Metric trait
 │   │       └── report/        # 集計、signature、alignment の出力
-│   ├── tmolus-cli/          # command line（binary 名は tmolus）
-│   └── tmolus-py/           # PyO3 の binding
-├── python/tmolus/           # __init__.py、型 stub（.pyi）、py.typed
+│   ├── tmolus-cli/            # command line（binary 名は tmolus）
+│   └── tmolus-py/             # PyO3 の binding
+├── python/tmolus/             # __init__.py、型 stub（.pyi）、py.typed
 ├── tests/parity/              # 既存ツールの出力と突き合わせる data
 └── tools/gen_parity.py        # 突き合わせ用の期待値を作る script</code></pre>
   <p>依存の向きは一方向です。<code>tmolus-cli</code> と <code>tmolus-py</code> が <code>tmolus-core</code> を使い、逆はありません。計算の実装は core に 1 つだけなので、Python と CLI で数値がずれません。</p>
@@ -379,7 +379,7 @@ def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></
   <ul>
     <li>計算中は GIL（Python の全体 lock）を手放します。他の thread を止めません。</li>
     <li><code>jobs</code> は並列数です。既定は CPU の core 数です。</li>
-    <li>例外は <code>KikurageError</code> を親に、<code>FormatError</code>（file が読めない）、<code>MissingKeyError</code>（key が足りない）、<code>ConfigError</code>（引数の組み合わせが不正）の 3 つです。</li>
+    <li>例外は <code>TmolusError</code> を親に、<code>FormatError</code>（file が読めない）、<code>MissingKeyError</code>（key が足りない）、<code>ConfigError</code>（引数の組み合わせが不正）の 3 つです。</li>
     <li>型 stub を同梱します。editor の補完と型検査が効きます。</li>
   </ul>
 </section>
