@@ -6,9 +6,11 @@ mod error_rate;
 pub use cp::CpErrorRate;
 pub use error_rate::ErrorRate;
 
+use crate::align::{AlignedOp, AlignedToken, SessionAlignment, TokenAt};
 use crate::assign::Assignment;
 use crate::io::validate::Warning;
-use crate::model::{Counts, Segment, Time};
+use crate::model::{Counts, Op, Segment, Time};
+use crate::text::{Normalizer, Tokenizer, Vocab, tokenize};
 use crate::{Error, Result};
 
 /// 指標が入力に求める key。
@@ -113,6 +115,112 @@ pub trait Metric: Send + Sync {
     ///
     /// 必要な key が無いときは [`Error::MissingKey`] を返す。ほかの error は実装ごとに決める。
     fn score(&self, ctx: &SessionContext<'_>) -> Result<SessionScore>;
+
+    /// 1 session の alignment を、元の segment の位置に戻して返す。
+    /// alignment を持たない指標は `Error::Config` を返す
+    fn align(&self, ctx: &SessionContext<'_>) -> Result<SessionAlignment> {
+        let _ = ctx;
+        Err(Error::Config(format!(
+            "metric `{}` does not produce an alignment",
+            self.name()
+        )))
+    }
+}
+
+/// 発話をつないだ 1 本の token の列。各 token の元の位置も持つ。
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Stream {
+    /// token の id
+    pub ids: Vec<u32>,
+    /// token の元の位置。`ids` と同じ長さ
+    pub at: Vec<TokenAt>,
+}
+
+impl Stream {
+    /// `segments` を `order` の番号の順につなぐ。位置の segment の番号は `segments` の中での番号にする。
+    pub fn new(
+        segments: &[Segment],
+        order: &[usize],
+        normalizer: Normalizer,
+        tokenizer: Tokenizer,
+        vocab: &mut Vocab,
+    ) -> Result<Self> {
+        let ordered: Vec<Segment> = order
+            .iter()
+            .map(|&i| segments.get(i).cloned().ok_or_else(|| out_of_range(i)))
+            .collect::<Result<_>>()?;
+        let tokens = tokenize(&ordered, normalizer, tokenizer, vocab)?;
+        let mut stream = Self {
+            ids: Vec::with_capacity(tokens.len()),
+            at: Vec::with_capacity(tokens.len()),
+        };
+        let mut last: Option<(u32, u32)> = None;
+        for t in tokens {
+            let token = match last {
+                Some((seg, n)) if seg == t.segment => n + 1,
+                _ => 0,
+            };
+            last = Some((t.segment, token));
+            let index = t.segment as usize;
+            let original = order
+                .get(index)
+                .copied()
+                .ok_or_else(|| out_of_range(index))?;
+            let segment =
+                u32::try_from(original).map_err(|_| Error::Format("too many segments".into()))?;
+            stream.ids.push(t.id);
+            stream.at.push(TokenAt { segment, token });
+        }
+        Ok(stream)
+    }
+}
+
+fn out_of_range(i: usize) -> Error {
+    Error::Config(format!("segment {i} does not exist"))
+}
+
+/// token 列の番号で表した編集操作を、元の位置と文字列を持つ操作にする。
+pub(crate) fn resolve(
+    ops: &[Op],
+    reference: &Stream,
+    hypothesis: &Stream,
+    vocab: &Vocab,
+) -> Result<Vec<AlignedOp>> {
+    let token = |stream: &Stream, i: u32| -> Result<AlignedToken> {
+        let i = i as usize;
+        match (
+            stream.at.get(i),
+            stream.ids.get(i).and_then(|&id| vocab.get(id)),
+        ) {
+            (Some(&at), Some(text)) => Ok(AlignedToken {
+                at,
+                text: text.to_owned(),
+            }),
+            _ => Err(Error::Config(format!(
+                "alignment refers to token {i}, which does not exist"
+            ))),
+        }
+    };
+    ops.iter()
+        .map(|op| {
+            Ok(match *op {
+                Op::Match { r, h } => AlignedOp::Match {
+                    r: token(reference, r)?,
+                    h: token(hypothesis, h)?,
+                },
+                Op::Sub { r, h } => AlignedOp::Sub {
+                    r: token(reference, r)?,
+                    h: token(hypothesis, h)?,
+                },
+                Op::Del { r } => AlignedOp::Del {
+                    r: token(reference, r)?,
+                },
+                Op::Ins { h } => AlignedOp::Ins {
+                    h: token(hypothesis, h)?,
+                },
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]

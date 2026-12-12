@@ -1,5 +1,5 @@
 import os
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any, Literal, final
 
 __version__: str
@@ -84,6 +84,68 @@ def evaluate(
 
     ref と hyp には file の path、`Segments`、`list[dict]`、session の id と文字列の
     `dict` を渡せる。計算中は GIL を手放す。
+
+    Raises:
+        FormatError: 入力が読めない、形式が正しくない、または検証に通らない。
+        MissingKeyError: 選んだ指標に必要な key が入力に無い。
+        ConfigError: 引数の値や組み合わせが不正。
+    """
+
+@final
+class Alignment:
+    """1 session の alignment。
+
+    `ops` の 1 要素は `{"op": "sub", "ref": [segment, token], "hyp": [segment, token],
+    "ref_token": "…", "hyp_token": "…"}` の形で、`op` は match、sub、del、ins のどれか。
+    segment は session の中での segment の番号で、入力の順に数える。
+    token はその segment の中での番号。
+    削除は hyp を、挿入は ref を持たない。
+    """
+
+    @property
+    def session_id(self) -> str: ...
+    @property
+    def metric(self) -> str: ...
+    @property
+    def signature(self) -> str:
+        """結果に影響する設定を表す 1 行。"""
+    @property
+    def assignment(self) -> dict[str, str] | None:
+        """ref の話者から hyp の話者への対応。cp 系以外は `None`。"""
+    @property
+    def ops(self) -> list[dict[str, Any]]:
+        """編集操作の list。表示の行の順に並ぶ。"""
+    def to_dict(self) -> dict[str, Any]:
+        """CLI の `--format json` の 1 session と同じ形の `dict` にする。"""
+    def to_json(self) -> str:
+        """`to_dict` と同じ中身の JSON の文字列にする。"""
+
+@final
+class Alignments:
+    """`align` の結果。session ごとの `Alignment` の列で、session の id の順に並ぶ。"""
+
+    def __len__(self) -> int: ...
+    def __getitem__(self, index: int) -> Alignment: ...
+    def __iter__(self) -> Iterator[Alignment]: ...
+    @property
+    def warnings(self) -> list[str]:
+        """採点は続けたが、利用者に知らせる事柄。"""
+    def to_dict(self) -> dict[str, Any]:
+        """CLI の `--format json` と同じ、`alignments` と `warnings` を持つ `dict` にする。"""
+    def to_json(self) -> str:
+        """`to_dict` と同じ中身の JSON の文字列にする。"""
+
+def align(
+    reference: _Input,
+    hypothesis: _Input,
+    *,
+    metric: _Metric,
+    normalizer: _Normalizer | None = None,
+    cer_space: _CerSpace = "ignore",
+) -> Alignments:
+    """ref と hyp の alignment を、session ごとに元の segment の位置に戻して返す。
+
+    入力と検証は `evaluate` と同じ。計算中は GIL を手放す。
 
     Raises:
         FormatError: 入力が読めない、形式が正しくない、または検証に通らない。

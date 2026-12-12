@@ -41,7 +41,7 @@ pub struct ScoreArgs {
 
 /// `--metrics` で選べる指標。core に実装があるものだけを並べる。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-enum MetricArg {
+pub(crate) enum MetricArg {
     Wer,
     Cer,
     Cpwer,
@@ -61,7 +61,7 @@ pub(crate) enum NormalizerArg {
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
-enum CerSpaceArg {
+pub(crate) enum CerSpaceArg {
     Ignore,
     Count,
 }
