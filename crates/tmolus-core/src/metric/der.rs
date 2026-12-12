@@ -293,6 +293,19 @@ mod tests {
     }
 
     #[test]
+    fn hypothesis_overlap_is_false_alarm() {
+        // hyp で 2 人が同時に話す 5〜10 秒は、min(R, H) が R 側で決まる
+        let d = score(
+            Der::default(),
+            &[seg("A", 0.0, 10.0)],
+            &[seg("X", 0.0, 10.0), seg("Y", 5.0, 10.0)],
+        );
+        assert_eq!(secs(d.false_alarm), 5.0);
+        assert_eq!(secs(d.confusion), 0.0);
+        assert_eq!(secs(d.miss), 0.0);
+    }
+
+    #[test]
     fn signature_shows_full_and_half_width() {
         let der = Der::new(0.5, DerOverlap::Include).unwrap();
         assert!(
