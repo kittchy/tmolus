@@ -50,7 +50,7 @@ crate 名と directory 名は違います。計算の crate `tmolus` は `crates
 ## 使い方
 
 下の例は、repo の [`examples/`](examples) にある 2 session の入力で動きます。
-`mtg-001` は、hyp が 2 つ目の発話の話者を取り違えている例です。
+`mtg-001` は、hyp が 3 つ目の発話（A の「資料は送ります」）を別の話者 `spk1` にしている例です。文字はほぼ合っているので CER は低く、話者の取り違えで cpCER が上がります。
 
 ### Python
 
@@ -62,7 +62,7 @@ result = tmolus.evaluate(
     "examples/hyp.seglst.json",
     metrics=["cer", "cpcer"],
 )
-print(result["cpcer"].rate)  # 0.3880597014925373（全体の値）
+print(result["cpcer"].rate)  # 0.3114754098360656（全体の値）
 print(result["cpcer"].signature)  # cpCER | tok=char | norm=none | tmolus 0.1.0
 for s in result.sessions:  # session ごとの内訳
     print(s["session_id"], s["cpcer"]["rate"], s["cpcer"]["assignment"])
@@ -89,9 +89,9 @@ tmolus.evaluate({"s1": "a b c"}, {"s1": "a x c"}, metrics=["wer"])["wer"].rate  
 ```python
 alignments = tmolus.align("examples/ref.seglst.json", "examples/hyp.seglst.json", metric="cpcer")
 a = alignments[0]
-print(a.session_id, a.assignment)  # mtg-001 {'A': 'spk1', 'B': 'spk0'}
-print(a.ops[0])
-# {'op': 'sub', 'ref': [0, 0], 'hyp': [1, 0], 'ref_token': '来', 'hyp_token': '十'}
+print(a.session_id, a.assignment)  # mtg-001 {'A': 'spk0', 'B': 'spk1'}
+print(next(op for op in a.ops if op["op"] != "match"))  # 最初の誤り
+# {'op': 'sub', 'ref': [0, 14], 'hyp': [0, 14], 'ref_token': 'っ', 'hyp_token': 'か'}
 ```
 
 `ref` と `hyp` の組は、session の中での segment の番号（入力の順）と、その segment の中での token の番号です。形式の詳細は [DD 8 章](docs/dd.html#align-json) にあります。
@@ -101,8 +101,8 @@ print(a.ops[0])
 ```console
 $ tmolus score examples/ref.seglst.json examples/hyp.seglst.json --metrics cer,cpcer
 metric    rate  errors   n  sub  del  ins
-cer      7.46%       5  67    2    2    1
-cpcer   38.81%      26  67    5   11   10
+cer      8.20%       5  61    2    2    1
+cpcer   31.15%      19  61    2    9    8
 
 cer    CER | tok=char | norm=none | tmolus 0.1.0
 cpcer  cpCER | tok=char | norm=none | tmolus 0.1.0
@@ -112,9 +112,10 @@ cpcer  cpCER | tok=char | norm=none | tmolus 0.1.0
 
 ```console
 $ tmolus align examples/ref.seglst.json examples/hyp.seglst.json --metric cpcer --only-errors
-mtg-001   cpCER 65.7%   (S 4 / D 10 / I 9 / N 35)
- 0.0s A  [来→十][-週の定例って何-]時からで[し→す][-たっけ-]
- 3.4s B  [十→来]{+週の定例って何+}時からで[す→し]{+たか+}
+mtg-001   cpCER 55.2%   (S 1 / D 8 / I 7 / N 29)
+ 0.0s A     来週の定例って何時からでした[っ→か][-け-]
+ 5.3s A     [-資料は送ります-]
+ 5.4s spk1  {+資料は送ります+}
 
 mtg-002   cpCER 9.4%   (S 1 / D 1 / I 1 / N 32)
  0.0s C  [t→T]hebudgetisready{+.+}
