@@ -11,9 +11,9 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use clap::error::ErrorKind;
-use clap::{CommandFactory, Parser, Subcommand};
-use tmolus::io::Format;
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use tmolus::io::validate::{Side, Warning};
+use tmolus::io::{self, Format};
 
 /// Meeting 音声の書き起こしと話者分離を評価する。
 #[derive(Debug, Parser)]
@@ -49,28 +49,72 @@ fn main() -> ExitCode {
     }
 }
 
+/// 読む形式を指定する option（`--from`、`--ref-format`、`--hyp-format`）で選べる形式。
+/// core が読めるものだけを並べる。
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum ReadFormatArg {
+    Seglst,
+    Jsonl,
+    /// Lhotse の SupervisionSet の manifest。拡張子では決まらないので、この指定が要る
+    Lhotse,
+}
+
+impl From<ReadFormatArg> for Format {
+    fn from(arg: ReadFormatArg) -> Self {
+        match arg {
+            ReadFormatArg::Seglst => Self::SegLst,
+            ReadFormatArg::Jsonl => Self::Jsonl,
+            ReadFormatArg::Lhotse => Self::Lhotse,
+        }
+    }
+}
+
+/// 読む file の形式を決める。option の指定があればそれを使い、無ければ拡張子で決める。
+fn read_format(path: &Path, arg: Option<ReadFormatArg>, flag: &str) -> Format {
+    arg.map_or_else(
+        || format_from_path::<ReadFormatArg>(path, flag),
+        Format::from,
+    )
+}
+
 /// 拡張子から、いま読み書きできる形式を決める。
 ///
 /// 形式が決まらないときと、まだ読み書きできない形式のときは、引数の誤りとして 2 で終了する。
-/// `flag` を渡すと、形式を指定する option を error 文で案内する。
-fn format_from_path(path: &Path, flag: Option<&str>) -> Format {
+/// 形式が決まらないときは、option `flag` と、その option に渡せる値（`T` の候補）を案内する。
+fn format_from_path<T: ValueEnum>(path: &Path, flag: &str) -> Format {
     let message = match Format::from_path(path) {
         Ok(f @ (Format::SegLst | Format::Jsonl)) => return f,
         Ok(f) => format!("format {f:?} is not supported yet: {}", path.display()),
-        Err(_) => format!(
-            "cannot tell the format from the extension: {}",
-            path.display()
-        ),
-    };
-    let message = match flag {
-        Some(flag) => {
-            format!("{message}\n\nuse {flag} seglst or {flag} jsonl to specify the format")
+        Err(_) => {
+            let choices: Vec<String> = T::value_variants()
+                .iter()
+                .filter_map(ValueEnum::to_possible_value)
+                .map(|v| format!("{flag} {}", v.get_name()))
+                .collect();
+            let hint = if io::is_gzip(path) {
+                "decompress it first, then ".to_owned()
+            } else {
+                String::new()
+            };
+            format!(
+                "cannot tell the format from the extension: {}\n\n{hint}use {} to specify the format",
+                path.display(),
+                join_choices(&choices)
+            )
         }
-        None => format!("{message}\n\nuse .seglst.json or .jsonl"),
     };
     Cli::command()
         .error(ErrorKind::InvalidValue, message)
         .exit()
+}
+
+/// 候補を `a, b or c` の形につなぐ。
+fn join_choices(choices: &[String]) -> String {
+    match choices.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+        Some((last, _)) => last.clone(),
+        None => String::new(),
+    }
 }
 
 /// 警告を 1 行の文にする。`with_side` が偽なら ref / hyp を書かない（convert は区別しないため）。
@@ -111,5 +155,13 @@ mod tests {
     #[test]
     fn cli_definition_is_valid() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn choices_are_joined_with_or() {
+        let names = |n: &[&str]| n.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert_eq!(join_choices(&names(&["a", "b", "c"])), "a, b or c");
+        assert_eq!(join_choices(&names(&["a"])), "a");
+        assert_eq!(join_choices(&[]), "");
     }
 }
