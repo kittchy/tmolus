@@ -1,0 +1,7 @@
+[
+  {"session_id": "mtg-001", "speaker": "spk0", "start_time": 0.10, "end_time": 3.10, "words": "来週の定例って何時からでしたか"},
+  {"session_id": "mtg-001", "speaker": "spk1", "start_time": 3.50, "end_time": 5.00, "words": "十時からです"},
+  {"session_id": "mtg-001", "speaker": "spk1", "start_time": 5.40, "end_time": 7.70, "words": "じゃあ資料は前日に送ります"},
+  {"session_id": "mtg-002", "speaker": "spk0", "start_time": 0.00, "end_time": 2.40, "words": "The budget is ready."},
+  {"session_id": "mtg-002", "speaker": "spk1", "start_time": 2.70, "end_time": 4.80, "words": "great send it to me"}
+]
