@@ -12,7 +12,8 @@ import json
 from importlib.metadata import version
 from pathlib import Path
 
-PARITY_DIR = Path(__file__).resolve().parent.parent / "tests" / "parity"
+REPO_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_PARITY_DIR = REPO_ROOT / "tests" / "parity"
 
 JIWER_VERSION = "4.0.0"
 
@@ -29,8 +30,8 @@ def counts(output) -> dict[str, int]:
     }
 
 
-def gen_jiwer() -> None:
-    """tests/parity/jiwer/cases.json の各 case を jiwer で採点し、expected.json に書く。
+def gen_jiwer(parity_dir: Path) -> None:
+    """parity_dir/jiwer/cases.json の各 case を jiwer で採点し、expected.json に書く。
 
     WER は jiwer の既定の変換、CER も既定の変換を使う。
     CER は両端の空白を除き、間の空白は続いていてもまとめずに 1 つずつ 1 文字と数える。
@@ -42,7 +43,7 @@ def gen_jiwer() -> None:
     if actual != JIWER_VERSION:
         raise SystemExit(f"jiwer {JIWER_VERSION} が必要です。入っているのは {actual} です")
 
-    case_dir = PARITY_DIR / "jiwer"
+    case_dir = parity_dir / "jiwer"
     cases = json.loads((case_dir / "cases.json").read_text(encoding="utf-8"))
     ids = [case["id"] for case in cases]
     if len(ids) != len(set(ids)):
@@ -70,8 +71,14 @@ GENERATORS = {"jiwer": gen_jiwer}
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("tool", choices=sorted(GENERATORS), help="期待値を作る相手のツール")
+    parser.add_argument(
+        "--parity-dir",
+        type=Path,
+        default=DEFAULT_PARITY_DIR,
+        help=f"突き合わせ data の directory。既定は {DEFAULT_PARITY_DIR.relative_to(REPO_ROOT)}",
+    )
     args = parser.parse_args()
-    GENERATORS[args.tool]()
+    GENERATORS[args.tool](args.parity_dir)
 
 
 if __name__ == "__main__":
