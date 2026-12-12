@@ -7,7 +7,7 @@
 //! 表は、結べる組を含む列の範囲（行ごとの帯）だけを持つ。帯の外のマスは次の性質から求める。
 //! `W(r, h) = V(r, h) - r - h`（`V` はマスの cost）とおくと、`W` は挿入と削除では変わらず、
 //! 一致で 2、置換で 1 減る。だから `W` は行と列の両方について増えない。帯の左端と右端が
-//! 行とともに増えない（下の行ほど右にある）とき、帯の右のマスの `W` は同じ行の帯の右端の値に等しく、
+//! 行とともに減らない（下の行ほど右にある）とき、帯の右のマスの `W` は同じ行の帯の右端の値に等しく、
 //! 帯の左のマスの `W` は、その列が帯の左に外れる直前の行の値のまま変わらない。
 
 use std::cmp::Ordering;
@@ -82,7 +82,7 @@ struct Table<'a> {
     reference: &'a [TimedToken],
     hypothesis: &'a [TimedToken],
     /// 行 `r` の帯の列の範囲 `(左端, 右端)`。`r` は 1 から `m`。番号 0 は使わない。
-    /// 左端と右端は行とともに増えない。右端が左端より小さい行は帯が空
+    /// 左端と右端は行とともに減らない。右端が左端より小さい行は帯が空
     bands: Vec<(usize, usize)>,
     /// 帯の左に外れた列の `W`。外れる前は使わない
     frozen: Vec<i64>,
@@ -134,6 +134,7 @@ impl<'a> Table<'a> {
     fn fill(&mut self) {
         let m = self.reference.len();
         let mut prev_lo = 1;
+        // bands と offsets は長さ m + 1、frozen は長さ n + 1。r <= m、h < lo.min(n + 1) なので添字は範囲内
         for r in 1..=m {
             let (lo, hi) = self.bands[r];
             // 今の行で帯の左に外れる列の値を、前の行から写す
@@ -204,10 +205,10 @@ impl<'a> Table<'a> {
 ///
 /// 行 `r` の ref の token と重なりうる hyp の token は、終わりが ref の始まりより後のものの最初から、
 /// 始まりが ref の終わりより前のものの最後までに収まる。これを、左端は後ろの行から、
-/// 右端は前の行から累積して、行とともに増えないようにする。
+/// 右端は前の行から累積して、行とともに減らないようにする。
 fn bands(reference: &[TimedToken], hypothesis: &[TimedToken]) -> Vec<(usize, usize)> {
     let (m, n) = (reference.len(), hypothesis.len());
-    // 先頭からの終わりの最大と、末尾からの始まりの最小。どちらも番号とともに増えない
+    // 先頭からの終わりの最大と、末尾からの始まりの最小。どちらも番号とともに減らない
     let mut max_end: Vec<Instant> = Vec::with_capacity(n);
     for t in hypothesis {
         let end = max_end.last().map_or(t.end, |&e| e.max(t.end));

@@ -131,7 +131,7 @@ impl TcpErrorRate {
         let mut tokens = Vec::with_capacity(stream.ids.len());
         let mut begin = 0;
         while begin < stream.ids.len() {
-            // 同じ発話の token は続いて並ぶ
+            // 同じ発話の token は続いて並ぶ。chars・at・ids は同じ長さで、begin < end <= その長さなので添字は範囲内
             let segment = stream.at[begin].segment;
             let end = begin
                 + stream.at[begin..]

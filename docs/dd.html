@@ -260,6 +260,7 @@ pub struct Counts { pub n: u64, pub sub: u64, pub del: u64, pub ins: u64 }</code
   <div class="def">ref の token と hyp の token は、ref の区間と hyp の範囲が重なるときだけ、一致または置換として対応できる。端がちょうど接するだけの場合は重なりと見なさない。削除と挿入は常に選べる。</div>
   <p>文字数は、正規化して tokenize した後の token の code point の数です。tcpCER では token が 1 文字なので、発話の区間を等分します。分けた位置は分数になるので、マイクロ秒を分母で割った有理数のまま持ち、比べるときは分母を掛け合わせます（U7）。この積を 128 bit の整数に収めるため、時刻と collar は ±2<sup>60</sup> マイクロ秒（約 3.6 万年）まで、1 発話の文字数は 2<sup>31</sup> までとし、超えたら error にします。</p>
   <p>内訳の選び方は MeetEval 0.4.3 の <code>time_constrained_levenshtein_distance_with_alignment</code> と同じです。終点から後ろへたどり、結べる組の一致または置換の cost が削除と挿入の両方より小さければ一致または置換、そうでなく削除が挿入より小さければ削除、それ以外は挿入を選びます。話者の対応は cp 系と同じく、誤りの総数が最小になる 1 対 1 の対応です（Hungarian 法）。</p>
+  <p>MeetEval との突き合わせは、MeetEval が file から読んだ場合（simplejson で時刻が <code>Decimal</code> になる）を前提にします。このとき MeetEval も時刻を厳密に比べるので、tmolus と結果が一致します。MeetEval の Python API に時刻を float で渡すと、区間の端が接するだけの組が丸め誤差で重なる扱いになり、まれに 1 件ずれます（AMI ES2004a の collar 0.5 秒で 1 件）。また MeetEval 0.4.3 の CLI に <code>--collar 0.5</code> のような小数を渡すと、<code>Decimal</code> と float の引き算で error になります。期待値を作るときは、API に <code>Decimal</code> の collar を渡します。</p>
   <figure>
     <div class="scroll">
     <svg viewBox="0 0 700 210" role="img" aria-label="ref の token の区間と、hyp の token の点を collar で広げた範囲が重なれば対応でき、重ならなければ対応できない" style="min-width:600px;color:var(--ink)">

@@ -111,11 +111,14 @@ pub(crate) fn build_metric(
         MetricArg::Tcpwer => TcpErrorRate::tcpwer(normalizer, collar),
         MetricArg::Tcpcer => TcpErrorRate::tcpcer(normalizer, cer_space, collar),
     };
+    let kind = if collar.is_none() {
+        ErrorKind::MissingRequiredArgument
+    } else {
+        ErrorKind::ValueValidation
+    };
     match tcp {
         Ok(m) => Box::new(m),
-        Err(e) => Cli::command()
-            .error(ErrorKind::MissingRequiredArgument, format!("--collar: {e}"))
-            .exit(),
+        Err(e) => Cli::command().error(kind, format!("--collar: {e}")).exit(),
     }
 }
 
