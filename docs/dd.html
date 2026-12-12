@@ -201,7 +201,7 @@ pub struct Counts { pub n: u64, pub sub: u64, pub del: u64, pub ins: u64 }</code
     </tbody>
   </table>
   </div>
-  <p><code>cer_space="count"</code> を指定すると、空白も 1 文字として数えます。jiwer と同じ挙動です。このとき signature は <code>tok=char+space</code> になります。</p>
+  <p><code>cer_space="count"</code> を指定すると、空白も 1 文字として数えます。発話の両端の空白は数えません。間の空白は、続いていてもまとめずに 1 つずつ数えます。jiwer と同じ挙動です。このとき signature は <code>tok=char+space</code> になります。</p>
   <p>日本語の <code>wer</code> は、空白で分かち書きされた text を前提にします。形態素解析は tmolus に入れません。MeCab や Sudachi で分けてから渡してもらいます。</p>
 </section>
 
