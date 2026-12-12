@@ -195,7 +195,7 @@ ES2004a 1 A 12.30 15.82 okay let's start</code></pre>
       <tr><td>2</td><td>channel</td><td><code>extra["channel"]</code></td><td>採点には使わない。文字列のまま持ち、書き出しで戻す。無いときの書き出しは <code>1</code></td></tr>
       <tr><td>3</td><td>speaker</td><td><code>speaker</code></td><td></td></tr>
       <tr><td>4</td><td>begin</td><td><code>start_time</code></td><td></td></tr>
-      <tr><td>5</td><td>end</td><td><code>end_time</code></td><td><code>begin</code> より前なら error（3 章の検証）。MeetEval は end を見ないので通す</td></tr>
+      <tr><td>5</td><td>end</td><td><code>end_time</code></td><td>tmolus は <code>begin</code> より前なら error にする（3 章の検証。RTTM・CTM の負の duration を error にするのと同じ）。MeetEval は end を見ずに通すので、ここは MeetEval と違う</td></tr>
       <tr><td>6〜</td><td>transcript</td><td><code>words</code></td><td>5 列目の後ろの残り全部。行末の空白は削る。無ければ空文字列（発話はあるが text が空）</td></tr>
     </tbody>
   </table>
