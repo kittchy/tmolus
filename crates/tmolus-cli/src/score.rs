@@ -50,7 +50,7 @@ enum MetricArg {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-enum NormalizerArg {
+pub(crate) enum NormalizerArg {
     /// 何もしない
     None,
     /// Unicode の NFKC 正規化
