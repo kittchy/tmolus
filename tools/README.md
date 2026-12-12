@@ -42,6 +42,20 @@
 
    `pyannote/speaker-diarization-community-1` は gated です。Hugging Face で利用条件に同意してから token を渡します。
 
+4. MeetEval 0.4.3 で基準値を取る（任意）。tmolus と突き合わせるときの比較相手です。
+
+   ```sh
+   cd data/ami/ES2004a
+   N='lower,rm([^a-z0-9 ])'
+   M='uvx --from meeteval==0.4.3 --with simplejson'
+   $M meeteval-wer cpwer -r ref.seglst.json -h vibevoice.seglst.json --normalizer "$N"
+   $M meeteval-wer tcpwer -r ref.seglst.json -h vibevoice.seglst.json --collar 5 --normalizer "$N"
+   $M meeteval-der md_eval_22 -r ref.rttm -h vibevoice.rttm --collar 0.25 --uem ref.uem
+   ```
+
+   - MeetEval 0.4.3 は、結果を書くのに `simplejson` を使うのに依存に入れていません。そのため `--with simplejson` が要ります
+   - DER は初回に `md-eval-22.pl` を GitHub から取ります。実行には perl が要ります
+
 ## 出典と license
 
 - AMI Meeting Corpus: CC BY 4.0（https://groups.inf.ed.ac.uk/ami/download ）
