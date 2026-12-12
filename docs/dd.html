@@ -223,6 +223,13 @@ pub struct Counts { pub n: u64, pub sub: u64, pub del: u64, pub ins: u64 }</code
   <h3>5.2 内訳は一意に決まらない</h3>
   <p>誤りの総数は一意ですが、内訳は違います。ref「あい」と hyp「いあ」は、置換 2 回でも、削除 1 回と挿入 1 回でも総数 2 です。どちらを選ぶかは実装の規則しだいです。</p>
   <p>MeetEval は cpWER の内訳を kaldialign から得ています。tmolus は同じ規則を実装して内訳まで合わせることを目標にします。合わせきれない場合、検証は総数と N の一致で行います。</p>
+  <p>kaldialign 0.12.0 の <code>edit_distance</code>（C++ の <code>LevenshteinEditDistance</code>）は、表を前から埋めながら各マスで 1 つの向きを選び、その向きの内訳を引き継ぎます。規則は次の順です。</p>
+  <ol>
+    <li>一致または置換の cost が、削除と挿入の両方より小さければ、一致または置換</li>
+    <li>そうでなく、削除が挿入より小さければ、削除</li>
+    <li>それ以外は挿入</li>
+  </ol>
+  <p>同点のときは、置換より削除と挿入を、削除より挿入を選びます。ref「あい」と hyp「いあ」は、削除 1 回と挿入 1 回になります。<code>align</code>（<code>LevenshteinAlignment</code>）の後ろからたどる処理も同じ規則です。tmolus は同じ規則を実装しました。この規則を Python で書き直したものが kaldialign 0.12.0 と内訳まで一致することを、乱数の入力 2 万組で一度確かめました（repo には入れていません）。repo の test は、同じ規則の帯なしの素直な実装と帯つきの実装を乱数の入力で比べます。帯つき計算でも、最適な経路上のマスの値は変わらないので、選ぶ向きは同じです。</p>
   <h3>5.3 WER / CER</h3>
   <p>session 内の発話を <code>start_time</code> の順に並べ、1 本につないで比べます。時刻が無ければ入力の順です。話者は見ません。</p>
   <p class="note">MeetEval の同等の関数は、1 session に発話が 2 つ以上あると error にします。tmolus はつなぎます。発話が時間で重なる会議では並び順に意味がなくなるので、その場合は警告を出して cp 系を勧めます。</p>
@@ -561,7 +568,7 @@ tmolus convert &lt;in&gt; &lt;out&gt;  [--from FORMAT] [--to FORMAT]</code></pre
   <h2>15. 確かめられなかった点</h2>
   <ul>
     <li>md-eval の script 本体は取得できませんでした。collar の意味と <code>-1</code> の挙動は、MeetEval の wrapper の source と issue、論文の記述で裏を取っています。UEM が無いときに md-eval が採点する範囲は未確認です。突き合わせ test で確かめます。</li>
-    <li>kaldialign が内訳を選ぶ規則（5.2）は未調査です。実装の最初に調べます。</li>
+    <li>kaldialign が内訳を選ぶ規則（5.2）は 0.12.0 の source で確かめました。MeetEval 0.4.3 の環境で使われる kaldialign の版でも同じ規則かは、突き合わせ test で確かめます。</li>
     <li>帯つき計算の効果（7 章）は未計測です。</li>
     <li>CTM と Lhotse の読み込みの細部は、この文書では決めていません。時刻系の実装に入る前に追記します。</li>
   </ul>
