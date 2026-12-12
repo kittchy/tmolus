@@ -4,6 +4,8 @@
 //! 空の相手と組んだときの費用は、呼び出し側が行ごと・列ごとに渡す。
 //! 計算量は O(n³)（n は行と列の多い方の数）。
 
+use crate::{Error, Result};
+
 /// 対応を求めた結果。添字は呼び出し側が渡した行列の行と列の番号。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Matching {
@@ -25,27 +27,28 @@ pub struct Matching {
 ///
 /// 空の相手は、行と列のうち数が少ない側にだけ、差の数だけ補う。
 /// そのため、行と列の両方が空の相手と組むことはない。
-/// 費用はどれも有限の値でなければならない。形が合わないときと、有限でない値があるときは panic する。
+/// 行列の形が合わないときと、有限でない費用があるときは [`Error::Config`] を返す。
 ///
 /// 合計が同じ対応が複数あるときに、どれを選ぶかは決めていない。
-pub fn solve(cost: &[Vec<f64>], row_alone: &[f64], col_alone: &[f64]) -> Matching {
+pub fn solve(cost: &[Vec<f64>], row_alone: &[f64], col_alone: &[f64]) -> Result<Matching> {
     let rows = row_alone.len();
     let cols = col_alone.len();
     // 形が合わないと結果が黙って誤り、有限でない費用があると増加路の探索が終わらないので、
-    // release build でも確かめる。どちらも O(行 × 列) で、解く手間より小さい
-    assert_eq!(cost.len(), rows, "cost の行の数が row_alone の長さと違う");
-    assert!(
-        cost.iter().all(|row| row.len() == cols),
-        "cost の列の数が col_alone の長さと違う"
-    );
-    assert!(
-        cost.iter()
-            .flatten()
-            .chain(row_alone)
-            .chain(col_alone)
-            .all(|c| c.is_finite()),
-        "費用に有限でない値がある"
-    );
+    // 解く前に確かめる。どちらも O(行 × 列) で、解く手間より小さい
+    if cost.len() != rows || cost.iter().any(|row| row.len() != cols) {
+        return Err(Error::Config(format!(
+            "cost matrix must be {rows} x {cols} to match row_alone and col_alone"
+        )));
+    }
+    if !cost
+        .iter()
+        .flatten()
+        .chain(row_alone)
+        .chain(col_alone)
+        .all(|c| c.is_finite())
+    {
+        return Err(Error::Config("assignment costs must be finite".into()));
+    }
 
     let n = rows.max(cols);
     // 補った行列の (i, j) の費用。i >= rows は空の行、j >= cols は空の列
@@ -75,7 +78,7 @@ pub fn solve(cost: &[Vec<f64>], row_alone: &[f64], col_alone: &[f64]) -> Matchin
         }
     }
     matching.unmatched_cols.sort_unstable();
-    matching
+    Ok(matching)
 }
 
 /// n × n の行列で、費用の合計が最小になる対応を求める。列 `j` と組んだ行の番号を返す。
@@ -207,7 +210,7 @@ mod tests {
     #[test]
     fn picks_the_cheaper_crossing() {
         let cost = vec![vec![4.0, 1.0], vec![2.0, 5.0]];
-        let m = solve(&cost, &[10.0, 10.0], &[10.0, 10.0]);
+        let m = solve(&cost, &[10.0, 10.0], &[10.0, 10.0]).unwrap();
         assert_eq!(m.pairs, vec![(0, 1), (1, 0)]);
         assert!(m.unmatched_rows.is_empty());
         assert!(m.unmatched_cols.is_empty());
@@ -216,7 +219,7 @@ mod tests {
 
     #[test]
     fn single_pair() {
-        let m = solve(&[vec![7.0]], &[3.0], &[4.0]);
+        let m = solve(&[vec![7.0]], &[3.0], &[4.0]).unwrap();
         assert_eq!(m.pairs, vec![(0, 0)]);
         assert_eq!(m.total, 7.0);
     }
@@ -225,7 +228,7 @@ mod tests {
     fn more_rows_than_cols_leaves_the_cheapest_row_alone() {
         // 行 1 を空の相手と組ませると、合計は 1 + 2 + 1 = 4 で最小になる
         let cost = vec![vec![1.0, 9.0], vec![1.0, 9.0], vec![9.0, 1.0]];
-        let m = solve(&cost, &[5.0, 2.0, 5.0], &[5.0, 5.0]);
+        let m = solve(&cost, &[5.0, 2.0, 5.0], &[5.0, 5.0]).unwrap();
         assert_eq!(m.pairs, vec![(0, 0), (2, 1)]);
         assert_eq!(m.unmatched_rows, vec![1]);
         assert!(m.unmatched_cols.is_empty());
@@ -235,7 +238,7 @@ mod tests {
     #[test]
     fn more_cols_than_rows_leaves_cols_alone() {
         let cost = vec![vec![3.0, 0.0, 3.0]];
-        let m = solve(&cost, &[1.0], &[1.0, 1.0, 2.0]);
+        let m = solve(&cost, &[1.0], &[1.0, 1.0, 2.0]).unwrap();
         assert_eq!(m.pairs, vec![(0, 1)]);
         assert!(m.unmatched_rows.is_empty());
         assert_eq!(m.unmatched_cols, vec![0, 2]);
@@ -244,7 +247,7 @@ mod tests {
 
     #[test]
     fn no_rows_leaves_every_col_alone() {
-        let m = solve(&[], &[], &[2.0, 3.0]);
+        let m = solve(&[], &[], &[2.0, 3.0]).unwrap();
         assert!(m.pairs.is_empty());
         assert!(m.unmatched_rows.is_empty());
         assert_eq!(m.unmatched_cols, vec![0, 1]);
@@ -253,7 +256,7 @@ mod tests {
 
     #[test]
     fn no_cols_leaves_every_row_alone() {
-        let m = solve(&[vec![], vec![]], &[2.0, 3.0], &[]);
+        let m = solve(&[vec![], vec![]], &[2.0, 3.0], &[]).unwrap();
         assert!(m.pairs.is_empty());
         assert_eq!(m.unmatched_rows, vec![0, 1]);
         assert!(m.unmatched_cols.is_empty());
@@ -262,28 +265,40 @@ mod tests {
 
     #[test]
     fn empty_input() {
-        assert_eq!(solve(&[], &[], &[]), Matching::default());
+        assert_eq!(solve(&[], &[], &[]).unwrap(), Matching::default());
     }
 
     #[test]
     fn negative_costs_are_allowed() {
         // DER では「重なった時間」を負の費用にして、合計の最大を最小として求める
         let cost = vec![vec![-1.0, -5.0], vec![-4.0, -2.0]];
-        let m = solve(&cost, &[0.0, 0.0], &[0.0, 0.0]);
+        let m = solve(&cost, &[0.0, 0.0], &[0.0, 0.0]).unwrap();
         assert_eq!(m.pairs, vec![(0, 1), (1, 0)]);
         assert_eq!(m.total, -9.0);
     }
 
     #[test]
-    #[should_panic(expected = "有限でない")]
-    fn rejects_nan_cost() {
-        solve(&[vec![f64::NAN]], &[0.0], &[0.0]);
+    fn rejects_non_finite_cost() {
+        assert!(matches!(
+            solve(&[vec![f64::NAN]], &[0.0], &[0.0]),
+            Err(Error::Config(_))
+        ));
+        assert!(matches!(
+            solve(&[vec![1.0]], &[f64::INFINITY], &[0.0]),
+            Err(Error::Config(_))
+        ));
     }
 
     #[test]
-    #[should_panic(expected = "行の数")]
     fn rejects_mismatched_shape() {
-        solve(&[vec![1.0], vec![2.0]], &[0.0], &[0.0]);
+        assert!(matches!(
+            solve(&[vec![1.0], vec![2.0]], &[0.0], &[0.0]),
+            Err(Error::Config(_))
+        ));
+        assert!(matches!(
+            solve(&[vec![1.0]], &[0.0], &[0.0, 0.0]),
+            Err(Error::Config(_))
+        ));
     }
 
     #[test]
@@ -298,7 +313,7 @@ mod tests {
             let row_alone: Vec<f64> = (0..rows).map(|_| rng.below(20) as f64).collect();
             let col_alone: Vec<f64> = (0..cols).map(|_| rng.below(20) as f64).collect();
 
-            let m = solve(&cost, &row_alone, &col_alone);
+            let m = solve(&cost, &row_alone, &col_alone).unwrap();
             check_consistent(&m, &cost, &row_alone, &col_alone);
             assert_eq!(m.total, brute_force(&cost, &row_alone, &col_alone));
         }
@@ -316,7 +331,7 @@ mod tests {
                 .collect();
             let row_alone: Vec<f64> = (0..rows).map(|_| rng.below(50) as f64).collect();
             let col_alone: Vec<f64> = (0..cols).map(|_| rng.below(50) as f64).collect();
-            let base = solve(&cost, &row_alone, &col_alone).total;
+            let base = solve(&cost, &row_alone, &col_alone).unwrap().total;
 
             let row_order = shuffled(rows, &mut rng);
             let col_order = shuffled(cols, &mut rng);
@@ -326,7 +341,7 @@ mod tests {
                 .collect();
             let row_alone2: Vec<f64> = row_order.iter().map(|&i| row_alone[i]).collect();
             let col_alone2: Vec<f64> = col_order.iter().map(|&j| col_alone[j]).collect();
-            assert_eq!(solve(&cost2, &row_alone2, &col_alone2).total, base);
+            assert_eq!(solve(&cost2, &row_alone2, &col_alone2).unwrap().total, base);
         }
     }
 
