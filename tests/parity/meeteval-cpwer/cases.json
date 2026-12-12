@@ -1,0 +1,4 @@
+[
+  {"id": "meeteval_example", "ref": "meeteval/ref.seglst.json", "hyp": "meeteval/hyp.seglst.json"},
+  {"id": "ami_ES2004a_vibevoice", "ref": "ami/ES2004a/ref.seglst.json", "hyp": "ami/ES2004a/vibevoice.seglst.json"}
+]

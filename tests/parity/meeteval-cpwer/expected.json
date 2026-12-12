@@ -1,0 +1,82 @@
+{
+  "tool": "meeteval",
+  "version": "0.4.3",
+  "cases": [
+    {
+      "id": "meeteval_example",
+      "sessions": [
+        {
+          "session_id": "recordingA",
+          "n": 62,
+          "errors": 2,
+          "substitutions": 2,
+          "deletions": 0,
+          "insertions": 0,
+          "assignment": [
+            [
+              "Alice",
+              "Alice"
+            ],
+            [
+              "Bob",
+              "Bob"
+            ]
+          ],
+          "unmatched_ref": [],
+          "unmatched_hyp": []
+        },
+        {
+          "session_id": "recordingB",
+          "n": 30,
+          "errors": 23,
+          "substitutions": 0,
+          "deletions": 15,
+          "insertions": 8,
+          "assignment": [
+            [
+              "Alice",
+              "Bob"
+            ]
+          ],
+          "unmatched_ref": [],
+          "unmatched_hyp": [
+            "Alice"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ami_ES2004a_vibevoice",
+      "sessions": [
+        {
+          "session_id": "ES2004a",
+          "n": 2615,
+          "errors": 955,
+          "substitutions": 577,
+          "deletions": 345,
+          "insertions": 33,
+          "assignment": [
+            [
+              "FEE013",
+              "spk0"
+            ],
+            [
+              "FEE016",
+              "spk2"
+            ],
+            [
+              "MEE014",
+              "spk3"
+            ],
+            [
+              "MEO015",
+              "spk1"
+            ]
+          ],
+          "unmatched_ref": [],
+          "unmatched_hyp": []
+        }
+      ]
+    }
+  ]
+}
