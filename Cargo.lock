@@ -324,7 +324,7 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
 name = "tmolus"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "serde_json",
  "unicode-normalization",
@@ -332,7 +332,7 @@ dependencies = [
 
 [[package]]
 name = "tmolus-cli"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "clap",
  "serde_json",
@@ -341,7 +341,7 @@ dependencies = [
 
 [[package]]
 name = "tmolus-py"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "pyo3",
  "serde_json",
