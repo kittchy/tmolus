@@ -712,4 +712,28 @@ mod tests {
             Err(Error::Config(_))
         ));
     }
+
+    #[test]
+    fn insertion_inside_ref_utterance_keeps_one_line() {
+        let reference = [spk("s", "A", 0.0, "a b c"), spk("s", "B", 4.0, "d")];
+        let hypothesis = [
+            spk("s", "A", 0.0, "a"),
+            spk("s", "A", 1.0, "x b c"),
+            spk("s", "B", 4.0, "d"),
+        ];
+        let cpwer = CpErrorRate::cpwer(Normalizer::NONE);
+        let wer = ErrorRate::wer(Normalizer::NONE);
+        for metric in [&cpwer as &dyn Metric, &wer] {
+            let report = align(&reference, &hypothesis, metric, None).unwrap();
+            assert_eq!(
+                shape(&report.sessions[0]),
+                [
+                    (Side::Reference, 0, "mimm".into()),
+                    (Side::Reference, 1, "m".into()),
+                ],
+                "{}",
+                metric.name()
+            );
+        }
+    }
 }

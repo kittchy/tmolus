@@ -148,12 +148,23 @@ impl SessionAlignment {
 
 /// 1 本の編集操作の列を、表示の行に分ける。
 ///
-/// ref の token を持つ操作は、その ref の segment の行に入る。挿入は、直前に hyp の token を
-/// 持った操作と同じ hyp の segment なら今の行に続け、違えばその hyp の segment の行を新しく始める。
+/// ref の token を持つ操作は、その ref の segment の行に入る。挿入は、次の 2 つのどちらかなら今の行に続け、
+/// どちらでもなければその hyp の segment の行を新しく始める。
+/// - 直前に hyp の token を持った操作と同じ hyp の segment にある
+/// - 今の行が ref の行で、挿入の後に ref の token を持つ操作が同じ ref の segment で続く（発話の途中の挿入）
 pub fn lines(ops: Vec<AlignedOp>) -> Vec<Line> {
+    // 各操作より後ろで、最初に ref の token を持つ操作の ref の segment
+    let mut next_ref: Vec<Option<u32>> = vec![None; ops.len()];
+    let mut seen = None;
+    for (i, op) in ops.iter().enumerate().rev() {
+        next_ref[i] = seen;
+        if let Some(r) = op.reference() {
+            seen = Some(r.at.segment);
+        }
+    }
     let mut lines: Vec<Line> = Vec::new();
     let mut last_hyp: Option<u32> = None;
-    for op in ops {
+    for (op, next_ref) in ops.into_iter().zip(next_ref) {
         let owner = match (op.reference(), op.hypothesis()) {
             (Some(r), _) => (Side::Reference, r.at.segment),
             (None, Some(h)) => (Side::Hypothesis, h.at.segment),
@@ -161,7 +172,9 @@ pub fn lines(ops: Vec<AlignedOp>) -> Vec<Line> {
         };
         let continues = lines.last().is_some_and(|line| {
             (line.side, line.segment) == owner
-                || (owner.0 == Side::Hypothesis && last_hyp == Some(owner.1))
+                || (owner.0 == Side::Hypothesis
+                    && (last_hyp == Some(owner.1)
+                        || (line.side == Side::Reference && next_ref == Some(line.segment))))
         });
         if let Some(h) = op.hypothesis() {
             last_hyp = Some(h.at.segment);
@@ -276,5 +289,26 @@ mod tests {
             owners(&lines(ops)),
             [(Side::Reference, 0, 2), (Side::Reference, 1, 2)]
         );
+    }
+
+    #[test]
+    fn insertion_inside_ref_segment_stays_on_line() {
+        // ref は 1 発話 "a b c"、hyp は "a" と "x b c" の 2 発話。x は ref の発話の途中の挿入
+        let ops = vec![
+            AlignedOp::Match {
+                r: tok(0, 0, "a"),
+                h: tok(0, 0, "a"),
+            },
+            AlignedOp::Ins { h: tok(1, 0, "x") },
+            AlignedOp::Match {
+                r: tok(0, 1, "b"),
+                h: tok(1, 1, "b"),
+            },
+            AlignedOp::Match {
+                r: tok(0, 2, "c"),
+                h: tok(1, 2, "c"),
+            },
+        ];
+        assert_eq!(owners(&lines(ops)), [(Side::Reference, 0, 4)]);
     }
 }

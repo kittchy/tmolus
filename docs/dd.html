@@ -440,7 +440,7 @@ def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></
     <li>token の番号は、その segment を正規化して tokenize した後の番号です。<code>ref_token</code>、<code>hyp_token</code> に正規化した後の文字列を入れます。関数の normalizer を使ったときも、利用者が tokenize し直さずに読めるようにするためです。</li>
     <li><code>assignment</code>、<code>unmatched_ref</code>、<code>unmatched_hyp</code> は score の JSON と同じ形です。cp 系以外の指標では <code>assignment</code> を <code>null</code> にし、残りの 2 つは出しません。</li>
     <li><code>ops</code> は表示の行の順に並べます。cp 系は話者の組ごとに alignment を求め、行を持ち主の segment の <code>start_time</code> の順に並べます。同時刻は ref の行を先にします。<code>start_time</code> の無い segment があれば並べ替えません。</li>
-    <li>行の切り方: ref の token を持つ操作は、その ref の segment の行に入ります。挿入は、直前に hyp の token を持った操作と同じ hyp の segment なら今の行に続け、違えばその hyp の segment の行を新しく始めます。</li>
+    <li>行の切り方: ref の token を持つ操作は、その ref の segment の行に入ります。挿入は、直前に hyp の token を持った操作と同じ hyp の segment にあるとき、または後ろに同じ ref の segment の操作が続くとき（発話の途中の挿入）は今の行に続けます。それ以外はその hyp の segment の行を新しく始めます。</li>
   </ul>
 </section>
 
