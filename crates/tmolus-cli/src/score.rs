@@ -10,6 +10,7 @@ use tmolus::metric::{CpErrorRate, Der, DerOverlap, DerScore, ErrorRate, Metric, 
 use tmolus::model::Counts;
 use tmolus::report::{self, Report, Total, session_score_json, total_json};
 use tmolus::text::{CerSpace, Normalizer};
+use tmolus::uem::Uem;
 
 use clap::CommandFactory;
 use clap::error::ErrorKind;
@@ -37,6 +38,9 @@ pub struct ScoreArgs {
     /// DER で、ref の発話が重なる時間を採点するか。exclude は同じ話者の発話どうしの重なりも外す
     #[arg(long, value_enum, default_value = "include")]
     der_overlap: DerOverlapArg,
+    /// DER の評価区間（UEM）の file。無ければ、session ごとに ref と hyp の発話がある範囲の全体を採点する
+    #[arg(long, value_name = "FILE")]
+    uem: Option<PathBuf>,
     /// session ごとの結果も出す
     #[arg(long)]
     per_session: bool,
@@ -105,10 +109,19 @@ pub(crate) fn parse_normalizer(args: &[NormalizerArg]) -> Normalizer {
 /// 警告は、表では標準 error に、JSON では `warnings` に出す。
 pub fn run(args: &ScoreArgs) -> Result<(), Box<dyn std::error::Error>> {
     let normalizer = parse_normalizer(&args.normalizer);
+    if args.uem.is_some() && !args.metrics.contains(&MetricArg::Der) {
+        Cli::command()
+            .error(
+                ErrorKind::ArgumentConflict,
+                "--uem can be used only with --metrics der",
+            )
+            .exit()
+    }
     let ref_format = format_from_path(&args.reference, None);
     let hyp_format = format_from_path(&args.hypothesis, None);
     let reference = io::read_as(&args.reference, ref_format)?;
     let hypothesis = io::read_as(&args.hypothesis, hyp_format)?;
+    let uem = args.uem.as_ref().map(Uem::read).transpose()?;
 
     let cer_space = match args.cer_space {
         CerSpaceArg::Ignore => CerSpace::Ignore,
@@ -133,16 +146,20 @@ pub fn run(args: &ScoreArgs) -> Result<(), Box<dyn std::error::Error>> {
                 MetricArg::Cpwer => Box::new(CpErrorRate::cpwer(normalizer)),
                 MetricArg::Cpcer => Box::new(CpErrorRate::cpcer(normalizer, cer_space)),
                 // DER の引数は、DER を選んだときだけ検証する
-                MetricArg::Der => Box::new(
-                    Der::new(args.der_collar_width, der_overlap).unwrap_or_else(|e| {
+                MetricArg::Der => {
+                    let der = Der::new(args.der_collar_width, der_overlap).unwrap_or_else(|e| {
                         Cli::command()
                             .error(
                                 ErrorKind::ValueValidation,
                                 format!("--der-collar-width: {e}"),
                             )
                             .exit()
-                    }),
-                ),
+                    });
+                    Box::new(match &uem {
+                        Some(u) => der.with_uem(u.clone()),
+                        None => der,
+                    })
+                }
             }
         })
         .collect();

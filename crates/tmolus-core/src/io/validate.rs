@@ -44,6 +44,16 @@ pub enum Warning {
         /// session の id
         session_id: String,
     },
+    /// UEM にある session が ref に無い。その session の UEM は使わない
+    UemSessionNotInRef {
+        /// session の id
+        session_id: String,
+    },
+    /// ref にある session が UEM に無い。ref と hyp の発話がある範囲の全体を採点する
+    MissingUemSession {
+        /// session の id
+        session_id: String,
+    },
 }
 
 impl fmt::Display for Side {
@@ -78,6 +88,16 @@ impl fmt::Display for Warning {
                 f,
                 "{side} session `{session_id}`: utterances overlap in time, so the joined order \
                  is ambiguous; consider cp metrics"
+            ),
+            Self::UemSessionNotInRef { session_id } => {
+                write!(
+                    f,
+                    "session `{session_id}` is in UEM but not in ref; ignored"
+                )
+            }
+            Self::MissingUemSession { session_id } => write!(
+                f,
+                "session `{session_id}` is not in UEM; scored over the extent of ref and hyp"
             ),
         }
     }

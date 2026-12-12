@@ -2,7 +2,7 @@
 //!
 //! 1 session の処理は、読み込み（[`io`]）、正規化と tokenize（[`text`]）、
 //! 話者の対応（[`assign`]）、alignment（[`align`]）、指標の計算（[`metric`]）、
-//! 集計と出力（[`report`]）の順に流れる。session ごとに独立して計算する。
+//! 集計と出力（[`report`]）の順に流れる。DER の評価区間は [`uem`] が読む。session ごとに独立して計算する。
 
 // core は library として使われるので標準出力に書かない。警告は戻り値で返す
 #![deny(clippy::print_stdout, clippy::print_stderr)]
@@ -16,5 +16,6 @@ pub mod model;
 pub mod report;
 pub mod text;
 pub mod timeline;
+pub mod uem;
 
 pub use error::{Error, Result};

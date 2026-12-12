@@ -1,5 +1,7 @@
 """evaluate で DER を選んだときの結果と、引数の誤りが例外になることを確かめる。"""
 
+from pathlib import Path
+
 import pytest
 import tmolus
 
@@ -19,7 +21,9 @@ def test_dd_example() -> None:
     assert isinstance(score, tmolus.DerScore)
     assert (score.miss, score.false_alarm, score.confusion, score.total) == (2.0, 0.0, 2.0, 20.0)
     assert score.rate == pytest.approx(0.2)
-    assert score.signature.startswith("DER | collar=0.00s(±0.00s) | overlap=include | tmolus ")
+    assert score.signature.startswith(
+        "DER | collar=0.00s(±0.00s) | overlap=include | uem=extent | tmolus "
+    )
 
 
 def test_collar_and_overlap() -> None:
@@ -56,3 +60,40 @@ def test_der_arguments_are_checked_only_for_der() -> None:
     ref = [dict(seg, words="a") for seg in REF]
     result = tmolus.evaluate(ref, ref, metrics=["wer"], der_collar_width=-1.0, der_overlap="skip")
     assert result["wer"].rate == 0.0
+
+
+def test_uem_cuts_utterances_at_its_edges(tmp_path: Path) -> None:
+    # 5〜15 秒だけを採点する。A・B・X・Y はどれも UEM の端で切れる
+    expected = (0.0, 0.0, 2.0, 10.0)
+    path = tmp_path / "eval.uem"
+    path.write_text("s 1 5 15\n")
+    for uem in [{"s": [(5, 15)]}, {"s": [("5.0", "1.5e1")]}, path, str(path)]:
+        result = tmolus.evaluate(REF, HYP, metrics=["der"], uem=uem)
+        score = result["der"]
+        assert (score.miss, score.false_alarm, score.confusion, score.total) == expected, uem
+        assert "| uem=given |" in score.signature
+        assert result.warnings == []
+
+
+def test_uem_warns_about_unmatched_sessions() -> None:
+    result = tmolus.evaluate(REF, HYP, metrics=["der"], uem={"other": [(0, 1)]})
+    assert result["der"].total == 20.0
+    assert len(result.warnings) == 2
+    assert any("`other`" in w for w in result.warnings)
+    assert any("`s`" in w for w in result.warnings)
+
+
+def test_invalid_uem() -> None:
+    with pytest.raises(tmolus.FormatError):
+        tmolus.evaluate(REF, HYP, metrics=["der"], uem={"s": [(10, 5)]})
+    with pytest.raises(tmolus.FormatError):
+        tmolus.evaluate(REF, HYP, metrics=["der"], uem={"s": [(0, 10), (5, 15)]})
+    with pytest.raises(tmolus.FormatError):
+        tmolus.evaluate(REF, HYP, metrics=["der"], uem={"s": [("a", 10)]})
+    with pytest.raises(TypeError):
+        tmolus.evaluate(REF, HYP, metrics=["der"], uem={"s": [(True, 10)]})
+    with pytest.raises(TypeError):
+        tmolus.evaluate(REF, HYP, metrics=["der"], uem={"s": [(0, 1, 2)]})
+    ref = [dict(seg, words="a") for seg in REF]
+    with pytest.raises(tmolus.ConfigError):
+        tmolus.evaluate(ref, ref, metrics=["wer"], uem={"s": [(0, 1)]})

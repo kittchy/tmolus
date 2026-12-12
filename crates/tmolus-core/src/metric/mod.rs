@@ -136,6 +136,13 @@ pub trait Metric: Send + Sync {
     /// 必要な key が無いときは [`Error::MissingKey`] を返す。ほかの error は実装ごとに決める。
     fn score(&self, ctx: &SessionContext<'_>) -> Result<SessionScore>;
 
+    /// 採点する session の id（ref にある session）を見て、指標の設定についての警告を返す。
+    /// 既定の実装は何も返さない
+    fn session_warnings(&self, session_ids: &[&str]) -> Vec<Warning> {
+        let _ = session_ids;
+        Vec::new()
+    }
+
     /// 1 session の alignment を、元の segment の位置に戻して返す。
     ///
     /// # Errors
