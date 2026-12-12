@@ -99,6 +99,7 @@ header h1{font-size:1.9rem}
 │   │       ├── text/          # normalizer、tokenizer
 │   │       ├── align/         # Levenshtein、時刻制約つき Levenshtein
 │   │       ├── assign/        # 話者の対応（Hungarian 法）
+│   │       ├── timeline.rs    # 時間軸の class の重なり。DER と、時間経由の label 評価（14 章）で使う
 │   │       ├── metric/        # wer、cp、tcp、der、Metric trait
 │   │       └── report/        # 集計、signature、alignment の出力
 │   ├── tmolus-cli/            # command line（binary 名は tmolus）
@@ -420,11 +421,12 @@ ES2004a 1 12.30 0.41 okay 0.93</code></pre>
   </table>
   </div>
   <ul>
-    <li>話者の対応は、重なった時間の合計が最大になる 1 対 1 の対応です（Hungarian 法）。pyannote.metrics と同じです。</li>
+    <li>話者の対応は、重なった時間の合計が最大になる 1 対 1 の対応です（Hungarian 法）。collar と重なりを外した後の範囲で決めます。pyannote.metrics と同じです。md-eval は外す前の範囲で決めるので、対応が入れ替わる入力では数字がずれることがあります。</li>
     <li>時間は frame に区切りません。発話の端を順にたどり、区間ごとに厳密に足します。</li>
     <li>既定は collar 0、重なった発話も採点する、です。MeetEval の wrapper と pyannote.metrics の既定と同じです。</li>
     <li><code>uem</code> に評価区間を渡すと、その区間だけを採点します（U10）。形式は下の「評価区間（UEM）」に書きます。</li>
-    <li><code>der_overlap="exclude"</code> で、ref で 2 人以上が話す区間を採点から外します。md-eval の <code>-1</code> に当たります。</li>
+    <li><code>der_overlap="exclude"</code> で、ref の発話が 2 つ以上同時にある区間を採点から外します。同じ話者の発話どうしの重なりも外します。pyannote.metrics の <code>skip_overlap=True</code> と同じです（md-eval の <code>-1</code> も発話の数で数えるので、同じ区間を外します）。</li>
+    <li>同じ話者の発話どうしの重なり（読み込み時に警告）は、<code>include</code> では発話の数だけ数えます。pyannote.metrics と同じで、md-eval は 1 回と数えます。R、H も話者の数ではなく、その時点で開いている発話の数です。</li>
   </ul>
   <h3 id="uem">評価区間（UEM）</h3>
   <p>UEM の file は 1 行 1 区間の text です。3 章の共通の規則（区切り、注記の行、時刻の読み方）に従います。</p>

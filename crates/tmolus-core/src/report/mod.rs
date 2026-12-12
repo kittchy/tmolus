@@ -224,6 +224,40 @@ pub fn counts_json(c: &Counts) -> Map<String, Value> {
     map
 }
 
+/// DER の時間を JSON の object にする。時間は秒。CLI と Python の結果で同じ形にするために共有する。
+pub fn der_json(d: &DerScore) -> Map<String, Value> {
+    let mut map = Map::new();
+    map.insert("rate".into(), d.rate().into());
+    map.insert("miss".into(), d.miss.as_secs_f64().into());
+    map.insert("false_alarm".into(), d.false_alarm.as_secs_f64().into());
+    map.insert("confusion".into(), d.confusion.as_secs_f64().into());
+    map.insert("total".into(), d.total.as_secs_f64().into());
+    map
+}
+
+/// 1 session の結果を JSON の object にする。text の指標は件数と（cp 系なら）話者の対応、
+/// DER は時間を持つ。
+pub fn session_score_json(score: &SessionScore) -> Map<String, Value> {
+    match score {
+        SessionScore::Text(t) => {
+            let mut map = counts_json(&t.counts);
+            if let Some(a) = &t.assignment {
+                map.extend(assignment_json(a));
+            }
+            map
+        }
+        SessionScore::Der(d) => der_json(d),
+    }
+}
+
+/// 全 session の合計を JSON の object にする。
+pub fn total_json(total: &Total) -> Map<String, Value> {
+    match total {
+        Total::Text(c) => counts_json(c),
+        Total::Der(d) => der_json(d),
+    }
+}
+
 /// 話者の対応を JSON の object にする。`assignment`（ref の話者 → hyp の話者）、
 /// `unmatched_ref`、`unmatched_hyp` の 3 つの key を持つ。
 pub fn assignment_json(a: &Assignment) -> Map<String, Value> {
