@@ -109,14 +109,15 @@ impl TcpErrorRate {
                 let stream =
                     Stream::new(segments, &indices, self.normalizer, self.tokenizer, vocab)?;
                 let tokens = self.timed(ctx.session_id, segments, &stream, side, vocab)?;
-                Ok((speaker, TimedStream { stream, tokens }))
+                Ok((speaker, sort_by_start(segments, stream, tokens)))
             })
             .collect()
     }
 
     /// token の時刻を決める。token は発話ごと、単語ごとにまとまって並んでいる。
     ///
-    /// 単語ごとの時刻を持つ発話は、単語の区間をその単語の token で分ける。
+    /// 単語ごとの時刻を持つ発話は、tcpCER では単語の区間をその単語の token で分け、
+    /// tcpWER では単語の token のそれぞれに単語の区間全体を与える（MeetEval が単語を `split()` するのと同じ）。
     /// それ以外の発話は、発話の区間を token で分ける。
     fn timed(
         &self,
@@ -138,10 +139,15 @@ impl TcpErrorRate {
             // 同じ発話の同じ単語の token は続いて並ぶ。chars・at・words・ids は同じ長さで、
             // begin < end <= その長さなので添字は範囲内
             let (segment, word) = key(begin);
-            let end = begin
-                + (begin..stream.ids.len())
-                    .take_while(|&i| key(i) == (segment, word))
-                    .count();
+            let end = match (self.tokenizer, word) {
+                (Tokenizer::Word, Some(_)) => begin + 1,
+                _ => {
+                    begin
+                        + (begin..stream.ids.len())
+                            .take_while(|&i| key(i) == (segment, word))
+                            .count()
+                }
+            };
             let seg = segments
                 .get(segment as usize)
                 .ok_or_else(|| Error::Config(format!("segment {segment} does not exist")))?;
@@ -272,6 +278,41 @@ fn estimate(start: i64, end: i64, lengths: &[u64], ids: &[u32], spread: Spread) 
         .collect()
 }
 
+/// 話者の token の列を、時刻の単位（単語の時刻を持つ発話は単語、それ以外は発話）の始まりの順に並べ直す。
+///
+/// 同じ始まりは発話の入力の順、単語の順に並べる。MeetEval 0.4.3 が単語ごとの segment を
+/// `start_time` で並べ直すのと同じ順になる。同じ単位の token は続いて並んだまま動く。
+fn sort_by_start(segments: &[Segment], stream: Stream, tokens: Vec<TimedToken>) -> TimedStream {
+    let key = |i: usize| (stream.at[i].segment, stream.words[i]);
+    // 単位ごとの token の範囲。at・words・ids・tokens は同じ長さなので添字は範囲内
+    let mut units: Vec<(usize, usize)> = Vec::new();
+    for i in 0..stream.ids.len() {
+        match units.last_mut() {
+            Some((begin, end)) if key(*begin) == key(i) => *end = i + 1,
+            _ => units.push((i, i + 1)),
+        }
+    }
+    let start = |(begin, _): (usize, usize)| {
+        let (segment, word) = key(begin);
+        let seg = segments.get(segment as usize);
+        let time = match (word, seg.and_then(|s| s.words.as_ref())) {
+            (Some(w), Some(Words::Timed(words))) => words.get(w as usize).map(|w| w.span.start),
+            _ => seg.and_then(|s| s.start_time),
+        };
+        (time, segment, word)
+    };
+    units.sort_by_key(|&unit| start(unit));
+    let order: Vec<usize> = units.into_iter().flat_map(|(b, e)| b..e).collect();
+    TimedStream {
+        stream: Stream {
+            ids: order.iter().map(|&i| stream.ids[i]).collect(),
+            at: order.iter().map(|&i| stream.at[i]).collect(),
+            words: order.iter().map(|&i| stream.words[i]).collect(),
+        },
+        tokens: order.iter().map(|&i| tokens[i]).collect(),
+    }
+}
+
 /// 単語ごとの時刻を使うかを、`words` を持つ segment について調べ、signature の値にする。
 ///
 /// どれも持たなければ `segment`、すべて持てば `word`、一部だけなら `mixed`。
@@ -349,7 +390,7 @@ impl Metric for TcpErrorRate {
             "tcp",
             self.normalizer,
             self.tokenizer,
-            Some((self.collar, "segment")),
+            Some((self.collar, "ref:segment,hyp:segment")),
         )
     }
 
@@ -358,7 +399,10 @@ impl Metric for TcpErrorRate {
             "tcp",
             self.normalizer,
             self.tokenizer,
-            Some((self.collar, timing(reference.iter().chain(hypothesis)))),
+            Some((
+                self.collar,
+                &format!("ref:{},hyp:{}", timing(reference), timing(hypothesis)),
+            )),
         )
     }
 
@@ -649,6 +693,38 @@ mod tests {
     }
 
     #[test]
+    fn words_are_sorted_by_their_start() {
+        // hyp の 1 つ目の発話の中に 2 つ目の発話が入り込む。単語の start の順に a b c と並べる
+        let reference = [timed(
+            "A",
+            &[("a", 0.0, 1.0), ("b", 2.0, 3.0), ("c", 4.0, 5.0)],
+        )];
+        let hypothesis = [
+            timed("A", &[("a", 0.0, 1.0), ("c", 4.0, 5.0)]),
+            timed("A", &[("b", 2.0, 3.0)]),
+        ];
+        assert_eq!(
+            run(&tcpwer(0.1), &reference, &hypothesis).counts.errors(),
+            0
+        );
+    }
+
+    #[test]
+    fn each_part_of_a_word_with_space_gets_the_word_interval() {
+        // ref の "a b" は 0〜2 秒。tcpWER では "a" も "b" も 0〜2 秒になる
+        let reference = [timed("A", &[("a b", 0.0, 2.0)])];
+        let hypothesis = [timed("A", &[("b", 0.0, 0.4)])];
+        assert_eq!(
+            run(&tcpwer(0.1), &reference, &hypothesis).counts,
+            Counts {
+                n: 2,
+                del: 1,
+                ..Counts::default()
+            }
+        );
+    }
+
+    #[test]
     fn signature_shows_word_timing() {
         let text = [seg("A", 0.0, 1.0, "a")];
         let words = [timed("A", &[("a", 0.0, 1.0)])];
@@ -665,11 +741,13 @@ mod tests {
                 .unwrap()
                 .to_string()
         };
-        assert_eq!(timing(&text, &text), "segment");
-        assert_eq!(timing(&words, &words), "word");
-        assert_eq!(timing(&text, &words), "mixed");
+        let both = [text[0].clone(), words[0].clone()];
+        assert_eq!(timing(&text, &text), "ref:segment,hyp:segment");
+        assert_eq!(timing(&words, &words), "ref:word,hyp:word");
+        assert_eq!(timing(&text, &words), "ref:segment,hyp:word");
+        assert_eq!(timing(&both, &text), "ref:mixed,hyp:segment");
         // words を持たない segment は数えない
-        assert_eq!(timing(&words, &no_words), "word");
+        assert_eq!(timing(&words, &no_words), "ref:word,hyp:segment");
         assert_eq!(metric.signature_for(&text, &[]), metric.signature());
     }
 
@@ -679,7 +757,7 @@ mod tests {
         assert_eq!(
             tcpcer(5.0).signature(),
             format!(
-                "tcpCER | tok=char | norm=none | collar=5.0s | timing=segment | tmolus {version}"
+                "tcpCER | tok=char | norm=none | collar=5.0s | timing=ref:segment,hyp:segment | tmolus {version}"
             )
         );
         assert_eq!(
@@ -687,7 +765,7 @@ mod tests {
                 .unwrap()
                 .signature(),
             format!(
-                "tcpWER | tok=word | norm=nfkc | collar=0.25s | timing=segment | tmolus {version}"
+                "tcpWER | tok=word | norm=nfkc | collar=0.25s | timing=ref:segment,hyp:segment | tmolus {version}"
             )
         );
         assert_eq!(tcpwer(1.0).name(), "tcpwer");

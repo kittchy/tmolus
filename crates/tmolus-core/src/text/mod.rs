@@ -270,8 +270,13 @@ pub(crate) fn tokenize_words(
             let word = match &starts {
                 None => None,
                 Some(starts) => {
-                    // s は text の部分文字列なので、差が text の中の byte の位置になる
-                    let offset = s.as_ptr() as usize - text.as_ptr() as usize;
+                    // split は text の部分文字列を返すので、差が text の中の byte の位置になる
+                    let offset = (s.as_ptr() as usize)
+                        .checked_sub(text.as_ptr() as usize)
+                        .filter(|&offset| offset <= text.len())
+                        .ok_or_else(|| {
+                            Error::Config("token is not a part of the normalized text".into())
+                        })?;
                     let index = starts
                         .partition_point(|&start| start <= offset)
                         .saturating_sub(1);

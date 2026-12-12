@@ -145,12 +145,12 @@ def test_word_times_are_used_by_tcp(tmp_path: Path) -> None:
     ]
     by_estimate = tmolus.evaluate(estimated, hyp, metrics=["tcpwer"], collar=0.5)
     assert by_estimate["tcpwer"].errors == 1
-    assert "timing=segment" in by_estimate["tcpwer"].signature
+    assert "timing=ref:segment,hyp:segment" in by_estimate["tcpwer"].signature
     by_word = tmolus.evaluate(
         measured, hyp, metrics=["tcpwer", "wer"], collar=0.5, normalizer=str.lower
     )
     assert (by_word["tcpwer"].deletions, by_word["tcpwer"].insertions) == (2, 1)
-    assert "timing=mixed" in by_word["tcpwer"].signature
+    assert "timing=ref:word,hyp:segment" in by_word["tcpwer"].signature
     # WER は単語をつないだ text で求める
     assert by_word["wer"].errors == 1
     path = tmp_path / "ref.json"
