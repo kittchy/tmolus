@@ -139,7 +139,7 @@ header h1{font-size:1.9rem}
     pub speaker: Option&lt;String&gt;,
     pub start_time: Option&lt;Time&gt;,
     pub end_time: Option&lt;Time&gt;,
-    pub words: String,
+    pub words: Option&lt;String&gt;,                       // RTTM のように text が無い入力では None
     pub labels: BTreeMap&lt;String, LabelValue&gt;,        // 14 章。最初のリリースでは保持するだけ
     pub extra: serde_json::Map&lt;String, Value&gt;,       // 未知の key。捨てずに持つ
 }

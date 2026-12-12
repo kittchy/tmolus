@@ -1,0 +1,203 @@
+//! 読み込んだ segment の検証。DD 3 章「読み込み時の検証」の表に対応する。
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::model::{Segment, Time};
+use crate::{Error, Result};
+
+/// 1 session の話者の上限。MeetEval と同じ。
+pub const MAX_SPEAKERS: usize = 20;
+
+/// 採点は続けるが、利用者に知らせる事柄。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Warning {
+    /// ref にある session が hyp に無い。hyp を空として採点する
+    MissingHypSession {
+        /// session の id
+        session_id: String,
+    },
+    /// 同じ話者の発話どうしが時間で重なる
+    SpeakerOverlap {
+        /// session の id
+        session_id: String,
+        /// 話者の名前
+        speaker: String,
+        /// 重なった時間。発話の長さの合計から、発話が覆う時間の合計を引いた値
+        overlap: Time,
+    },
+}
+
+/// 1 つの file の segment を検証する。
+///
+/// `end_time` が `start_time` より前の segment と、話者が [`MAX_SPEAKERS`] を超える
+/// session は error にする。同じ話者の発話の重なりは警告として返す。
+pub fn validate(segments: &[Segment]) -> Result<Vec<Warning>> {
+    for (i, seg) in segments.iter().enumerate() {
+        if let (Some(start), Some(end)) = (seg.start_time, seg.end_time)
+            && end < start
+        {
+            return Err(Error::Format(format!(
+                "segment {i}: end_time {} is before start_time {}",
+                end.as_secs_f64(),
+                start.as_secs_f64()
+            )));
+        }
+    }
+
+    let mut speakers: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    let mut spans: BTreeMap<(&str, &str), Vec<(Time, Time)>> = BTreeMap::new();
+    for seg in segments {
+        let Some(speaker) = seg.speaker.as_deref() else {
+            continue;
+        };
+        let session = seg.session_id.as_str();
+        speakers.entry(session).or_default().insert(speaker);
+        if let (Some(start), Some(end)) = (seg.start_time, seg.end_time) {
+            spans
+                .entry((session, speaker))
+                .or_default()
+                .push((start, end));
+        }
+    }
+
+    if let Some((session, set)) = speakers.iter().find(|(_, s)| s.len() > MAX_SPEAKERS) {
+        return Err(Error::Format(format!(
+            "session `{session}` has {} speakers, more than {MAX_SPEAKERS}",
+            set.len()
+        )));
+    }
+
+    Ok(spans
+        .into_iter()
+        .filter_map(|((session, speaker), spans)| {
+            let overlap = overlap(spans);
+            (overlap > Time::default()).then(|| Warning::SpeakerOverlap {
+                session_id: session.into(),
+                speaker: speaker.into(),
+                overlap,
+            })
+        })
+        .collect())
+}
+
+/// ref と hyp の session の過不足を確かめる。
+///
+/// hyp にしか無い session は error にする。ref にしか無い session は警告として返す。
+pub fn check_sessions(reference: &[Segment], hypothesis: &[Segment]) -> Result<Vec<Warning>> {
+    let ref_ids: BTreeSet<&str> = reference.iter().map(|s| s.session_id.as_str()).collect();
+    let hyp_ids: BTreeSet<&str> = hypothesis.iter().map(|s| s.session_id.as_str()).collect();
+    let extra: Vec<&str> = hyp_ids.difference(&ref_ids).copied().collect();
+    if !extra.is_empty() {
+        return Err(Error::Format(format!(
+            "sessions only in hyp: {}",
+            extra.join(", ")
+        )));
+    }
+    Ok(ref_ids
+        .difference(&hyp_ids)
+        .map(|id| Warning::MissingHypSession {
+            session_id: (*id).into(),
+        })
+        .collect())
+}
+
+/// 区間の長さの合計から、区間が覆う時間の合計を引く。重なりが無ければ 0。
+fn overlap(mut spans: Vec<(Time, Time)>) -> Time {
+    spans.sort();
+    let mut total = 0i64;
+    let mut covered = 0i64;
+    let mut cur: Option<(i64, i64)> = None;
+    for (start, end) in spans {
+        let (start, end) = (start.as_micros(), end.as_micros());
+        total += end - start;
+        cur = match cur {
+            Some((s, e)) if start <= e => Some((s, e.max(end))),
+            Some((s, e)) => {
+                covered += e - s;
+                Some((start, end))
+            }
+            None => Some((start, end)),
+        };
+    }
+    if let Some((s, e)) = cur {
+        covered += e - s;
+    }
+    Time::from_micros(total - covered)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seg(session: &str, speaker: Option<&str>, time: Option<(f64, f64)>) -> Segment {
+        Segment {
+            session_id: session.into(),
+            speaker: speaker.map(Into::into),
+            start_time: time.and_then(|t| Time::from_secs_f64(t.0)),
+            end_time: time.and_then(|t| Time::from_secs_f64(t.1)),
+            words: Some("a".into()),
+            labels: BTreeMap::new(),
+            extra: serde_json::Map::new(),
+        }
+    }
+
+    #[test]
+    fn end_before_start_is_error() {
+        let segments = [seg("s", Some("A"), Some((2.0, 1.0)))];
+        assert!(matches!(validate(&segments), Err(Error::Format(m)) if m.contains("before")));
+        let zero = [seg("s", Some("A"), Some((1.0, 1.0)))];
+        assert_eq!(validate(&zero), Ok(vec![]));
+    }
+
+    #[test]
+    fn missing_hyp_session_is_warning() {
+        let reference = [seg("a", None, None), seg("b", None, None)];
+        let hypothesis = [seg("a", None, None)];
+        assert_eq!(
+            check_sessions(&reference, &hypothesis),
+            Ok(vec![Warning::MissingHypSession {
+                session_id: "b".into()
+            }])
+        );
+    }
+
+    #[test]
+    fn hyp_only_session_is_error() {
+        let reference = [seg("a", None, None)];
+        let hypothesis = [seg("a", None, None), seg("c", None, None)];
+        assert!(
+            matches!(check_sessions(&reference, &hypothesis), Err(Error::Format(m)) if m.contains("c"))
+        );
+    }
+
+    #[test]
+    fn same_speaker_overlap_is_warning_with_duration() {
+        let segments = [
+            seg("s", Some("A"), Some((0.0, 2.0))),
+            seg("s", Some("A"), Some((1.5, 3.0))),
+            seg("s", Some("A"), Some((5.0, 6.0))),
+            // 別の話者との重なりは数えない
+            seg("s", Some("B"), Some((0.0, 6.0))),
+            // 端が接するだけなら重ならない
+            seg("t", Some("A"), Some((0.0, 1.0))),
+            seg("t", Some("A"), Some((1.0, 2.0))),
+        ];
+        assert_eq!(
+            validate(&segments),
+            Ok(vec![Warning::SpeakerOverlap {
+                session_id: "s".into(),
+                speaker: "A".into(),
+                overlap: Time::from_micros(500_000),
+            }])
+        );
+    }
+
+    #[test]
+    fn more_than_twenty_speakers_is_error() {
+        let names: Vec<String> = (0..=MAX_SPEAKERS).map(|i| format!("spk{i}")).collect();
+        let mut segments: Vec<Segment> = names.iter().map(|n| seg("s", Some(n), None)).collect();
+        assert!(matches!(validate(&segments), Err(Error::Format(m)) if m.contains("21 speakers")));
+        segments.pop();
+        assert_eq!(validate(&segments), Ok(vec![]));
+    }
+}

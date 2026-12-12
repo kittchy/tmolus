@@ -1,8 +1,8 @@
 //! 指標の共通 interface。新しい指標は [`Metric`] を実装して足す。
 
-use crate::Result;
 use crate::assign::Assignment;
 use crate::model::{Counts, Segment, Time};
+use crate::{Error, Result};
 
 /// 指標が入力に求める key。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -13,6 +13,32 @@ pub struct Requirements {
     pub time: bool,
     /// `words` が要る
     pub words: bool,
+}
+
+impl Requirements {
+    /// すべての segment が必要な key を持つか確かめる。足りなければ最初に見つけた key を返す。
+    pub fn check(&self, metric: &str, segments: &[Segment]) -> Result<()> {
+        for seg in segments {
+            let missing = if self.speaker && seg.speaker.is_none() {
+                Some("speaker")
+            } else if self.time && seg.start_time.is_none() {
+                Some("start_time")
+            } else if self.time && seg.end_time.is_none() {
+                Some("end_time")
+            } else if self.words && seg.words.is_none() {
+                Some("words")
+            } else {
+                None
+            };
+            if let Some(key) = missing {
+                return Err(Error::MissingKey {
+                    metric: metric.into(),
+                    key: key.into(),
+                });
+            }
+        }
+        Ok(())
+    }
 }
 
 /// 1 session ぶんの入力。
@@ -67,4 +93,59 @@ pub trait Metric: Send + Sync {
 
     /// 1 session を採点する
     fn score(&self, ctx: &SessionContext<'_>) -> Result<SessionScore>;
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+
+    fn seg(speaker: bool, time: bool, words: bool) -> Segment {
+        Segment {
+            session_id: "s".into(),
+            speaker: speaker.then(|| "A".into()),
+            start_time: time.then(Time::default),
+            end_time: time.then(Time::default),
+            words: words.then(|| "a".into()),
+            labels: BTreeMap::new(),
+            extra: serde_json::Map::new(),
+        }
+    }
+
+    #[test]
+    fn missing_key_names_metric_and_key() {
+        let der = Requirements {
+            speaker: true,
+            time: true,
+            words: false,
+        };
+        assert_eq!(der.check("der", &[seg(true, true, false)]), Ok(()));
+        assert_eq!(
+            der.check("der", &[seg(true, true, false), seg(true, false, false)]),
+            Err(Error::MissingKey {
+                metric: "der".into(),
+                key: "start_time".into()
+            })
+        );
+        let cpwer = Requirements {
+            speaker: true,
+            words: true,
+            ..Requirements::default()
+        };
+        assert_eq!(
+            cpwer.check("cpwer", &[seg(true, false, false)]),
+            Err(Error::MissingKey {
+                metric: "cpwer".into(),
+                key: "words".into()
+            })
+        );
+        assert_eq!(
+            cpwer.check("cpwer", &[seg(false, false, true)]),
+            Err(Error::MissingKey {
+                metric: "cpwer".into(),
+                key: "speaker".into()
+            })
+        );
+    }
 }
