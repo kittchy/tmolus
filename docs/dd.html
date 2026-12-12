@@ -210,7 +210,7 @@ ES2004a 1 A 12.30 15.82 okay let's start</code></pre>
         <li>optional の単語: <code>(farmer)</code></li>
       </ul>
     </li>
-    <li>書き出しは 1 segment を 1 行にし、入力の順を保ちます。<code>speaker</code>、<code>start_time</code>、<code>end_time</code> の無い segment があれば error です。<code>words</code> が無ければ空にします。改行を含む <code>words</code> は行が割れるので error です。時刻はマイクロ秒から、末尾の 0 を削った 10 進数で書きます（<code>1.25</code>、<code>3</code>）。</li>
+    <li>書き出しは 1 segment を 1 行にし、入力の順を保ちます。<code>speaker</code>、<code>start_time</code>、<code>end_time</code> の無い segment があれば error です。<code>words</code> が無ければ空にします。改行を含む <code>words</code> は行が割れるので error です。<code>;</code> か <code>#</code> で始まる session の id も、読み直すときに注記の行として飛ばされるので error です。時刻はマイクロ秒から、末尾の 0 を削った 10 進数で書きます（<code>1.25</code>、<code>3</code>）。</li>
   </ul>
   <h3>RTTM（読み書き）</h3>
 <pre><code>&lt;type&gt; &lt;file&gt; &lt;chnl&gt; &lt;tbeg&gt; &lt;tdur&gt; &lt;ortho&gt; &lt;stype&gt; &lt;name&gt; &lt;conf&gt; [&lt;slat&gt;]

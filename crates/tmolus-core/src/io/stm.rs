@@ -58,6 +58,12 @@ pub(super) fn to_string(segments: &[Segment]) -> Result<String> {
     let mut out = String::new();
     for (i, seg) in segments.iter().enumerate() {
         let session = text::check_column(&seg.session_id, "session_id", i)?;
+        // 行頭の列なので、`;` か `#` で始まると読み直すときに注記の行として飛ばされる
+        if session.starts_with([';', '#']) {
+            return Err(Error::Format(format!(
+                "segment {i}: `session_id` must not start with `;` or `#` in STM, got `{session}`"
+            )));
+        }
         let channel = text::channel(seg, i)?;
         let speaker = text::required_speaker(seg, i)?;
         let (start, end) = text::required_span(seg, i)?;
@@ -161,8 +167,10 @@ mod tests {
     fn write_rejects_what_stm_cannot_hold() {
         let base = parse("s 1 A 0 1 a\n", Source(None)).unwrap().0;
         type Change = fn(&mut Segment);
-        let cases: [(&str, Change); 7] = [
+        let cases: [(&str, Change); 9] = [
             ("`session_id`", |s| s.session_id = "a b".into()),
+            ("must not start with", |s| s.session_id = "#1".into()),
+            ("must not start with", |s| s.session_id = ";x".into()),
             ("`speaker`", |s| s.speaker = Some(String::new())),
             ("missing key `speaker`", |s| s.speaker = None),
             ("missing key `start_time`", |s| s.start_time = None),
