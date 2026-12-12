@@ -174,6 +174,114 @@ pub struct Counts { pub n: u64, pub sub: u64, pub del: u64, pub ins: u64 }</code
     </tbody>
   </table>
   </div>
+  <h3 id="formats">file 形式ごとの読み込み</h3>
+  <p>どの形式も読み込んだ後は上の <code>Segment</code> になり、同じ検証を通ります。各形式の列の解釈は MeetEval 0.4.3 の <code>meeteval/io</code> に合わせます（U12）。合わせない所は表の中に書きます。</p>
+  <p>STM・RTTM・CTM・UEM（5.6）は 1 行 1 record の text です。次の規則は 4 つに共通です。</p>
+  <ul>
+    <li>文字コードは UTF-8 です。列は空白（space と tab）の連続で区切ります。</li>
+    <li>空行と、先頭の空白を除いて <code>;</code> か <code>#</code> で始まる行は読み飛ばします。sclite の <code>;;</code> の注記もこれで飛びます。</li>
+    <li>時刻の列は秒です。<code>12</code>、<code>12.345</code>、<code>1.2e1</code> のどれでも読み、SegLST と同じくマイクロ秒に丸めます。負の値は error です。</li>
+    <li>列の数が足りない行、時刻が数値でない行は error です。error には file 名と行番号（1 から数える）を出します。</li>
+    <li>session の id と話者の名前は空白を含められません。これらの形式に書き出すとき、空白を含む id は error にします。</li>
+  </ul>
+  <h3>STM（読み書き）</h3>
+<pre><code>&lt;filename&gt; &lt;channel&gt; &lt;speaker&gt; &lt;begin&gt; &lt;end&gt; &lt;transcript...&gt;
+ES2004a 1 A 12.30 15.82 okay let's start</code></pre>
+  <div class="scroll">
+  <table>
+    <thead><tr><th style="width:4em">列</th><th style="width:7em">名前</th><th style="width:10em">Segment</th><th>扱い</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>filename</td><td><code>session_id</code></td><td>そのまま使う。拡張子や directory は削らない</td></tr>
+      <tr><td>2</td><td>channel</td><td><code>extra["channel"]</code></td><td>採点には使わない。文字列のまま持ち、書き出しで戻す。無いときの書き出しは <code>1</code></td></tr>
+      <tr><td>3</td><td>speaker</td><td><code>speaker</code></td><td></td></tr>
+      <tr><td>4</td><td>begin</td><td><code>start_time</code></td><td></td></tr>
+      <tr><td>5</td><td>end</td><td><code>end_time</code></td><td>tmolus は <code>begin</code> より前なら error にする（3 章の検証。RTTM・CTM の負の duration を error にするのと同じ）。MeetEval は end を見ずに通すので、ここは MeetEval と違う</td></tr>
+      <tr><td>6〜</td><td>transcript</td><td><code>words</code></td><td>5 列目の後ろの残り全部。行末の空白は削る。無ければ空文字列（発話はあるが text が空）</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <ul>
+    <li>NIST の STM は 6 列目に <code>&lt;o,f0,male&gt;</code> のような label を置けます（<code>STM :== &lt;F&gt; &lt;C&gt; &lt;S&gt; &lt;BT&gt; &lt;ET&gt; [ &lt;LABEL&gt; ] transcript</code>）。sclite は 6 列目の token が <code>&lt;</code> で始まれば label とみなします（SCTK の <code>src/sclite/stm.c</code>）。MeetEval は区別せず transcript の一部として読むので、tmolus も MeetEval に合わせます（U12）。</li>
+    <li>ただし 6 列目が <code>&lt;</code> で始まり <code>&gt;</code> で終わり、<code>,</code> を含む行（<code>&lt;o,f0,male&gt;</code>、<code>&lt;O,F,00&gt;</code> の形）があれば、該当した行数と最初の行番号を警告に出します。TED-LIUM の STM はすべての行に label があり、気づかずに ref に使うと発話ごとに誤りが 1 つずつ増えるためです。label は利用者が先に除いてください。</li>
+    <li>sclite が transcript の中で解釈する次の記法も、MeetEval と同じく解釈せず、ただの単語として読みます。<code>{</code>、<code>/</code>、<code>}</code>、<code>@</code>、括弧つきの語がそのまま token になります。
+      <ul>
+        <li><code>IGNORE_TIME_SEGMENT_IN_SCORING</code>（その区間を採点しない）。TED-LIUM の <code>inter_segment_gap</code> の行の小文字の <code>ignore_time_segment_in_scoring</code> も同じ</li>
+        <li>alternation: <code>{ um / uh / @ }</code>（<code>@</code> は空の単語）</li>
+        <li>optional の単語: <code>(farmer)</code></li>
+      </ul>
+    </li>
+    <li>書き出しは 1 segment を 1 行にし、入力の順を保ちます。<code>speaker</code>、<code>start_time</code>、<code>end_time</code> の無い segment があれば error です。<code>words</code> が無ければ空にします。時刻はマイクロ秒から、末尾の 0 を削った 10 進数で書きます（<code>1.25</code>、<code>3</code>）。</li>
+  </ul>
+  <h3>RTTM（読み書き）</h3>
+<pre><code>&lt;type&gt; &lt;file&gt; &lt;chnl&gt; &lt;tbeg&gt; &lt;tdur&gt; &lt;ortho&gt; &lt;stype&gt; &lt;name&gt; &lt;conf&gt; [&lt;slat&gt;]
+SPEAKER ES2004a 1 12.30 3.52 &lt;NA&gt; &lt;NA&gt; A &lt;NA&gt; &lt;NA&gt;</code></pre>
+  <div class="scroll">
+  <table>
+    <thead><tr><th style="width:4em">列</th><th style="width:7em">名前</th><th style="width:10em">Segment</th><th>扱い</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>type</td><td>—</td><td><code>SPEAKER</code> の行だけ読む（大文字小文字は問わない）。他の type（<code>SPKR-INFO</code>、<code>LEXEME</code> など）は飛ばし、飛ばした行数を警告に出す。md-eval も DER には SPEAKER の行だけを使う。MeetEval は type を見ずに全行を発話として読む</td></tr>
+      <tr><td>2</td><td>file</td><td><code>session_id</code></td><td></td></tr>
+      <tr><td>3</td><td>chnl</td><td><code>extra["channel"]</code></td><td><code>1</code> のときは持たない（MeetEval と同じ）。書き出しで無ければ <code>1</code></td></tr>
+      <tr><td>4</td><td>tbeg</td><td><code>start_time</code></td><td></td></tr>
+      <tr><td>5</td><td>tdur</td><td><code>end_time</code></td><td><code>end_time</code> = <code>start_time</code> + tdur。丸めた後のマイクロ秒の整数で足すので、浮動小数の誤差は出ない。<code>&lt;NA&gt;</code> と負の値は error</td></tr>
+      <tr><td>6、7</td><td>ortho、stype</td><td>—</td><td>読み捨てる。書き出しは <code>&lt;NA&gt;</code></td></tr>
+      <tr><td>8</td><td>name</td><td><code>speaker</code></td><td></td></tr>
+      <tr><td>9、10</td><td>conf、slat</td><td>—</td><td>読み捨てる。10 列目は無くてもよい（Kaldi の 9 列の RTTM）。書き出しは 10 列で <code>&lt;NA&gt;</code></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <ul>
+    <li><code>words</code> は <code>None</code> です。DER 専用の入力です。text の指標を選ぶと、3 章の「必要な key が無い」error になります。</li>
+    <li>列が 9 未満か 10 を超える行は error です。</li>
+    <li>tdur が 0 の行も読みます。md-eval も 0 を許します。</li>
+  </ul>
+  <h3>CTM（読みだけ）</h3>
+<pre><code>&lt;filename&gt; &lt;channel&gt; &lt;begin&gt; &lt;duration&gt; &lt;word&gt; [&lt;confidence&gt;]
+ES2004a 1 12.30 0.41 okay 0.93</code></pre>
+  <div class="scroll">
+  <table>
+    <thead><tr><th style="width:4em">列</th><th style="width:7em">名前</th><th style="width:10em">Segment</th><th>扱い</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>filename</td><td><code>session_id</code></td><td></td></tr>
+      <tr><td>2</td><td>channel</td><td><code>extra["channel"]</code></td><td>採点には使わない</td></tr>
+      <tr><td>3</td><td>begin</td><td><code>start_time</code></td><td></td></tr>
+      <tr><td>4</td><td>duration</td><td><code>end_time</code></td><td>RTTM と同じく整数で足す。負の値は error</td></tr>
+      <tr><td>5</td><td>word</td><td><code>words</code></td><td>1 行 1 単語。1 行が 1 segment になる</td></tr>
+      <tr><td>6</td><td>confidence</td><td><code>extra["confidence"]</code></td><td>任意。文字列のまま持ち、採点には使わない</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <ul>
+    <li>CTM には話者の列がありません。1 つの file を 1 人の話者とし、file 名から最後の拡張子を除いたもの（<code>spk1.ctm</code> なら <code>spk1</code>）を <code>speaker</code> にします。MeetEval も 1 file を 1 話者として扱います（MeetEval は path 全体を話者名にします）。</li>
+    <li>複数の CTM を 1 つの hyp に束ねる入口は作りません。Python では <code>load</code> した結果をつないで渡せます。directory だけが違う同じ名前の file（<code>sysA/hyp.ctm</code> と <code>sysB/hyp.ctm</code>）をつなぐと、同じ話者に混ざる点に注意してください。</li>
+    <li>列が 5 か 6 でない行は error です。単語の alternation（<code>&lt;ALT_BEGIN&gt;</code> など、sclite の拡張）は扱いません。</li>
+    <li>1 単語が 1 segment なので、WER は <code>start_time</code> の順につないで求まります。tcp 系では 1 単語を 1 発話として、5.5 の推定をそのまま適用します。ref の側では単語の区間が token の区間になります（tcpCER では単語の区間を文字数で分けます）。hyp の側では区間の中心の 1 点から前後に collar 秒の範囲になります。U13 の list 形式の入力とは別の扱いなので、signature に <code>timing=word</code> は出しません。</li>
+    <li>CTM への書き出しはしません（PRD の対応表どおり）。</li>
+  </ul>
+  <h3>Lhotse の SupervisionSet（読みだけ）</h3>
+  <p>Lhotse の <code>SupervisionSegment</code> を 1 つ 1 行の JSON にした manifest です。icefall や k2 の recipe が出力します。</p>
+<pre><code>{"id": "ES2004a-0001", "recording_id": "ES2004a", "start": 12.3, "duration": 3.52,
+ "channel": 0, "text": "okay let's start", "speaker": "A", "language": "English"}</code></pre>
+  <div class="scroll">
+  <table>
+    <thead><tr><th style="width:9em">Lhotse の key</th><th style="width:10em">Segment</th><th>扱い</th></tr></thead>
+    <tbody>
+      <tr><td><code>recording_id</code></td><td><code>session_id</code></td><td>必須。無ければ error</td></tr>
+      <tr><td><code>speaker</code></td><td><code>speaker</code></td><td>無いか <code>null</code> なら <code>None</code></td></tr>
+      <tr><td><code>start</code></td><td><code>start_time</code></td><td>必須</td></tr>
+      <tr><td><code>duration</code></td><td><code>end_time</code></td><td>必須。<code>end_time</code> = <code>start_time</code> + <code>duration</code>（整数で足す）</td></tr>
+      <tr><td><code>text</code></td><td><code>words</code></td><td>無いか <code>null</code> なら <code>None</code></td></tr>
+      <tr><td><code>id</code>、<code>channel</code>、<code>language</code>、<code>gender</code>、<code>custom</code>、<code>alignment</code></td><td><code>extra</code></td><td>同じ key 名で持つ。採点には使わない</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <ul>
+    <li>形式は拡張子で決められません。Lhotse の manifest も <code>.jsonl</code> だからです。CLI の <code>--from lhotse</code>、Python の <code>format="lhotse"</code> で指定してもらいます。Lhotse の <code>.json</code>（JSON の配列）も、拡張子からは SegLST と見分けられません。JSONL または SegLST（<code>.json</code>）として読んだ segment に <code>session_id</code> が無く <code>recording_id</code> があるときは、error の文面で <code>lhotse</code> の指定を勧めます。</li>
+    <li>file の中身が <code>[</code> で始まれば JSON の配列、そうでなければ 1 行 1 object として読みます。Lhotse はどちらでも保存できます。</li>
+    <li>gzip（<code>.jsonl.gz</code>）は読みません。Lhotse の manifest は gzip で配られることが多いので、利用者に先に解いてもらいます。<code>.gz</code> など知らない拡張子は、形式が決まらないときと同じく引数の誤り（CLI の終了 code 2）にし、<code>.gz</code> のときは error の文面で先に解くよう勧めます。必要になれば別の Issue で gzip を読む crate を足します。</li>
+    <li><code>alignment["word"]</code>（単語ごとの <code>[symbol, start, duration, score]</code>）は使いません。<code>text</code> と単語の分け方が一致する保証が無いためです。<code>extra</code> に残すので、SegLST に変換しても失いません。</li>
+    <li>Lhotse への書き出しはしません。</li>
+  </ul>
 </section>
 
 <section id="text">
@@ -314,9 +422,34 @@ pub struct Counts { pub n: u64, pub sub: u64, pub del: u64, pub ins: u64 }</code
     <li>話者の対応は、重なった時間の合計が最大になる 1 対 1 の対応です（Hungarian 法）。pyannote.metrics と同じです。</li>
     <li>時間は frame に区切りません。発話の端を順にたどり、区間ごとに厳密に足します。</li>
     <li>既定は collar 0、重なった発話も採点する、です。MeetEval の wrapper と pyannote.metrics の既定と同じです。</li>
-    <li><code>uem</code> に評価区間を渡すと、その区間だけを採点します（U10）。UEM の file か、session ごとの区間の list を受けます。無ければ、ref と hyp の発話がある範囲の全体を採点します。</li>
+    <li><code>uem</code> に評価区間を渡すと、その区間だけを採点します（U10）。形式は下の「評価区間（UEM）」に書きます。</li>
     <li><code>der_overlap="exclude"</code> で、ref で 2 人以上が話す区間を採点から外します。md-eval の <code>-1</code> に当たります。</li>
   </ul>
+  <h3 id="uem">評価区間（UEM）</h3>
+  <p>UEM の file は 1 行 1 区間の text です。3 章の共通の規則（区切り、注記の行、時刻の読み方）に従います。</p>
+<pre><code>&lt;file&gt; &lt;channel&gt; &lt;begin&gt; &lt;end&gt;
+ES2004a 1 0.00 1049.72</code></pre>
+  <div class="scroll">
+  <table>
+    <thead><tr><th style="width:4em">列</th><th style="width:7em">名前</th><th>扱い</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>file</td><td>session の id。ref の <code>session_id</code> とそのまま比べる。md-eval-22 は directory を削った後に <code>s/\.[^.]*//</code> をかけ、最初の <code>.</code> から次の <code>.</code> の手前までを削る（<code>some.audio.wav</code> は <code>some.wav</code>）。tmolus は何も削らない（MeetEval と同じ前提）</td></tr>
+      <tr><td>2</td><td>channel</td><td>読み捨てる</td></tr>
+      <tr><td>3、4</td><td>begin、end</td><td>区間の始まりと終わり（秒）。<code>end</code> が <code>begin</code> 以下なら error（md-eval と同じ）</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <ul>
+    <li>列が 4 つでない行は error です。</li>
+    <li>1 つの session に複数の行を書けます。区間は始まりの順に並べ直し、重なれば error にします。md-eval、dscore、pyannote.metrics は複数の区間を受けます。MeetEval 0.4.3 は 1 session 1 行だけを受けるので、MeetEval との突き合わせでは 1 行にします。</li>
+    <li>Python では file の path のほか、session の id から区間の list への dict を受けます。区間は <code>(begin, end)</code> の組で、秒の数値か数値の文字列です。例: <code>{"ES2004a": [(0.0, 600.0), (620.0, 1049.72)]}</code>。CLI は <code>--uem</code> に file を渡します。</li>
+    <li>UEM にあって ref に無い session は無視し、警告を出します。ref にあって UEM に無い session は、次の「UEM が無いとき」の範囲で採点し、警告を出します。md-eval も UEM に無い file は UEM が無いときと同じ扱いにします。</li>
+    <li>UEM は DER だけに効きます。text の指標（WER、cp 系、tcp 系）は UEM を見ません。</li>
+  </ul>
+  <p><strong>UEM が無いとき</strong>は、session ごとに、ref と hyp のすべての発話のうち最も早い始まりから最も遅い終わりまでの 1 区間を採点します。pyannote.metrics と dscore と同じです。</p>
+  <p class="note">md-eval-22 は UEM が無いと、ref の発話の範囲だけを採点します（<code>uem_from_rttm</code> に ref の RTTM だけを渡す）。ref の範囲の外にある hyp の発話は false alarm に数えないので、tmolus より DER が小さく出ることがあります。md-eval の数字と比べるときは、両方に同じ UEM を渡してください。</p>
+  <p class="note">tmolus は UEM、ref、hyp のどれでも channel を見ません。md-eval は UEM と RTTM を file と channel の組で引くので、channel が食い違う入力では静かに扱いが変わります。UEM の channel が違えば UEM が無いときの扱い（ref の範囲）になり、hyp の RTTM の channel が違えば hyp を空として採点します。そうした入力では tmolus と md-eval の数字が合いません。</p>
+  <p>signature には評価区間の取り方を出します。UEM を渡したときは <code>uem=given</code>、無いときは <code>uem=extent</code> です。</p>
   <h3>collar の意味はツールで 2 倍違う（U3）</h3>
   <figure>
     <div class="scroll">
@@ -349,7 +482,7 @@ pub struct Counts { pub n: u64, pub sub: u64, pub del: u64, pub ins: u64 }</code
   </div>
   <h3>5.7 signature</h3>
 <pre><code>tcpCER | tok=char | norm=nfkc | collar=5.0s | tmolus 0.1.0
-DER    | collar=0.50s(±0.25s) | overlap=include | tmolus 0.1.0</code></pre>
+DER    | collar=0.50s(±0.25s) | overlap=include | uem=extent | tmolus 0.1.0</code></pre>
   <p>項目の順は固定します。結果に影響する設定は、既定値のままでも必ず出します。</p>
 </section>
 
@@ -448,6 +581,7 @@ def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></
   <h2>9. CLI</h2>
 <pre><code>tmolus score   &lt;ref&gt; &lt;hyp&gt; --metrics cer,tcpcer,der [--collar 5] [--normalizer nfkc]
                               [--cer-space count] [--der-collar-width 0.5] [--der-overlap exclude]
+                              [--uem FILE] [--ref-format FORMAT] [--hyp-format FORMAT]
                               [--per-session] [--format table|json]
 tmolus align   &lt;ref&gt; &lt;hyp&gt; --metric cpcer [--session ID] [--only-errors]
                               [--color auto|always|never] [--format text|json]
@@ -458,7 +592,10 @@ tmolus convert &lt;in&gt; &lt;out&gt;  [--from FORMAT] [--to FORMAT]</code></pre
     <li><code>align</code> の text 出力は、session ごとに見出し（誤り率と S / D / I / N）と発話ごとの行を出し、最後に signature を出します。<code>--only-errors</code> は、text では誤りを含む行だけを、JSON では match 以外の操作だけを出します。</li>
     <li>終了 code は、成功が 0、実行時の error が 1、引数の誤りが 2 です。ref に無い session を <code>--session</code> に渡したときも 2 です。</li>
     <li><code>convert</code> も 3 章の読み込み時の検証のうち、1 つの file で決まるもの（<code>end_time</code> の順、話者の数、同じ話者の重なり）を通します。ref と hyp の session の突き合わせは行いません。error なら出力 file を書かずに 1 で終了します。警告は標準 error に出し、変換は続けます。</li>
-    <li>形式は拡張子で決めます。<code>.seglst.json</code>、<code>.jsonl</code>、<code>.stm</code>、<code>.rttm</code>、<code>.ctm</code> です。</li>
+    <li>形式は拡張子で決めます。<code>.seglst.json</code>（<code>.json</code>）、<code>.jsonl</code>、<code>.stm</code>、<code>.rttm</code>、<code>.ctm</code> です。各形式の列の解釈は 3 章に書きました。</li>
+    <li>Lhotse の manifest は拡張子で決められないので、<code>convert</code> では <code>--from lhotse</code>、<code>score</code> と <code>align</code> では <code>--ref-format lhotse</code> / <code>--hyp-format lhotse</code> で指定します。</li>
+    <li>書き出せる形式は SegLST、JSONL、STM、RTTM です。CTM と Lhotse を <code>--to</code> に指定したときは引数の誤り（2）です。</li>
+    <li><code>--uem</code> は DER を選んだときだけ使えます。DER を選ばずに渡したときは引数の誤り（2）です。</li>
   </ul>
 </section>
 
@@ -584,10 +721,10 @@ tmolus convert &lt;in&gt; &lt;out&gt;  [--from FORMAT] [--to FORMAT]</code></pre
 <section id="unverified">
   <h2>15. 確かめられなかった点</h2>
   <ul>
-    <li>md-eval の script 本体は取得できませんでした。collar の意味と <code>-1</code> の挙動は、MeetEval の wrapper の source と issue、論文の記述で裏を取っています。UEM が無いときに md-eval が採点する範囲は未確認です。突き合わせ test で確かめます。</li>
+    <li>collar の意味と <code>-1</code> の挙動は、MeetEval の wrapper の source と issue、論文の記述で裏を取っています。UEM が無いときに md-eval が採点する範囲は、dscore に同梱の <code>md-eval-22.pl</code> の source（<code>evaluate</code> と <code>uem_from_rttm</code>）で、ref の発話の範囲だけと確かめました（5.6）。実行して数字で確かめるのは DER の突き合わせ test（#57）で行います。</li>
     <li>kaldialign が内訳を選ぶ規則（5.2）は 0.12.0 の source で確かめました。MeetEval 0.4.3 の環境で使われる kaldialign の版でも同じ規則かは、突き合わせ test で確かめます。</li>
     <li>帯つき計算の効果（7 章）は未計測です。</li>
-    <li>CTM と Lhotse の読み込みの細部は、この文書では決めていません。時刻系の実装に入る前に追記します。</li>
+    <li>STM・RTTM・CTM・UEM の列の解釈は MeetEval 0.4.3 の <code>meeteval/io</code> の source、Lhotse の key は Lhotse の <code>lhotse/supervision.py</code>（<code>SupervisionSegment</code>）の source で確かめました（3 章）。NIST の STM・CTM の定義文書そのものは読んでいません。MeetEval が出典に挙げる OpenASR20 の評価計画の記述に従っています。</li>
   </ul>
 </section>
 
