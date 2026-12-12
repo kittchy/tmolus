@@ -118,14 +118,6 @@ pub fn run(args: &ScoreArgs) -> Result<(), Box<dyn std::error::Error>> {
         DerOverlapArg::Include => DerOverlap::Include,
         DerOverlapArg::Exclude => DerOverlap::Exclude,
     };
-    let der = Der::new(args.der_collar_width, der_overlap).unwrap_or_else(|e| {
-        Cli::command()
-            .error(
-                ErrorKind::ValueValidation,
-                format!("--der-collar-width: {e}"),
-            )
-            .exit()
-    });
     let mut selected: Vec<MetricArg> = Vec::new();
     for m in &args.metrics {
         if !selected.contains(m) {
@@ -140,7 +132,17 @@ pub fn run(args: &ScoreArgs) -> Result<(), Box<dyn std::error::Error>> {
                 MetricArg::Cer => Box::new(ErrorRate::cer(normalizer, cer_space)),
                 MetricArg::Cpwer => Box::new(CpErrorRate::cpwer(normalizer)),
                 MetricArg::Cpcer => Box::new(CpErrorRate::cpcer(normalizer, cer_space)),
-                MetricArg::Der => Box::new(der),
+                // DER の引数は、DER を選んだときだけ検証する
+                MetricArg::Der => Box::new(
+                    Der::new(args.der_collar_width, der_overlap).unwrap_or_else(|e| {
+                        Cli::command()
+                            .error(
+                                ErrorKind::ValueValidation,
+                                format!("--der-collar-width: {e}"),
+                            )
+                            .exit()
+                    }),
+                ),
             }
         })
         .collect();

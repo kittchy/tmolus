@@ -367,3 +367,9 @@ fn der_argument_errors_exit_with_2() {
         assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
     }
 }
+
+#[test]
+fn der_arguments_are_checked_only_for_der() {
+    let output = score(&["--metrics", "wer", "--der-collar-width=-1"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+}

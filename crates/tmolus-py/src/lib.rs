@@ -120,9 +120,12 @@ fn evaluate(
 ) -> PyResult<EvalResult> {
     let (norm, custom) = parse_normalizer(normalizer)?;
     let cer_space = parse_cer_space(cer_space)?;
-    let der = DerOverlap::from_name(der_overlap)
-        .and_then(|overlap| Der::new(der_collar_width, overlap))
-        .map_err(to_py_err)?;
+    // DER の引数は、DER を選んだときだけ検証する
+    let der = || {
+        DerOverlap::from_name(der_overlap)
+            .and_then(|overlap| Der::new(der_collar_width, overlap))
+            .map_err(to_py_err)
+    };
     let mut selected: Vec<Box<dyn Metric>> = Vec::with_capacity(metrics.len());
     for name in &metrics {
         let metric = parse_metric(name, norm, cer_space, der)?;
@@ -160,7 +163,9 @@ fn align(
     cer_space: &str,
 ) -> PyResult<Alignments> {
     let (norm, custom) = parse_normalizer(normalizer)?;
-    let metric = parse_metric(metric, norm, parse_cer_space(cer_space)?, Der::default())?;
+    let metric = parse_metric(metric, norm, parse_cer_space(cer_space)?, || {
+        Ok(Der::default())
+    })?;
     let mut reference = convert::to_segments(py, reference)?;
     let mut hypothesis = convert::to_segments(py, hypothesis)?;
     if let Some(func) = custom {
@@ -173,19 +178,19 @@ fn align(
     Ok(Alignments::from_report(&report))
 }
 
-/// 指標の名前から core の指標を作る。`der` は DER を選んだときに使う。
+/// 指標の名前から core の指標を作る。`der` は DER を選んだときだけ呼ぶ。
 fn parse_metric(
     name: &str,
     norm: Normalizer,
     cer_space: CerSpace,
-    der: Der,
+    der: impl FnOnce() -> PyResult<Der>,
 ) -> PyResult<Box<dyn Metric>> {
     Ok(match name {
         "wer" => Box::new(ErrorRate::wer(norm)),
         "cer" => Box::new(ErrorRate::cer(norm, cer_space)),
         "cpwer" => Box::new(CpErrorRate::cpwer(norm)),
         "cpcer" => Box::new(CpErrorRate::cpcer(norm, cer_space)),
-        "der" => Box::new(der),
+        "der" => Box::new(der()?),
         "tcpwer" | "tcpcer" => {
             return Err(ConfigError::new_err(format!(
                 "metric `{name}` is not supported yet"

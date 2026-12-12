@@ -50,3 +50,9 @@ def test_invalid_arguments() -> None:
     no_time = [{"session_id": "s", "speaker": "A", "words": "a"}]
     with pytest.raises(tmolus.MissingKeyError):
         tmolus.evaluate(no_time, no_time, metrics=["der"])
+
+
+def test_der_arguments_are_checked_only_for_der() -> None:
+    ref = [dict(seg, words="a") for seg in REF]
+    result = tmolus.evaluate(ref, ref, metrics=["wer"], der_collar_width=-1.0, der_overlap="skip")
+    assert result["wer"].rate == 0.0
