@@ -18,19 +18,23 @@ pub struct Exclusion {
     pub skip_overlap: bool,
 }
 
-/// [`class_overlap`] の結果。時間はどれも「class × 時間」で数える。
+/// [`class_overlap`] の結果。時間はどれも「区間 × 時間」で数える。
 ///
-/// 各時点で、ref にある class の数を R、hyp にある class の数を H とする。
-/// 同じ class の区間どうしが重なる時間は、1 つとして数える。
+/// 各時点で、ref で開いている区間の数を R、hyp で開いている区間の数を H とする。
+/// 同じ class の区間どうしが重なる時間は、区間の数だけ数える（pyannote.metrics と同じ）。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ClassOverlap {
     /// ref の class の名前。名前の順
     pub reference: Vec<String>,
     /// hyp の class の名前。名前の順
     pub hypothesis: Vec<String>,
-    /// `overlap[r][h]`: ref の class `r` と hyp の class `h` が同時にある時間
+    /// `overlap[r][h]`: ref の class `r` の区間と hyp の class `h` の区間の重なりの合計。
+    /// 区間の組ごとに足す（pyannote.metrics の co-occurrence と同じ）
     pub overlap: Vec<Vec<Time>>,
-    /// R の積分。ref の class の時間の合計
+    /// `common[r][h]`: 各時点の min(class `r` の ref の区間の数, class `h` の hyp の区間の数) の積分。
+    /// `r` と `h` を対応させたときに正しく検出された時間
+    pub common: Vec<Vec<Time>>,
+    /// R の積分。ref の区間の時間の合計
     pub reference_time: Time,
     /// max(0, R − H) の積分
     pub miss: Time,
@@ -51,11 +55,12 @@ enum Event {
     Collar(i32),
 }
 
-/// class ごとに、いま開いている区間の数と、数が 1 以上の class の list を持つ。
+/// class ごとに、いま開いている区間の数と、数が 1 以上の class の list と、開いている区間の数の合計を持つ。
 #[derive(Debug, Default)]
 struct Active {
     count: Vec<i32>,
     list: Vec<usize>,
+    total: i32,
 }
 
 impl Active {
@@ -63,6 +68,7 @@ impl Active {
         Self {
             count: vec![0; n],
             list: Vec::new(),
+            total: 0,
         }
     }
 
@@ -72,6 +78,7 @@ impl Active {
         };
         let before = *count;
         *count += delta;
+        self.total += delta;
         if before == 0 && *count > 0 {
             self.list.push(class);
         } else if before > 0 && *count == 0 {
@@ -128,6 +135,7 @@ pub fn class_overlap(
 
     let mut result = ClassOverlap {
         overlap: vec![vec![Time::default(); hyp_names.len()]; ref_names.len()],
+        common: vec![vec![Time::default(); hyp_names.len()]; ref_names.len()],
         reference: ref_names,
         hypothesis: hyp_names,
         ..ClassOverlap::default()
@@ -135,8 +143,6 @@ pub fn class_overlap(
     let mut active_ref = Active::new(result.reference.len());
     let mut active_hyp = Active::new(result.hypothesis.len());
     let mut collars = 0_i32;
-    // ref で開いている区間の数。class を問わない
-    let mut open_ref = 0_i32;
 
     let mut i = 0;
     while let Some(&(now, _)) = events.get(i) {
@@ -145,10 +151,7 @@ pub fn class_overlap(
                 break;
             }
             match event {
-                Event::Reference(c, d) => {
-                    active_ref.apply(c, d);
-                    open_ref += d;
-                }
+                Event::Reference(c, d) => active_ref.apply(c, d),
                 Event::Hypothesis(c, d) => active_hyp.apply(c, d),
                 Event::Collar(d) => collars += d,
             }
@@ -157,9 +160,9 @@ pub fn class_overlap(
         let Some(&(next, _)) = events.get(i) else {
             break;
         };
-        let r = active_ref.list.len() as i64;
-        let h = active_hyp.list.len() as i64;
-        let excluded = collars > 0 || (exclusion.skip_overlap && open_ref >= 2);
+        let r = i64::from(active_ref.total);
+        let h = i64::from(active_hyp.total);
+        let excluded = collars > 0 || (exclusion.skip_overlap && r >= 2);
         if excluded || (r == 0 && h == 0) {
             continue;
         }
@@ -169,9 +172,14 @@ pub fn class_overlap(
         add(&mut result.false_alarm, (h - r).max(0), dt);
         add(&mut result.paired, r.min(h), dt);
         for &rc in &active_ref.list {
+            let nr = i64::from(active_ref.count.get(rc).copied().unwrap_or(0));
             for &hc in &active_hyp.list {
+                let nh = i64::from(active_hyp.count.get(hc).copied().unwrap_or(0));
                 if let Some(cell) = result.overlap.get_mut(rc).and_then(|row| row.get_mut(hc)) {
-                    add(cell, 1, dt);
+                    add(cell, nr * nh, dt);
+                }
+                if let Some(cell) = result.common.get_mut(rc).and_then(|row| row.get_mut(hc)) {
+                    add(cell, nr.min(nh), dt);
                 }
             }
         }
@@ -241,11 +249,15 @@ mod tests {
     }
 
     #[test]
-    fn same_class_overlap_is_counted_once() {
+    fn same_class_overlap_is_counted_per_span() {
+        // 2〜4 秒は A の区間が 2 つ開いているので 2 回数える（pyannote.metrics と同じ）
         let reference = [("A", span(0.0, 4.0)), ("A", span(2.0, 6.0))];
-        let o = class_overlap(&reference, &[], Exclusion::default()).unwrap();
-        assert_eq!(secs(o.reference_time), 6.0);
-        assert_eq!(secs(o.miss), 6.0);
+        let hypothesis = [("X", span(0.0, 6.0))];
+        let o = class_overlap(&reference, &hypothesis, Exclusion::default()).unwrap();
+        assert_eq!(secs(o.reference_time), 8.0);
+        assert_eq!(secs(o.miss), 2.0);
+        assert_eq!(secs(o.overlap[0][0]), 8.0);
+        assert_eq!(secs(o.common[0][0]), 6.0);
     }
 
     #[test]

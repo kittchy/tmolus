@@ -317,7 +317,7 @@ pub struct Counts { pub n: u64, pub sub: u64, pub del: u64, pub ins: u64 }</code
     <li>既定は collar 0、重なった発話も採点する、です。MeetEval の wrapper と pyannote.metrics の既定と同じです。</li>
     <li><code>uem</code> に評価区間を渡すと、その区間だけを採点します（U10）。UEM の file か、session ごとの区間の list を受けます。無ければ、ref と hyp の発話がある範囲の全体を採点します。</li>
     <li><code>der_overlap="exclude"</code> で、ref の発話が 2 つ以上同時にある区間を採点から外します。同じ話者の発話どうしの重なりも外します。pyannote.metrics の <code>skip_overlap=True</code> と同じです（md-eval の <code>-1</code> も発話の数で数えるので、同じ区間を外します）。</li>
-    <li>同じ話者の発話どうしの重なり（読み込み時に警告）は、<code>include</code> では 1 回として数えます。md-eval と同じで、pyannote.metrics は 2 回数えます。</li>
+    <li>同じ話者の発話どうしの重なり（読み込み時に警告）は、<code>include</code> では発話の数だけ数えます。pyannote.metrics と同じで、md-eval は 1 回と数えます。R、H も話者の数ではなく、その時点で開いている発話の数です。</li>
   </ul>
   <h3>collar の意味はツールで 2 倍違う（U3）</h3>
   <figure>

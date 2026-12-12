@@ -192,7 +192,7 @@ collar の意味は、ツールによって 2 倍違います。tmolus は pyann
 
 話者の対応は、collar と重なりを外した後の範囲で決めます（pyannote.metrics と同じ）。md-eval は外す前の範囲で決めるので、対応が入れ替わる入力では数字がずれることがあります。
 
-同じ話者の発話どうしが重なる入力（読み込み時に警告が出ます）では、`include` のとき重なりを 1 回として数えます（md-eval と同じ。pyannote.metrics は 2 回数えます）。`exclude` のときはその時間を外します（pyannote.metrics、md-eval と同じ）。
+同じ話者の発話どうしが重なる入力（読み込み時に警告が出ます）では、重なった時間を発話の数だけ数えます（pyannote.metrics と同じ。md-eval は 1 回と数えます）。`exclude` のときはその時間を外します。
 
 signature には全幅と片側の両方を出します（例: `DER | collar=0.50s(±0.25s) | overlap=include | tmolus 0.1.0`）。
 
