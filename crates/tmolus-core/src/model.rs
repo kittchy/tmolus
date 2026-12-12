@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::ops::{Add, AddAssign};
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Number, Value};
 
 /// 時刻。浮動小数の誤差で区間の重なりの判定が揺れないよう、マイクロ秒の整数で持つ。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -18,6 +18,19 @@ impl Time {
     /// マイクロ秒で返す。
     pub const fn as_micros(self) -> i64 {
         self.0
+    }
+
+    /// 秒から作る。マイクロ秒に丸める。有限でない値や `i64` に収まらない値は `None` を返す。
+    pub fn from_secs_f64(secs: f64) -> Option<Self> {
+        let micros = (secs * 1e6).round();
+        // `as` は範囲外を飽和させるので、変換の前に範囲を確かめる
+        (micros.is_finite() && micros >= i64::MIN as f64 && micros < i64::MAX as f64)
+            .then_some(Self(micros as i64))
+    }
+
+    /// 秒で返す。
+    pub fn as_secs_f64(self) -> f64 {
+        self.0 as f64 / 1e6
     }
 }
 
@@ -39,8 +52,8 @@ pub enum LabelValue {
     List(Vec<String>),
     /// 真偽値
     Bool(bool),
-    /// 数値
-    Number(f64),
+    /// 数値。整数か小数かを書き戻しで変えないよう、JSON の数値のまま持つ
+    Number(Number),
 }
 
 /// 1 つの発話。SegLST の 1 要素に当たる。
@@ -54,8 +67,8 @@ pub struct Segment {
     pub start_time: Option<Time>,
     /// 発話の終わり
     pub end_time: Option<Time>,
-    /// 発話の text
-    pub words: String,
+    /// 発話の text。RTTM のように text を持たない入力では `None`
+    pub words: Option<String>,
     /// segment に付いた label。保持するだけで採点には使わない
     pub labels: BTreeMap<String, LabelValue>,
     /// 未知の key。書き戻しで落とさないために持つ
