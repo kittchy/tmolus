@@ -194,7 +194,27 @@ collar の意味は、ツールによって 2 倍違います。tmolus は pyann
 
 同じ話者の発話どうしが重なる入力（読み込み時に警告が出ます）では、重なった時間を発話の数だけ数えます（pyannote.metrics と同じ。md-eval は 1 回と数えます）。`exclude` のときはその時間を外します。
 
-signature には全幅と片側の両方を出します（例: `DER | collar=0.50s(±0.25s) | overlap=include | tmolus 0.1.0`）。
+#### 評価区間（UEM）
+
+`--uem`（Python は `uem=`）に評価区間を渡すと、その区間だけを採点します。区間の外にかかる発話は、区間の端で切って数えます。
+
+```sh
+tmolus score ref.rttm hyp.rttm --metrics der --uem eval.uem
+```
+
+```python
+result = tmolus.evaluate(
+    ref, hyp, metrics=["der"], uem={"ES2004a": [(0.0, 600.0), (620.0, 1049.72)]}
+)
+```
+
+- UEM の file は `<file> <channel> <begin> <end>` を 1 行 1 区間で書きます。1 つの session に複数の行を書けます（重なる区間は error）。
+- 1 列目は session の id とそのまま比べます。md-eval のように file 名の一部を削ることはしません。
+- UEM が無いとき、または UEM に無い session は、ref と hyp の発話のうち最も早い始まりから最も遅い終わりまでを採点します（pyannote.metrics、dscore と同じ）。UEM に無い session と、ref に無い UEM の session は警告を出します。
+- md-eval は UEM が無いと ref の発話の範囲だけを採点するので、ref の範囲の外にある hyp の発話を false alarm に数えません。md-eval と比べるときは、両方に同じ UEM を渡してください。
+- UEM は DER だけに効きます。DER を選ばずに渡すと error です。
+
+signature には全幅と片側の両方と、評価区間の取り方（UEM を渡したら `uem=given`、無ければ `uem=extent`）を出します（例: `DER | collar=0.50s(±0.25s) | overlap=include | uem=extent | tmolus 0.1.0`）。
 
 ### signature の読み方
 

@@ -1,5 +1,5 @@
 import os
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import Any, Literal, final
 
 __version__: str
@@ -12,6 +12,9 @@ _AlignMetric = Literal["wer", "cer", "cpwer", "cpcer"]
 _Normalizer = str | Callable[[str], str]
 _CerSpace = Literal["ignore", "count"]
 _DerOverlap = Literal["include", "exclude"]
+# UEM の file の path か、session の id から (begin, end) の組の列への dict
+# 組は長さ 2 の tuple か list で、時刻は秒の数値か数値の文字列
+_Uem = str | os.PathLike[str] | dict[str, Iterable[Sequence[float | str]]]
 
 @final
 class Segments:
@@ -117,6 +120,7 @@ def evaluate(
     cer_space: _CerSpace = "ignore",
     der_collar_width: float = 0.0,
     der_overlap: _DerOverlap = "include",
+    uem: _Uem | None = None,
 ) -> Result:
     """ref と hyp を、選んだ指標で全体と session ごとに採点する。
 
@@ -127,6 +131,10 @@ def evaluate(
     採点から外す。pyannote.metrics の `collar` と同じ意味で、md-eval の `-c 0.25` は 0.5 に当たる。
     `der_overlap="exclude"` で、ref の発話が重なる時間を採点から外す。同じ話者の発話どうしの
     重なりも外す。pyannote.metrics の `skip_overlap=True` と同じ。
+    `uem` に評価区間を渡すと、DER はその区間だけを採点する。UEM の file の path か、
+    `{"ES2004a": [(0.0, 600.0), (620.0, 1049.72)]}` のような dict を渡せる。UEM が無いとき、
+    または UEM に無い session は、ref と hyp の発話がある範囲の全体を採点する。
+    `uem` は DER を選んだときだけ渡せる。
 
     Raises:
         FormatError: 入力が読めない、形式が正しくない、または検証に通らない。

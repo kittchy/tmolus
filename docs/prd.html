@@ -267,7 +267,7 @@ hr.sep{border:0;border-top:1px dashed var(--line);margin:2px 0;width:100%}
   <h3>signature で定義を固定する</h3>
   <p>すべてのスコアに、設定を 1 行にした文字列を付けます。論文や Slack に数字を貼るとき、この 1 行を添えれば条件が再現できます。</p>
 <pre><code>tcpCER | tok=char | norm=nfkc | collar=5.0s | tmolus 0.1.0
-DER    | collar=0.50s(±0.25s) | overlap=include | tmolus 0.1.0</code></pre>
+DER    | collar=0.50s(±0.25s) | overlap=include | uem=extent | tmolus 0.1.0</code></pre>
 </section>
 
 <section id="format">

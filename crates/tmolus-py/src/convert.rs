@@ -4,9 +4,11 @@ use std::path::PathBuf;
 
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
+use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PySequence, PyString, PyTuple};
 use serde_json::{Map, Number, Value};
 use tmolus::io::{self, Loaded};
+use tmolus::model::{Span, Time};
+use tmolus::uem::{self, Uem};
 
 use crate::{FormatError, Segments, to_py_err};
 
@@ -142,6 +144,73 @@ pub fn to_segments(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Loaded> {
         "expected a path, Segments, list[dict] or dict[str, str], got {}",
         obj.get_type().name()?
     )))
+}
+
+/// `evaluate` の `uem` を評価区間にする。
+///
+/// UEM の file の path か、session の id から `(begin, end)` の組の列への `dict` を受け付ける。
+/// 時刻は秒の数値か、数値の文字列。
+pub fn to_uem(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Uem> {
+    if let Ok(dict) = obj.cast::<PyDict>() {
+        let mut sessions = std::collections::BTreeMap::new();
+        for (id, spans) in dict.iter() {
+            let id: String = id
+                .extract()
+                .map_err(|_| PyTypeError::new_err("uem keys must be session ids (str)"))?;
+            let spans = spans
+                .try_iter()?
+                .map(|pair| {
+                    let pair = pair?;
+                    let not_pair = || {
+                        PyTypeError::new_err(format!(
+                            "uem of session `{id}` must be a list of (begin, end) pairs \
+                             (tuple or list of length 2)"
+                        ))
+                    };
+                    // 文字列も sequence なので、組として受けない
+                    if pair.is_instance_of::<PyString>() {
+                        return Err(not_pair());
+                    }
+                    let seq = pair.cast::<PySequence>().map_err(|_| not_pair())?;
+                    if seq.len()? != 2 {
+                        return Err(not_pair());
+                    }
+                    Ok(Span {
+                        start: to_time(&seq.get_item(0)?)?,
+                        end: to_time(&seq.get_item(1)?)?,
+                    })
+                })
+                .collect::<PyResult<Vec<_>>>()?;
+            sessions.insert(id, spans);
+        }
+        return Uem::new(sessions).map_err(to_py_err);
+    }
+    if let Ok(path) = obj.extract::<PathBuf>() {
+        return py.detach(|| Uem::read(&path)).map_err(to_py_err);
+    }
+    Err(PyTypeError::new_err(format!(
+        "expected a path or dict[str, list[tuple[float, float]]] for uem, got {}",
+        obj.get_type().name()?
+    )))
+}
+
+/// 秒の数値か数値の文字列を時刻にする。
+fn to_time(obj: &Bound<'_, PyAny>) -> PyResult<Time> {
+    if obj.is_instance_of::<PyBool>() {
+        return Err(PyTypeError::new_err("uem times must be numbers, not bool"));
+    }
+    if let Ok(text) = obj.cast::<PyString>() {
+        return uem::parse_time(text.to_str()?).map_err(to_py_err);
+    }
+    let secs: f64 = obj.extract().map_err(|_| {
+        PyTypeError::new_err(format!(
+            "uem times must be numbers or numeric strings, got {}",
+            obj.get_type()
+                .name()
+                .map_or_else(|_| "?".into(), |n| n.to_string())
+        ))
+    })?;
+    uem::time_from_secs(secs).map_err(to_py_err)
 }
 
 /// SegLST と同じ形の JSON を、警告の無い読み込み結果にする。

@@ -2,8 +2,10 @@
 
 use super::{DerScore, Metric, Requirements, SessionContext, SessionScore};
 use crate::assign::hungarian;
+use crate::io::validate::Warning;
 use crate::model::{Segment, Span, Time};
 use crate::timeline::{self, Exclusion};
+use crate::uem::Uem;
 use crate::{Error, Result};
 
 /// ref で発話が重なる時間の扱い。
@@ -44,12 +46,16 @@ impl DerOverlap {
 
 /// DER。話者の対応は、重なった時間の合計が最大になる 1 対 1 の対応（pyannote.metrics と同じ）。
 /// 同じ話者の発話どうしの重なりは、発話の数だけ数える（pyannote.metrics と同じ）。
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+///
+/// UEM が無いとき、または UEM に無い session は、ref と hyp の発話がある範囲の全体を採点する。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct Der {
     /// collar の全幅。ref の発話の境界を中心に、この幅を採点から外す（前後に半分ずつ）
     pub collar_width: Time,
     /// ref で発話が重なる時間の扱い
     pub overlap: DerOverlap,
+    /// 評価区間。`Some` なら、UEM にある session はその区間だけを採点する
+    pub uem: Option<Uem>,
 }
 
 impl Der {
@@ -69,7 +75,17 @@ impl Der {
         Ok(Self {
             collar_width,
             overlap,
+            uem: None,
         })
+    }
+
+    /// 評価区間を付ける。
+    #[must_use]
+    pub fn with_uem(self, uem: Uem) -> Self {
+        Self {
+            uem: Some(uem),
+            ..self
+        }
     }
 
     /// collar の片側の幅。全幅の半分をマイクロ秒に切り捨てる。
@@ -93,10 +109,15 @@ impl Metric for Der {
 
     fn signature(&self) -> String {
         format!(
-            "DER | collar={}s(±{}s) | overlap={} | tmolus {}",
+            "DER | collar={}s(±{}s) | overlap={} | uem={} | tmolus {}",
             seconds(self.collar_width),
             seconds(self.collar_half()),
             self.overlap.name(),
+            if self.uem.is_some() {
+                "given"
+            } else {
+                "extent"
+            },
             env!("CARGO_PKG_VERSION")
         )
     }
@@ -107,6 +128,7 @@ impl Metric for Der {
         let exclusion = Exclusion {
             collar_half: self.collar_half(),
             skip_overlap: self.overlap == DerOverlap::Exclude,
+            uem: self.uem.as_ref().and_then(|u| u.get(ctx.session_id)),
         };
         let o = timeline::class_overlap(&reference, &hypothesis, exclusion)?;
 
@@ -138,6 +160,25 @@ impl Metric for Der {
             confusion: Time::from_micros(confusion),
             total: o.reference_time,
         }))
+    }
+
+    fn session_warnings(&self, session_ids: &[&str]) -> Vec<Warning> {
+        let Some(uem) = &self.uem else {
+            return Vec::new();
+        };
+        let not_in_ref = uem
+            .session_ids()
+            .filter(|id| !session_ids.contains(id))
+            .map(|id| Warning::UemSessionNotInRef {
+                session_id: id.to_owned(),
+            });
+        let missing = session_ids
+            .iter()
+            .filter(|id| uem.get(id).is_none())
+            .map(|id| Warning::MissingUemSession {
+                session_id: (*id).to_owned(),
+            });
+        not_in_ref.chain(missing).collect()
     }
 }
 
@@ -321,12 +362,77 @@ mod tests {
         assert_eq!(secs(d.miss), 0.0);
     }
 
+    fn uem(text: &str) -> Uem {
+        Uem::parse(text).unwrap()
+    }
+
+    #[test]
+    fn uem_cuts_utterances_at_its_edges() {
+        // DD 5.6 の例を 5〜15 秒だけ採点する。A は 5〜10 秒、B は 10〜15 秒、X は 5〜12 秒、Y は 12〜15 秒が残る
+        let (r, h) = dd_example();
+        let der = Der::default().with_uem(uem("s 1 5 15"));
+        let d = score(der, &r, &h);
+        assert_eq!(secs(d.total), 10.0);
+        assert_eq!(secs(d.confusion), 2.0);
+        assert_eq!(secs(d.miss), 0.0);
+        assert_eq!(secs(d.false_alarm), 0.0);
+        // 18〜20 秒の miss は UEM の外なので数えない。hyp の外れも UEM の外は false alarm にしない
+        let d = score(
+            Der::default().with_uem(uem("s 1 9 11")),
+            &r,
+            &[seg("X", 0.0, 30.0)],
+        );
+        assert_eq!(secs(d.total), 2.0);
+        assert_eq!(secs(d.confusion), 1.0);
+        assert_eq!(secs(d.false_alarm), 0.0);
+    }
+
+    #[test]
+    fn uem_with_several_intervals_and_collar() {
+        let (r, h) = dd_example();
+        // collar は UEM の中でも外す。0〜2 秒は 0〜0.25 秒が collar、19〜20 秒は 19.75〜20 秒が collar
+        let der = Der::new(0.5, DerOverlap::Include)
+            .unwrap()
+            .with_uem(uem("s 1 19 20
+s 1 0 2"));
+        let d = score(der, &r, &h);
+        assert_eq!(secs(d.total), 2.5);
+        assert_eq!(secs(d.miss), 0.75);
+        assert_eq!(secs(d.confusion), 0.0);
+    }
+
+    #[test]
+    fn session_not_in_uem_is_scored_over_extent() {
+        let (r, h) = dd_example();
+        let der = Der::default().with_uem(uem("other 1 0 5"));
+        let d = score(der.clone(), &r, &h);
+        assert_eq!(d, score(Der::default(), &r, &h));
+        assert_eq!(
+            der.session_warnings(&["s"]),
+            [
+                Warning::UemSessionNotInRef {
+                    session_id: "other".into()
+                },
+                Warning::MissingUemSession {
+                    session_id: "s".into()
+                },
+            ]
+        );
+        assert!(Der::default().session_warnings(&["s"]).is_empty());
+    }
+
     #[test]
     fn signature_shows_full_and_half_width() {
         let der = Der::new(0.5, DerOverlap::Include).unwrap();
         assert!(
             der.signature()
-                .starts_with("DER | collar=0.50s(±0.25s) | overlap=include | tmolus ")
+                .starts_with("DER | collar=0.50s(±0.25s) | overlap=include | uem=extent | tmolus ")
+        );
+        assert!(
+            Der::default()
+                .with_uem(uem("s 1 0 1"))
+                .signature()
+                .contains("| uem=given |")
         );
         let der = Der::new(0.125, DerOverlap::Exclude).unwrap();
         assert!(

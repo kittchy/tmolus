@@ -12,7 +12,7 @@ fn is_sep(c: char) -> bool {
 
 /// error の文面に出す位置。file 名があれば行番号の前に付ける。
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Source<'a>(pub Option<&'a str>);
+pub(crate) struct Source<'a>(pub Option<&'a str>);
 
 impl Source<'_> {
     /// `line` 行目（1 から数える）の error を作る。
@@ -25,7 +25,7 @@ impl Source<'_> {
 }
 
 /// 読む対象の行を、1 から数えた行番号と組にして返す。空行と、`;` か `#` で始まる注記の行は飛ばす。
-pub(super) fn records(text: &str) -> impl Iterator<Item = (usize, &str)> {
+pub(crate) fn records(text: &str) -> impl Iterator<Item = (usize, &str)> {
     text.lines().enumerate().filter_map(|(i, line)| {
         let head = line.trim_start_matches(is_sep);
         let skip = head.trim().is_empty() || head.starts_with(';') || head.starts_with('#');
@@ -34,7 +34,7 @@ pub(super) fn records(text: &str) -> impl Iterator<Item = (usize, &str)> {
 }
 
 /// 行を列に分ける。
-pub(super) fn fields(line: &str) -> Vec<&str> {
+pub(crate) fn fields(line: &str) -> Vec<&str> {
     line.split(is_sep).filter(|f| !f.is_empty()).collect()
 }
 
@@ -52,7 +52,7 @@ pub(super) fn split_head(line: &str, n: usize) -> (Vec<&str>, &str) {
 }
 
 /// 秒の列を時刻にする。`12`、`12.345`、`1.2e1` を受け、マイクロ秒に丸める。
-pub(super) fn seconds(value: &str, column: &str, src: Source<'_>, line: usize) -> Result<Time> {
+pub(crate) fn seconds(value: &str, column: &str, src: Source<'_>, line: usize) -> Result<Time> {
     value
         .parse::<f64>()
         .ok()

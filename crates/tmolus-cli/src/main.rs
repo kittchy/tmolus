@@ -154,6 +154,8 @@ fn warning_message(w: &Warning, with_side: bool) -> String {
              consider cp metrics",
             prefix(*side)
         ),
+        // ref と hyp を区別しない警告なので、core の文言をそのまま使う
+        Warning::UemSessionNotInRef { .. } | Warning::MissingUemSession { .. } => w.to_string(),
         Warning::StmLabelLines {
             file,
             count,
