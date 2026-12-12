@@ -12,7 +12,7 @@ pub(super) fn parse(text: &str) -> Result<Vec<Segment>> {
         .map(|(i, line)| {
             let value = serde_json::from_str(line)
                 .map_err(|e| Error::Format(format!("line {}: invalid JSON: {e}", i + 1)))?;
-            segment::from_value(value, i + 1)
+            segment::from_value(value, &format!("line {}", i + 1))
         })
         .collect()
 }
@@ -40,7 +40,7 @@ mod tests {
     #[test]
     fn error_names_the_line() {
         let text = "{\"session_id\": \"a\"}\n{\"words\": \"x\"}\n";
-        assert!(matches!(parse(text), Err(Error::Format(m)) if m.starts_with("segment 2:")));
+        assert!(matches!(parse(text), Err(Error::Format(m)) if m.starts_with("line 2:")));
         assert!(matches!(parse("{\n"), Err(Error::Format(m)) if m.starts_with("line 1:")));
     }
 }

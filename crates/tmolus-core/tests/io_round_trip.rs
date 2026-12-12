@@ -36,6 +36,8 @@ fn check(name: &str, format: Format) {
     let segments = io::read(&path).unwrap();
     let written = io::to_string(&segments, format).unwrap();
     assert_eq!(as_values(&written, format), as_values(&original, format));
+    // 未知の key は元の file の順で書き戻す
+    assert!(written.contains(r#""segment_id":"u1","audio_path":"mtg-001.wav","meta""#));
     // 2 回目以降は文字列まで一致する
     let again = io::to_string(&io::parse(&written, format).unwrap(), format).unwrap();
     assert_eq!(again, written);

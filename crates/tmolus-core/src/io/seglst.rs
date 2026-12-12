@@ -6,7 +6,7 @@ use super::segment;
 use crate::model::Segment;
 use crate::{Error, Result};
 
-/// SegLST の文字列を読む。
+/// SegLST の文字列を読む。error の `segment N` は 0 から数えた配列の番号。
 pub(super) fn parse(text: &str) -> Result<Vec<Segment>> {
     let value: Value =
         serde_json::from_str(text).map_err(|e| Error::Format(format!("invalid JSON: {e}")))?;
@@ -16,7 +16,7 @@ pub(super) fn parse(text: &str) -> Result<Vec<Segment>> {
     items
         .into_iter()
         .enumerate()
-        .map(|(i, v)| segment::from_value(v, i))
+        .map(|(i, v)| segment::from_value(v, &format!("segment {i}")))
         .collect()
 }
 

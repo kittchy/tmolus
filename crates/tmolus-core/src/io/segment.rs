@@ -7,32 +7,32 @@ use serde_json::{Map, Value};
 use crate::model::{LabelValue, Segment, Time};
 use crate::{Error, Result};
 
-/// JSON の値を segment にする。`index` は error の文面に出す segment の番号。
-pub(super) fn from_value(value: Value, index: usize) -> Result<Segment> {
+/// JSON の値を segment にする。`at` は error の文面に出す位置（`segment 0` や `line 1`）。
+pub(super) fn from_value(value: Value, at: &str) -> Result<Segment> {
     let Value::Object(mut obj) = value else {
-        return Err(err(index, "segment must be an object"));
+        return Err(err(at, "segment must be an object"));
     };
-    let session_id = take_string(&mut obj, "session_id", index)?
-        .ok_or_else(|| err(index, "missing key `session_id`"))?;
-    let speaker = take_string(&mut obj, "speaker", index)?;
-    let start_time = take_time(&mut obj, "start_time", index)?;
-    let end_time = take_time(&mut obj, "end_time", index)?;
-    let words = match obj.remove("words") {
+    let session_id = take_string(&mut obj, "session_id", at)?
+        .ok_or_else(|| err(at, "missing key `session_id`"))?;
+    let speaker = take_string(&mut obj, "speaker", at)?;
+    let start_time = take_time(&mut obj, "start_time", at)?;
+    let end_time = take_time(&mut obj, "end_time", at)?;
+    let words = match obj.shift_remove("words") {
         None => None,
         Some(Value::String(s)) => Some(s),
         // 単語ごとの時刻つきの list は、tcp 系の段階で対応する（DD の U13）
         Some(Value::Array(_)) => {
-            return Err(err(index, "`words` as a list is not supported yet"));
+            return Err(err(at, "`words` as a list is not supported yet"));
         }
-        Some(_) => return Err(err(index, "`words` must be a string")),
+        Some(_) => return Err(err(at, "`words` must be a string")),
     };
-    let labels = match obj.remove("labels") {
+    let labels = match obj.shift_remove("labels") {
         None => BTreeMap::new(),
         Some(Value::Object(map)) => map
             .into_iter()
-            .map(|(k, v)| Ok((k.clone(), to_label(v, &k, index)?)))
+            .map(|(k, v)| Ok((k.clone(), to_label(v, &k, at)?)))
             .collect::<Result<_>>()?,
-        Some(_) => return Err(err(index, "`labels` must be an object")),
+        Some(_) => return Err(err(at, "`labels` must be an object")),
     };
     Ok(Segment {
         session_id,
@@ -75,27 +75,28 @@ pub(super) fn to_value(segment: &Segment) -> Value {
     Value::Object(obj)
 }
 
-fn take_string(obj: &mut Map<String, Value>, key: &str, index: usize) -> Result<Option<String>> {
-    match obj.remove(key) {
+fn take_string(obj: &mut Map<String, Value>, key: &str, at: &str) -> Result<Option<String>> {
+    match obj.shift_remove(key) {
         None => Ok(None),
         Some(Value::String(s)) => Ok(Some(s)),
-        Some(_) => Err(err(index, &format!("`{key}` must be a string"))),
+        Some(_) => Err(err(at, &format!("`{key}` must be a string"))),
     }
 }
 
-fn take_time(obj: &mut Map<String, Value>, key: &str, index: usize) -> Result<Option<Time>> {
-    match obj.remove(key) {
+fn take_time(obj: &mut Map<String, Value>, key: &str, at: &str) -> Result<Option<Time>> {
+    match obj.shift_remove(key) {
         None => Ok(None),
         Some(Value::Number(n)) => n
             .as_f64()
+            .filter(|secs| *secs >= 0.0)
             .and_then(Time::from_secs_f64)
             .map(Some)
-            .ok_or_else(|| err(index, &format!("`{key}` is out of range"))),
-        Some(_) => Err(err(index, &format!("`{key}` must be a number of seconds"))),
+            .ok_or_else(|| err(at, &format!("`{key}` must be 0 or more and in range"))),
+        Some(_) => Err(err(at, &format!("`{key}` must be a number of seconds"))),
     }
 }
 
-fn to_label(value: Value, key: &str, index: usize) -> Result<LabelValue> {
+fn to_label(value: Value, key: &str, at: &str) -> Result<LabelValue> {
     match value {
         Value::String(s) => Ok(LabelValue::String(s)),
         Value::Bool(b) => Ok(LabelValue::Bool(b)),
@@ -104,15 +105,12 @@ fn to_label(value: Value, key: &str, index: usize) -> Result<LabelValue> {
             .into_iter()
             .map(|v| match v {
                 Value::String(s) => Ok(s),
-                _ => Err(err(
-                    index,
-                    &format!("label `{key}` must be a list of strings"),
-                )),
+                _ => Err(err(at, &format!("label `{key}` must be a list of strings"))),
             })
             .collect::<Result<_>>()
             .map(LabelValue::List),
         _ => Err(err(
-            index,
+            at,
             &format!("label `{key}` must be a string, a list of strings, a bool or a number"),
         )),
     }
@@ -127,8 +125,8 @@ fn from_label(value: &LabelValue) -> Value {
     }
 }
 
-fn err(index: usize, msg: &str) -> Error {
-    Error::Format(format!("segment {index}: {msg}"))
+fn err(at: &str, msg: &str) -> Error {
+    Error::Format(format!("{at}: {msg}"))
 }
 
 #[cfg(test)]
@@ -148,7 +146,7 @@ mod tests {
                            "filler": true, "score": 3},
                 "audio_path": "a.wav"
             }),
-            0,
+            "segment 0",
         )
         .unwrap();
         assert_eq!(seg.session_id, "mtg-001");
@@ -168,7 +166,7 @@ mod tests {
 
     #[test]
     fn optional_keys_may_be_missing() {
-        let seg = from_value(json!({"session_id": "s"}), 0).unwrap();
+        let seg = from_value(json!({"session_id": "s"}), "segment 0").unwrap();
         assert_eq!(seg.speaker, None);
         assert_eq!(seg.start_time, None);
         assert_eq!(seg.words, None);
@@ -185,6 +183,7 @@ mod tests {
             json!({"session_id": "s", "speaker": null}),
             json!({"session_id": "s", "start_time": "1.0"}),
             json!({"session_id": "s", "end_time": 1e300}),
+            json!({"session_id": "s", "start_time": -1.0}),
             json!({"session_id": "s", "words": ["a", "b"]}),
             json!({"session_id": "s", "labels": []}),
             json!({"session_id": "s", "labels": {"a": null}}),
@@ -192,7 +191,7 @@ mod tests {
         ];
         for case in cases {
             assert!(
-                matches!(from_value(case.clone(), 3), Err(Error::Format(m)) if m.starts_with("segment 3:")),
+                matches!(from_value(case.clone(), "line 3"), Err(Error::Format(m)) if m.starts_with("line 3:")),
                 "{case}"
             );
         }

@@ -73,7 +73,8 @@ pub fn read(path: impl AsRef<Path>) -> Result<Vec<Segment>> {
     let format = Format::from_path(path)?;
     let text = fs::read_to_string(path)
         .map_err(|e| Error::Format(format!("cannot read {}: {e}", path.display())))?;
-    parse(&text, format)
+    // Windows の editor が付ける BOM は serde_json が受け付けないので外す
+    parse(text.strip_prefix('\u{feff}').unwrap_or(&text), format)
 }
 
 /// file に書く。形式は拡張子で決める。
@@ -129,6 +130,16 @@ mod tests {
             write(&path, &segments).unwrap();
             assert_eq!(read(&path).unwrap(), segments, "{name}");
         }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn bom_is_ignored() {
+        let dir = std::env::temp_dir().join(format!("tmolus-bom-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.jsonl");
+        fs::write(&path, "\u{feff}{\"session_id\": \"s\"}\n").unwrap();
+        assert_eq!(read(&path).unwrap()[0].session_id, "s");
         fs::remove_dir_all(&dir).unwrap();
     }
 }

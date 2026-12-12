@@ -33,14 +33,17 @@ pub enum Warning {
 /// session は error にする。同じ話者の発話の重なりは警告として返す。
 pub fn validate(segments: &[Segment]) -> Result<Vec<Warning>> {
     for (i, seg) in segments.iter().enumerate() {
-        if let (Some(start), Some(end)) = (seg.start_time, seg.end_time)
-            && end < start
-        {
-            return Err(Error::Format(format!(
-                "segment {i}: end_time {} is before start_time {}",
-                end.as_secs_f64(),
-                start.as_secs_f64()
-            )));
+        // let chain は rust-version の 1.85 で使えないので match で書く
+        match (seg.start_time, seg.end_time) {
+            (Some(start), Some(end)) if end < start => {
+                return Err(Error::Format(format!(
+                    "segment {i} (0-based, session `{}`): end_time {} is before start_time {}",
+                    seg.session_id,
+                    end.as_secs_f64(),
+                    start.as_secs_f64()
+                )));
+            }
+            _ => {}
         }
     }
 
@@ -104,11 +107,12 @@ pub fn check_sessions(reference: &[Segment], hypothesis: &[Segment]) -> Result<V
 /// 区間の長さの合計から、区間が覆う時間の合計を引く。重なりが無ければ 0。
 fn overlap(mut spans: Vec<(Time, Time)>) -> Time {
     spans.sort();
-    let mut total = 0i64;
-    let mut covered = 0i64;
-    let mut cur: Option<(i64, i64)> = None;
+    // 長い区間の和が i64 を超えないよう i128 で数える
+    let mut total = 0i128;
+    let mut covered = 0i128;
+    let mut cur: Option<(i128, i128)> = None;
     for (start, end) in spans {
-        let (start, end) = (start.as_micros(), end.as_micros());
+        let (start, end) = (i128::from(start.as_micros()), i128::from(end.as_micros()));
         total += end - start;
         cur = match cur {
             Some((s, e)) if start <= e => Some((s, e.max(end))),
@@ -122,7 +126,7 @@ fn overlap(mut spans: Vec<(Time, Time)>) -> Time {
     if let Some((s, e)) = cur {
         covered += e - s;
     }
-    Time::from_micros(total - covered)
+    Time::from_micros(i64::try_from(total - covered).unwrap_or(i64::MAX))
 }
 
 #[cfg(test)]
