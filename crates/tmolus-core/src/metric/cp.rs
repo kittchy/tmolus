@@ -5,11 +5,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::error_rate::{order, text_signature};
 use super::{Metric, Requirements, SessionContext, SessionScore, TextScore};
-use crate::Result;
 use crate::align;
 use crate::assign::{Assignment, hungarian};
 use crate::model::{Counts, Segment};
 use crate::text::{CerSpace, Normalizer, Tokenizer, Vocab, tokenize};
+use crate::{Error, Result};
 
 /// cpWER または cpCER。どちらになるかは tokenizer で決まる。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -37,19 +37,24 @@ impl CpErrorRate {
         }
     }
 
-    /// 話者ごとに発話を `start_time` の順につなぎ、token の id の列にする。話者の名前の順に並ぶ。
+    /// 話者ごとに発話をつなぎ、token の id の列にする。話者の名前の順に並ぶ。
+    ///
+    /// 発話の順は session 全体で 1 度だけ決める。1 つでも `start_time` が無ければ、
+    /// どの話者も入力の順のまま、そうでなければ `start_time` の順につなぐ。
     fn streams(&self, segments: &[Segment], vocab: &mut Vocab) -> Result<Vec<(String, Vec<u32>)>> {
+        let (ordered, _) = order(segments);
         let mut by_speaker: BTreeMap<&str, Vec<Segment>> = BTreeMap::new();
-        for seg in segments {
-            // speaker は Requirements で確かめ済み
-            let speaker = seg.speaker.as_deref().unwrap_or_default();
+        for seg in &ordered {
+            let speaker = seg.speaker.as_deref().ok_or_else(|| Error::MissingKey {
+                metric: self.name().into(),
+                key: "speaker".into(),
+            })?;
             by_speaker.entry(speaker).or_default().push(seg.clone());
         }
         by_speaker
             .into_iter()
             .map(|(speaker, segs)| {
-                let (ordered, _) = order(&segs);
-                let tokens = tokenize(&ordered, self.normalizer, self.tokenizer, vocab)?;
+                let tokens = tokenize(&segs, self.normalizer, self.tokenizer, vocab)?;
                 Ok((
                     speaker.to_owned(),
                     tokens.into_iter().map(|t| t.id).collect(),
@@ -122,7 +127,14 @@ impl Metric for CpErrorRate {
     }
 }
 
-/// ref の話者 × hyp の話者のすべての組について、誤りの件数を求める。組を thread に振り分けて並列に計算する。
+/// 組ごとの計算を並列にする、ref と hyp の token 数の合計の下限。
+///
+/// session も並列に採点するので、小さい session で組まで並列にすると thread がコア数を超えて増え、
+/// 起動の手間が計算より大きくなる。1 時間の会議の CER（2〜3 万文字）くらいから並列にする。
+const PARALLEL_MIN_TOKENS: usize = 20_000;
+
+/// ref の話者 × hyp の話者のすべての組について、誤りの件数を求める。
+/// token が [`PARALLEL_MIN_TOKENS`] 以上なら、組を thread に振り分けて並列に計算する。
 fn pair_counts(
     reference: &[(String, Vec<u32>)],
     hypothesis: &[(String, Vec<u32>)],
@@ -133,9 +145,18 @@ fn pair_counts(
     }
     let total = reference.len() * cols;
     let mut flat = vec![Counts::default(); total];
-    let threads = std::thread::available_parallelism()
-        .map_or(1, |n| n.get())
-        .min(total);
+    let tokens: usize = reference
+        .iter()
+        .chain(hypothesis)
+        .map(|(_, t)| t.len())
+        .sum();
+    let threads = if tokens < PARALLEL_MIN_TOKENS {
+        1
+    } else {
+        std::thread::available_parallelism()
+            .map_or(1, |n| n.get())
+            .min(total)
+    };
     if threads <= 1 {
         for (k, c) in flat.iter_mut().enumerate() {
             *c = align::counts(&reference[k / cols].1, &hypothesis[k % cols].1);
@@ -350,6 +371,67 @@ mod tests {
             }
         );
         assert_eq!(score.counts.rate(), None);
+    }
+
+    #[test]
+    fn missing_speaker_is_an_error() {
+        let mut no_speaker = seg("A", 0.0, "a");
+        no_speaker.speaker = None;
+        let ctx = SessionContext {
+            session_id: "s",
+            reference: &[seg("A", 0.0, "a")],
+            hypothesis: &[no_speaker],
+        };
+        assert_eq!(
+            cpwer().score(&ctx),
+            Err(Error::MissingKey {
+                metric: "cpwer".into(),
+                key: "speaker".into()
+            })
+        );
+    }
+
+    #[test]
+    fn missing_start_time_keeps_input_order_for_every_speaker() {
+        // B の 1 つに start_time が無いので、A も時刻で並べ替えない
+        let mut untimed = seg("B", 9.0, "z");
+        untimed.start_time = None;
+        let reference = [seg("A", 3.0, "b"), seg("A", 0.0, "a"), untimed];
+        let hypothesis = [seg("A", 0.0, "b a"), seg("B", 0.0, "z")];
+        let score = run(&cpwer(), &reference, &hypothesis);
+        assert_eq!(score.counts.errors(), 0);
+    }
+
+    #[test]
+    fn large_session_is_scored_in_parallel() {
+        // A と y、B と x が同じ語彙を使うので、その組が選ばれる
+        let text = |n: usize, words: [&str; 3]| -> String {
+            (0..n).map(|i| words[i % 3]).collect::<Vec<_>>().join(" ")
+        };
+        let abc = ["a", "b", "c"];
+        let xyz = ["p", "q", "r"];
+        let reference = [
+            seg("A", 0.0, &text(6_000, abc)),
+            seg("B", 3.0, &text(6_000, xyz)),
+        ];
+        let hypothesis = [
+            seg("x", 0.0, &text(5_997, xyz)),
+            seg("y", 3.0, &text(6_003, abc)),
+        ];
+        let score = run(&cpwer(), &reference, &hypothesis);
+        assert_eq!(
+            score.assignment.unwrap().pairs,
+            names(&[("A", "y"), ("B", "x")])
+        );
+        assert_eq!(
+            score.counts,
+            Counts {
+                n: 12_000,
+                del: 3,
+                ins: 3,
+                ..Counts::default()
+            }
+        );
     }
 
     /// test の入力を作る、再現できる乱数（線形合同法）。
