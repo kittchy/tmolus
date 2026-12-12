@@ -128,6 +128,38 @@ def test_tcpcer_dd_example() -> None:
     assert [op["op"] for op in alignments[0].to_dict()["ops"]].count("del") == 4
 
 
+def test_word_times_are_used_by_tcp(tmp_path: Path) -> None:
+    """単語ごとの時刻を持つ ref では、推定でなく実測の区間で tcpWER を求める。"""
+    hyp = [{"session_id": "s", "speaker": "A", "start_time": 1, "end_time": 3, "words": "b"}]
+    estimated = [
+        {"session_id": "s", "speaker": "A", "start_time": 0, "end_time": 4, "words": "a b"}
+    ]
+    measured = [
+        {
+            "session_id": "s",
+            "speaker": "A",
+            "start_time": [0, "3"],
+            "end_time": [1, 4],
+            "words": ["a", "B"],
+        }
+    ]
+    by_estimate = tmolus.evaluate(estimated, hyp, metrics=["tcpwer"], collar=0.5)
+    assert by_estimate["tcpwer"].errors == 1
+    assert "timing=segment" in by_estimate["tcpwer"].signature
+    by_word = tmolus.evaluate(
+        measured, hyp, metrics=["tcpwer", "wer"], collar=0.5, normalizer=str.lower
+    )
+    assert (by_word["tcpwer"].deletions, by_word["tcpwer"].insertions) == (2, 1)
+    assert "timing=mixed" in by_word["tcpwer"].signature
+    # WER は単語をつないだ text で求める
+    assert by_word["wer"].errors == 1
+    path = tmp_path / "ref.json"
+    path.write_text(json.dumps(measured))
+    assert tmolus.load(path).to_list() == [
+        {**measured[0], "start_time": [0.0, 3.0], "end_time": [1.0, 4.0]}
+    ]
+
+
 def test_errors() -> None:
     with pytest.raises(tmolus.ConfigError):
         tmolus.evaluate(REF, HYP, metrics=["tcpcer"])

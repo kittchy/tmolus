@@ -2,3 +2,4 @@
 {"session_id": "mtg-001", "speaker": "B", "start_time": 15.1, "end_time": 17.45, "words": "資料は明日までに共有しますね"}
 {"session_id": "mtg-002", "speaker": "A", "start_time": 0, "end_time": 3.000001, "words": ""}
 {"session_id": "mtg-002", "speaker": "B", "start_time": 1.5, "end_time": 2.5}
+{"session_id": "mtg-003", "speaker": "A", "start_time": [0.5, 0.92, 1.4], "end_time": [0.9, 1.4, 2.25], "words": ["okay", "let's", "start"]}

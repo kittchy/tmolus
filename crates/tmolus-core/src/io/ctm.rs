@@ -36,7 +36,7 @@ pub(super) fn parse(input: &str, src: Source<'_>, speaker: Option<&str>) -> Resu
                 speaker: speaker.map(str::to_string),
                 start_time: Some(start),
                 end_time: Some(text::end_of(start, duration, src, line)?),
-                words: Some(word.to_string()),
+                words: Some(word.into()),
                 labels: BTreeMap::new(),
                 extra,
             })
@@ -60,7 +60,7 @@ mod tests {
         assert_eq!(a.speaker.as_deref(), Some("spk1"));
         assert_eq!(a.start_time, Some(Time::from_micros(12_300_000)));
         assert_eq!(a.end_time, Some(Time::from_micros(12_710_000)));
-        assert_eq!(a.words.as_deref(), Some("okay"));
+        assert_eq!(a.words, Some("okay".into()));
         assert_eq!(a.extra["channel"], "1");
         assert_eq!(a.extra["confidence"], "0.93");
         assert!(!segments[1].extra.contains_key("confidence"));

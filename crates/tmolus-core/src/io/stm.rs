@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use serde_json::Map;
 
 use super::text::{self, Source};
-use crate::model::Segment;
+use crate::model::{Segment, Words};
 use crate::{Error, Result};
 
 /// transcript の先頭に label（`<o,f0,male>` の形）がある行の数と、最初の行番号。
@@ -39,7 +39,7 @@ pub(super) fn parse(input: &str, src: Source<'_>) -> Result<(Vec<Segment>, Label
                 speaker: Some((*speaker).to_string()),
                 start_time: Some(text::seconds(begin, "begin", src, line)?),
                 end_time: Some(text::seconds(end, "end", src, line)?),
-                words: Some(transcript.to_string()),
+                words: Some(transcript.into()),
                 labels: BTreeMap::new(),
                 extra,
             })
@@ -67,7 +67,7 @@ pub(super) fn to_string(segments: &[Segment]) -> Result<String> {
         let channel = text::channel(seg, i)?;
         let speaker = text::required_speaker(seg, i)?;
         let (start, end) = text::required_span(seg, i)?;
-        let words = seg.words.as_deref().unwrap_or("");
+        let words = seg.words.as_ref().map(Words::text).unwrap_or_default();
         if words.contains(['\n', '\r']) {
             return Err(Error::Format(format!(
                 "segment {i}: `words` must not contain a line break"
@@ -82,7 +82,7 @@ pub(super) fn to_string(segments: &[Segment]) -> Result<String> {
         );
         if !words.is_empty() {
             out.push(' ');
-            out.push_str(words);
+            out.push_str(&words);
         }
         out.push('\n');
     }
@@ -107,10 +107,10 @@ mod tests {
         assert_eq!(a.speaker.as_deref(), Some("A"));
         assert_eq!(a.start_time, Some(Time::from_micros(12_300_000)));
         assert_eq!(a.end_time, Some(Time::from_micros(15_820_000)));
-        assert_eq!(a.words.as_deref(), Some("okay  let's start"));
+        assert_eq!(a.words, Some("okay  let's start".into()));
         assert_eq!(a.extra["channel"], "1");
         // transcript が無い行は空文字列
-        assert_eq!(segments[1].words.as_deref(), Some(""));
+        assert_eq!(segments[1].words, Some("".into()));
         assert_eq!(segments[1].extra["channel"], "2");
     }
 
@@ -118,7 +118,7 @@ mod tests {
     fn label_column_is_part_of_transcript_and_counted() {
         let input = "s 1 A 0 1 <unk> a\ns 1 A 1 2 <o,f0,male> hello\ns 1 A 2 3 <O,F,00>\n";
         let (segments, labels) = parse(input, Source(None)).unwrap();
-        assert_eq!(segments[1].words.as_deref(), Some("<o,f0,male> hello"));
+        assert_eq!(segments[1].words, Some("<o,f0,male> hello".into()));
         assert_eq!(
             labels,
             LabelLines {

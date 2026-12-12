@@ -10,7 +10,7 @@ use super::{Metric, Requirements, SessionContext, SessionScore, Stream, TextScor
 use crate::align::SessionAlignment;
 use crate::align::time_constrained::{self, Instant, TimedToken};
 use crate::io::validate::Side;
-use crate::model::{Counts, Segment, Time};
+use crate::model::{Counts, Segment, Time, Words};
 use crate::text::{CerSpace, Normalizer, Tokenizer, Vocab};
 use crate::{Error, Result};
 
@@ -114,7 +114,10 @@ impl TcpErrorRate {
             .collect()
     }
 
-    /// token の時刻を推定する。token は発話ごとにまとまって並んでいる。
+    /// token の時刻を決める。token は発話ごと、単語ごとにまとまって並んでいる。
+    ///
+    /// 単語ごとの時刻を持つ発話は、単語の区間をその単語の token で分ける。
+    /// それ以外の発話は、発話の区間を token で分ける。
     fn timed(
         &self,
         session_id: &str,
@@ -128,20 +131,21 @@ impl TcpErrorRate {
             .iter()
             .map(|&id| vocab.get(id).map_or(0, |s| s.chars().count() as u64))
             .collect();
+        let key = |i: usize| (stream.at[i].segment, stream.words[i]);
         let mut tokens = Vec::with_capacity(stream.ids.len());
         let mut begin = 0;
         while begin < stream.ids.len() {
-            // 同じ発話の token は続いて並ぶ。chars・at・ids は同じ長さで、begin < end <= その長さなので添字は範囲内
-            let segment = stream.at[begin].segment;
+            // 同じ発話の同じ単語の token は続いて並ぶ。chars・at・words・ids は同じ長さで、
+            // begin < end <= その長さなので添字は範囲内
+            let (segment, word) = key(begin);
             let end = begin
-                + stream.at[begin..]
-                    .iter()
-                    .take_while(|at| at.segment == segment)
+                + (begin..stream.ids.len())
+                    .take_while(|&i| key(i) == (segment, word))
                     .count();
             let seg = segments
                 .get(segment as usize)
                 .ok_or_else(|| Error::Config(format!("segment {segment} does not exist")))?;
-            let (start_time, end_time) = self.segment_span(session_id, segment, seg, side)?;
+            let (start_time, end_time) = self.span(session_id, segment, seg, word, side)?;
             let lengths = &chars[begin..end];
             let total: u64 = lengths.iter().sum();
             if total > MAX_CHARS {
@@ -150,35 +154,53 @@ impl TcpErrorRate {
                     side_name(side)
                 )));
             }
+            let mode = match (side, word) {
+                (Side::Reference, _) => Spread::Interval,
+                (Side::Hypothesis, None) => Spread::Point(self.collar),
+                (Side::Hypothesis, Some(_)) => Spread::Widened(self.collar),
+            };
             tokens.extend(estimate(
                 start_time,
                 end_time,
                 lengths,
                 &stream.ids[begin..end],
-                match side {
-                    Side::Reference => None,
-                    Side::Hypothesis => Some(self.collar),
-                },
+                mode,
             ));
             begin = end;
         }
         Ok(tokens)
     }
 
-    /// 発話の始まりと終わりを、範囲を確かめて返す。
-    fn segment_span(
+    /// token を分ける区間を、範囲を確かめて返す。`word` が `Some` なら単語の区間、`None` なら発話の区間。
+    fn span(
         &self,
         session_id: &str,
         index: u32,
         seg: &Segment,
+        word: Option<u32>,
         side: Side,
     ) -> Result<(i64, i64)> {
         let missing = |key: &str| Error::MissingKey {
             metric: self.name().into(),
             key: key.into(),
         };
-        let start = seg.start_time.ok_or_else(|| missing("start_time"))?;
-        let end = seg.end_time.ok_or_else(|| missing("end_time"))?;
+        let (start, end) = match (word, &seg.words) {
+            (None, _) => (
+                seg.start_time.ok_or_else(|| missing("start_time"))?,
+                seg.end_time.ok_or_else(|| missing("end_time"))?,
+            ),
+            (Some(w), Some(Words::Timed(words))) => {
+                let span = words.get(w as usize).map(|w| w.span).ok_or_else(|| {
+                    Error::Config(format!("word {w} of segment {index} does not exist"))
+                })?;
+                (span.start, span.end)
+            }
+            (Some(_), _) => {
+                return Err(Error::Config(format!(
+                    "segment {index} does not have word-level times"
+                )));
+            }
+        };
         let range = -MAX_TIME..=MAX_TIME;
         if !range.contains(&start.as_micros()) || !range.contains(&end.as_micros()) {
             return Err(Error::Format(format!(
@@ -197,18 +219,21 @@ fn side_name(side: Side) -> &'static str {
     }
 }
 
-/// 1 つの発話の token の時刻を、文字数に比例して推定する。
+/// 区間を token に分けたあと、各 token の時刻をどう作るか。
+#[derive(Debug, Clone, Copy)]
+enum Spread {
+    /// 分けた区間をそのまま使う（ref）
+    Interval,
+    /// 分けた区間の中心の点を、前後に collar だけ広げる（発話の時刻だけを持つ hyp）
+    Point(Time),
+    /// 分けた区間を、前後に collar だけ広げる（単語の時刻を持つ hyp）
+    Widened(Time),
+}
+
+/// 1 つの区間の token の時刻を、区間を文字数に比例して分けて決める。
 ///
-/// `collar` が `None` なら（ref）、分けた区間をそのまま返す。
-/// `Some` なら（hyp）、分けた区間の中心の点を前後に collar だけ広げる。
-/// 時刻は `MAX_TIME` 以下、文字数の合計は `MAX_CHARS` 以下なので、分子は 2^95 未満、分母は 2^32 以下になる。
-fn estimate(
-    start: i64,
-    end: i64,
-    lengths: &[u64],
-    ids: &[u32],
-    collar: Option<Time>,
-) -> Vec<TimedToken> {
+/// 時刻と collar は `MAX_TIME` 以下、文字数の合計は `MAX_CHARS` 以下なので、分子は 2^95 未満、分母は 2^32 以下になる。
+fn estimate(start: i64, end: i64, lengths: &[u64], ids: &[u32], spread: Spread) -> Vec<TimedToken> {
     let (start, duration) = (i128::from(start), i128::from(end) - i128::from(start));
     let total: i128 = lengths.iter().map(|&l| i128::from(l)).sum::<i128>().max(1);
     let mut before = 0i128;
@@ -216,13 +241,13 @@ fn estimate(
         .zip(lengths)
         .map(|(&id, &len)| {
             let after = before + i128::from(len);
-            let token = match collar {
-                None => TimedToken {
+            let token = match spread {
+                Spread::Interval => TimedToken {
                     id,
                     start: Instant::new(start * total + duration * before, total),
                     end: Instant::new(start * total + duration * after, total),
                 },
-                Some(collar) => {
+                Spread::Point(collar) => {
                     let den = 2 * total;
                     let center = start * den + duration * (before + after);
                     let width = i128::from(collar.as_micros()) * den;
@@ -232,11 +257,38 @@ fn estimate(
                         end: Instant::new(center + width, den),
                     }
                 }
+                Spread::Widened(collar) => {
+                    let width = i128::from(collar.as_micros()) * total;
+                    TimedToken {
+                        id,
+                        start: Instant::new(start * total + duration * before - width, total),
+                        end: Instant::new(start * total + duration * after + width, total),
+                    }
+                }
             };
             before = after;
             token
         })
         .collect()
+}
+
+/// 単語ごとの時刻を使うかを、`words` を持つ segment について調べ、signature の値にする。
+///
+/// どれも持たなければ `segment`、すべて持てば `word`、一部だけなら `mixed`。
+fn timing<'a>(segments: impl IntoIterator<Item = &'a Segment>) -> &'static str {
+    let (mut timed, mut text) = (false, false);
+    for words in segments.into_iter().filter_map(|s| s.words.as_ref()) {
+        if words.is_timed() {
+            timed = true;
+        } else {
+            text = true;
+        }
+    }
+    match (timed, text) {
+        (true, false) => "word",
+        (true, true) => "mixed",
+        (false, _) => "segment",
+    }
 }
 
 /// collar が渡されたのに、選んだ指標に tcp 系が無ければ error を返す。
@@ -293,7 +345,21 @@ impl Metric for TcpErrorRate {
     }
 
     fn signature(&self) -> String {
-        text_signature("tcp", self.normalizer, self.tokenizer, Some(self.collar))
+        text_signature(
+            "tcp",
+            self.normalizer,
+            self.tokenizer,
+            Some((self.collar, "segment")),
+        )
+    }
+
+    fn signature_for(&self, reference: &[Segment], hypothesis: &[Segment]) -> String {
+        text_signature(
+            "tcp",
+            self.normalizer,
+            self.tokenizer,
+            Some((self.collar, timing(reference.iter().chain(hypothesis)))),
+        )
     }
 
     fn score(&self, ctx: &SessionContext<'_>) -> Result<SessionScore> {
@@ -326,6 +392,7 @@ mod tests {
 
     use super::*;
     use crate::metric::CpErrorRate;
+    use crate::model::{Span, TimedWord};
 
     fn seg(speaker: &str, start: f64, end: f64, words: &str) -> Segment {
         Segment {
@@ -336,6 +403,26 @@ mod tests {
             words: Some(words.into()),
             labels: BTreeMap::new(),
             extra: serde_json::Map::new(),
+        }
+    }
+
+    /// 単語ごとの時刻を持つ発話。`words` は (単語, 始まり, 終わり) の列。
+    fn timed(speaker: &str, words: &[(&str, f64, f64)]) -> Segment {
+        let words: Vec<TimedWord> = words
+            .iter()
+            .map(|&(word, start, end)| TimedWord {
+                word: word.into(),
+                span: Span {
+                    start: Time::from_secs_f64(start).unwrap(),
+                    end: Time::from_secs_f64(end).unwrap(),
+                },
+            })
+            .collect();
+        Segment {
+            start_time: words.iter().map(|w| w.span.start).min(),
+            end_time: words.iter().map(|w| w.span.end).max(),
+            words: Some(Words::Timed(words)),
+            ..seg(speaker, 0.0, 0.0, "")
         }
     }
 
@@ -478,17 +565,130 @@ mod tests {
     }
 
     #[test]
+    fn ref_word_times_are_used_instead_of_estimates() {
+        // 推定なら ref の "b" は 2〜4 秒。実測では 3〜4 秒
+        let estimated = [seg("A", 0.0, 4.0, "a b")];
+        let measured = [timed("A", &[("a", 0.0, 1.0), ("b", 3.0, 4.0)])];
+        // hyp の "b" は 2 秒の点。collar 0.5 秒で 1.5〜2.5 秒
+        let hypothesis = [seg("A", 1.0, 3.0, "b")];
+        let by_estimate = run(&tcpwer(0.5), &estimated, &hypothesis).counts;
+        assert_eq!(by_estimate.errors(), 1);
+        let by_word = run(&tcpwer(0.5), &measured, &hypothesis).counts;
+        assert_eq!(
+            by_word,
+            Counts {
+                n: 2,
+                del: 2,
+                ins: 1,
+                ..Counts::default()
+            }
+        );
+    }
+
+    #[test]
+    fn hyp_word_interval_is_widened_by_collar() {
+        let reference = [seg("A", 6.5, 7.0, "a")];
+        // 点にすると 5.5 秒 ± 1 秒で 6.5 秒に接するだけ。区間を広げると 4〜7 秒で重なる
+        let point = [seg("A", 5.0, 6.0, "a")];
+        let interval = [timed("A", &[("a", 5.0, 6.0)])];
+        assert_eq!(run(&tcpwer(1.0), &reference, &point).counts.errors(), 2);
+        assert_eq!(run(&tcpwer(1.0), &reference, &interval).counts.errors(), 0);
+        // collar 0 でも単語の区間そのものが重なれば結べる
+        let overlapping = [timed("A", &[("a", 6.0, 6.6)])];
+        assert_eq!(
+            run(&tcpwer(0.0), &reference, &overlapping).counts.errors(),
+            0
+        );
+    }
+
+    #[test]
+    fn characters_split_each_word_interval() {
+        // ref の "ab" は 0〜2 秒なので "a" 0〜1 秒、"b" 1〜2 秒。"c" は 10〜11 秒
+        let reference = [timed("A", &[("ab", 0.0, 2.0), ("c", 10.0, 11.0)])];
+        // hyp の "b" は 1.5 秒の点 ± 0.2 秒、"c" は 10.5 秒の点 ± 0.2 秒
+        let hypothesis = [seg("A", 1.0, 2.0, "b"), seg("A", 10.0, 11.0, "c")];
+        let score = run(&tcpcer(0.2), &reference, &hypothesis).counts;
+        assert_eq!(
+            score,
+            Counts {
+                n: 3,
+                del: 1,
+                ..Counts::default()
+            }
+        );
+        // 発話の区間 0〜11 秒を 3 文字で分ける推定なら、"b" は 3.67〜7.33 秒で hyp の "b" と結べず、
+        // hyp の "b" は "a"（0〜3.67 秒）の置換になる
+        let estimated = [seg("A", 0.0, 11.0, "ab c")];
+        assert_eq!(
+            run(&tcpcer(0.2), &estimated, &hypothesis).counts,
+            Counts {
+                n: 3,
+                sub: 1,
+                del: 1,
+                ..Counts::default()
+            }
+        );
+    }
+
+    #[test]
+    fn cer_space_between_words_belongs_to_previous_word() {
+        let metric = TcpErrorRate::tcpcer(Normalizer::NONE, CerSpace::Count, Some(0.0)).unwrap();
+        // ref は "a"、" "、"b" の 3 文字。" " は "a" の区間 0〜2 秒の後ろ半分の 1〜2 秒
+        let reference = [timed("A", &[("a", 0.0, 2.0), ("b", 5.0, 6.0)])];
+        let hypothesis = [timed("A", &[("x", 1.5, 1.6)])];
+        let score = run(&metric, &reference, &hypothesis).counts;
+        assert_eq!(
+            score,
+            Counts {
+                n: 3,
+                sub: 1,
+                del: 2,
+                ..Counts::default()
+            }
+        );
+    }
+
+    #[test]
+    fn signature_shows_word_timing() {
+        let text = [seg("A", 0.0, 1.0, "a")];
+        let words = [timed("A", &[("a", 0.0, 1.0)])];
+        let no_words = [Segment {
+            words: None,
+            ..seg("A", 0.0, 1.0, "")
+        }];
+        let metric = tcpwer(5.0);
+        let timing = |r: &[Segment], h: &[Segment]| {
+            metric
+                .signature_for(r, h)
+                .split(" | ")
+                .find_map(|item| item.strip_prefix("timing="))
+                .unwrap()
+                .to_string()
+        };
+        assert_eq!(timing(&text, &text), "segment");
+        assert_eq!(timing(&words, &words), "word");
+        assert_eq!(timing(&text, &words), "mixed");
+        // words を持たない segment は数えない
+        assert_eq!(timing(&words, &no_words), "word");
+        assert_eq!(metric.signature_for(&text, &[]), metric.signature());
+    }
+
+    #[test]
     fn signature_shows_collar() {
         let version = env!("CARGO_PKG_VERSION");
         assert_eq!(
             tcpcer(5.0).signature(),
-            format!("tcpCER | tok=char | norm=none | collar=5.0s | tmolus {version}")
+            format!(
+                "tcpCER | tok=char | norm=none | collar=5.0s | timing=segment | tmolus {version}"
+            )
         );
         assert_eq!(
             TcpErrorRate::tcpwer(Normalizer::NFKC, Some(0.25))
                 .unwrap()
                 .signature(),
-            format!("tcpWER | tok=word | norm=nfkc | collar=0.25s | tmolus {version}")
+            format!(
+                "tcpWER | tok=word | norm=nfkc | collar=0.25s | timing=segment | tmolus {version}"
+            )
         );
         assert_eq!(tcpwer(1.0).name(), "tcpwer");
         assert!(tcpwer(1.0).requires().time);

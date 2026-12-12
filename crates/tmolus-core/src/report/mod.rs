@@ -96,7 +96,7 @@ pub fn evaluate(
         }
         reports.push(MetricReport {
             name: metric.name().to_owned(),
-            signature: metric.signature(),
+            signature: metric.signature_for(reference, hypothesis),
             total: total(per_session.iter().map(|(_, s)| s)),
             sessions: per_session,
         });
@@ -160,7 +160,7 @@ pub fn align(
     }
     Ok(AlignReport {
         metric: metric.name().to_owned(),
-        signature: metric.signature(),
+        signature: metric.signature_for(reference, hypothesis),
         sessions: alignments,
         warnings,
     })
