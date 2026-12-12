@@ -47,6 +47,14 @@ pub struct Report {
 ///
 /// 必要な key の確認と読み込み時の検証を先に行う。session は ref にあるものをすべて採点し、
 /// hyp に無い session は hyp を空として扱う。session をまたいで並列に計算する。
+///
+/// # Errors
+///
+/// - 指標が 1 つも無いときは [`Error::Config`]
+/// - 指標に必要な key が ref か hyp に無いときは [`Error::MissingKey`]
+/// - ref が空のとき、読み込み時の検証に通らないとき、hyp にしか無い session があるときは
+///   [`Error::Format`]
+/// - 指標の [`Metric::score`] が返した error はそのまま返す
 pub fn evaluate(
     reference: &[Segment],
     hypothesis: &[Segment],

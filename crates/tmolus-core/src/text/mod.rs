@@ -91,7 +91,10 @@ impl Vocab {
     }
 
     /// 文字列の id を返す。初めての文字列には新しい id を振る。
-    /// 異なる文字列が `u32` で数えきれないほど多いときは error を返す。
+    ///
+    /// # Errors
+    ///
+    /// 異なる文字列が `u32` で数えきれないほど多いときは [`Error::Format`] を返す。
     pub fn intern(&mut self, s: &str) -> Result<u32> {
         if let Some(&id) = self.ids.get(s) {
             return Ok(id);
@@ -122,7 +125,11 @@ impl Vocab {
 /// segment の列を token の列にする。
 ///
 /// token は segment の順に並び、元の segment の番号を持つ。`words` が無い segment は
-/// token を作らない。segment や異なる token が `u32` で数えきれないほど多いときは error を返す。
+/// token を作らない。
+///
+/// # Errors
+///
+/// segment や異なる token が `u32` で数えきれないほど多いときは [`Error::Format`] を返す。
 pub fn tokenize(
     segments: &[Segment],
     normalizer: Normalizer,

@@ -27,9 +27,12 @@ pub struct Matching {
 ///
 /// 空の相手は、行と列のうち数が少ない側にだけ、差の数だけ補う。
 /// そのため、行と列の両方が空の相手と組むことはない。
-/// 行列の形が合わないときと、有限でない費用があるときは [`Error::Config`] を返す。
 ///
 /// 合計が同じ対応が複数あるときに、どれを選ぶかは決めていない。
+///
+/// # Errors
+///
+/// 行列の形が合わないときと、有限でない費用があるときは [`Error::Config`] を返す。
 pub fn solve(cost: &[Vec<f64>], row_alone: &[f64], col_alone: &[f64]) -> Result<Matching> {
     let rows = row_alone.len();
     let cols = col_alone.len();

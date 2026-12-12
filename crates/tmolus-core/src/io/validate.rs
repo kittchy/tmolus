@@ -85,8 +85,12 @@ impl fmt::Display for Warning {
 
 /// 1 つの file の segment を検証する。
 ///
-/// `end_time` が `start_time` より前の segment と、話者が [`MAX_SPEAKERS`] を超える
-/// session は error にする。同じ話者の発話の重なりは警告として返す。
+/// 同じ話者の発話の重なりは警告として返す。
+///
+/// # Errors
+///
+/// `end_time` が `start_time` より前の segment があるときと、話者が [`MAX_SPEAKERS`] を超える
+/// session があるときは [`Error::Format`] を返す。
 pub fn validate(segments: &[Segment], side: Side) -> Result<Vec<Warning>> {
     for (i, seg) in segments.iter().enumerate() {
         // let chain は rust-version の 1.85 で使えないので match で書く
@@ -142,7 +146,11 @@ pub fn validate(segments: &[Segment], side: Side) -> Result<Vec<Warning>> {
 
 /// ref と hyp の session の過不足を確かめる。
 ///
-/// hyp にしか無い session は error にする。ref にしか無い session は警告として返す。
+/// ref にしか無い session は警告として返す。
+///
+/// # Errors
+///
+/// hyp にしか無い session があるときは [`Error::Format`] を返す。
 pub fn check_sessions(reference: &[Segment], hypothesis: &[Segment]) -> Result<Vec<Warning>> {
     let ref_ids: BTreeSet<&str> = reference.iter().map(|s| s.session_id.as_str()).collect();
     let hyp_ids: BTreeSet<&str> = hypothesis.iter().map(|s| s.session_id.as_str()).collect();
