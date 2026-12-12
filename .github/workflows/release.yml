@@ -1,0 +1,229 @@
+name: Release
+
+# v で始まる tag（例: v0.0.1）を push すると、wheel と sdist を build し、install を確かめてから PyPI に公開する。
+# PR でこの file を変えたときは、build と install の確認までを行い、公開はしない。
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: [".github/workflows/release.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check-version:
+    name: tag と Cargo.toml の版を照合する
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: 版を照合する
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::tag $TAG と Cargo.toml の版 $version が一致しません"
+            exit 1
+          fi
+
+  linux:
+    name: wheel (${{ matrix.libc }} ${{ matrix.target }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target: [x86_64, aarch64]
+        libc: [manylinux, musllinux]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.libc == 'manylinux' && 'auto' || 'musllinux_1_2' }}
+          args: --release --locked --out dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheels-${{ matrix.libc }}-${{ matrix.target }}
+          path: dist
+
+  macos:
+    name: wheel (macos ${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - runner: macos-15-intel
+            target: x86_64
+          - runner: macos-latest
+            target: aarch64
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          args: --release --locked --out dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheels-macos-${{ matrix.target }}
+          path: dist
+
+  windows:
+    name: wheel (windows x64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          architecture: x64
+      - uses: PyO3/maturin-action@v1
+        with:
+          target: x64
+          args: --release --locked --out dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheels-windows-x64
+          path: dist
+
+  sdist:
+    name: sdist
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: PyO3/maturin-action@v1
+        with:
+          command: sdist
+          args: --out dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheels-sdist
+          path: dist
+
+  # compiler の無い環境で、build 済みの wheel だけを使って install できることを確かめる。
+  test-wheels:
+    name: install 確認 (${{ matrix.name }})
+    needs: [linux, macos, windows]
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: manylinux x86_64
+            runner: ubuntu-latest
+            image: python:3.12-slim
+          - name: musllinux x86_64
+            runner: ubuntu-latest
+            image: python:3.12-alpine
+          - name: manylinux aarch64
+            runner: ubuntu-24.04-arm
+            image: python:3.12-slim
+          - name: musllinux aarch64
+            runner: ubuntu-24.04-arm
+            image: python:3.12-alpine
+          - name: macos x86_64
+            runner: macos-15-intel
+          - name: macos aarch64
+            runner: macos-latest
+          - name: windows x64
+            runner: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: wheels-*
+          path: dist
+          merge-multiple: true
+      - name: install と test（Linux。compiler の無い container で行う）
+        if: matrix.image
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          docker run --rm -v "$PWD:/io" -w /io "$IMAGE" sh -euc '
+            pip install --no-index --only-binary :all: --find-links dist tmolus
+            pip install pytest
+            pytest -p no:cacheprovider tests/python
+          '
+      - uses: actions/setup-python@v6
+        if: ${{ !matrix.image }}
+        with:
+          python-version: "3.12"
+      - name: install と test（macOS、Windows）
+        if: ${{ !matrix.image }}
+        shell: bash
+        run: |
+          python -m pip install --no-index --only-binary :all: --find-links dist tmolus
+          python -m pip install pytest
+          python -m pytest tests/python
+
+  publish-pypi:
+    name: PyPI に公開する
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [check-version, linux, macos, windows, sdist, test-wheels]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/tmolus
+    permissions:
+      # Trusted Publishing で PyPI から短命の token をもらうのに要る
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: wheels-*
+          path: dist
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  # 公開した版を、新しい環境から `uv add` で入れて動くことを確かめる。
+  verify-pypi:
+    name: PyPI から uv add して確かめる
+    needs: [publish-pypi]
+    runs-on: ubuntu-latest
+    container: python:3.12-slim
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+        with:
+          # 公開に使う job なので、ほかの run と共有する cache は使わない
+          enable-cache: false
+      - name: uv add と test
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          uv init --bare /tmp/app
+          cd /tmp/app
+          # PyPI の index に載るまで少し待つことがあるため、数回やり直す
+          for i in 1 2 3 4 5; do
+            if uv add --no-cache --no-build "tmolus==${VERSION#v}" pytest; then
+              uv run --no-sync pytest -p no:cacheprovider "$GITHUB_WORKSPACE/tests/python"
+              exit 0
+            fi
+            sleep 30
+          done
+          exit 1
