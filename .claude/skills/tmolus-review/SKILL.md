@@ -27,7 +27,7 @@ pull request の差分を読み、下の観点で問題を探して GitHub に�
 
 ### Rust（`crates/`）
 
-- `unwrap()` / `expect()` / `panic!` をライブラリのコードで使っていないか。エラーは `tmolus-core` のエラー型で返す
+- `unwrap()` / `expect()` / `panic!` をライブラリのコードで使っていないか。エラーは `tmolus` crate（`crates/tmolus-core`）のエラー型で返す
 - 公開 API の変更が `tmolus-py` の binding と `python/tmolus/_tmolus.pyi` に反映されているか
 
 ### Python（`python/`, `tests/python/`）

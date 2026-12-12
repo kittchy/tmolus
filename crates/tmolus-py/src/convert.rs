@@ -6,8 +6,8 @@ use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use serde_json::{Map, Number, Value};
-use tmolus_core::io;
-use tmolus_core::model::Segment;
+use tmolus::io;
+use tmolus::model::Segment;
 
 use crate::{FormatError, Segments, to_py_err};
 

@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use serde_json::Value;
-use tmolus_core::io::{self, Format};
+use tmolus::io::{self, Format};
 
 /// 数値を f64 に揃える。`0` と `0.0` のように、書き戻しで表記だけ変わる時刻を同じとみなす。
 fn normalize(value: Value) -> Value {

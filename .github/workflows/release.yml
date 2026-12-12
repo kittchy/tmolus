@@ -1,6 +1,7 @@
 name: Release
 
 # v で始まる tag（例: v0.0.1）を push すると、wheel と sdist を build し、install を確かめてから PyPI に公開する。
+# 同じ tag で、tmolus（計算の library）と tmolus-cli を crates.io に公開する。
 # PR でこの file を変えたときは、build と install の確認までを行い、公開はしない。
 on:
   push:
@@ -121,6 +122,17 @@ jobs:
           name: wheels-sdist
           path: dist
 
+  crates-package:
+    name: crates.io 向けの package を確かめる
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      # publish = false の tmolus-py は対象から外れる
+      - run: cargo publish --workspace --locked --dry-run
+
   # compiler の無い環境で、build 済みの wheel だけを使って install できることを確かめる。
   test-wheels:
     name: install 確認 (${{ matrix.name }})
@@ -197,6 +209,37 @@ jobs:
           path: dist
           merge-multiple: true
       - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          # job を再実行したとき、公開済みの file で失敗しないようにする
+          skip-existing: true
+
+  publish-crates:
+    name: crates.io に公開する
+    if: startsWith(github.ref, 'refs/tags/')
+    # PyPI に出せたときだけ公開し、片方の registry にだけ版がある状態を避ける
+    needs: [check-version, crates-package, publish-pypi]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      # 依存の順に 1 つずつ公開する。job を再実行したとき、公開済みの crate は飛ばす
+      - name: cargo publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          for crate in tmolus tmolus-cli; do
+            status=$(curl -s -o /dev/null -w '%{http_code}' -A "tmolus-release (github.com/kittchy/tmolus)" \
+              "https://crates.io/api/v1/crates/$crate/$version")
+            if [ "$status" = "200" ]; then
+              echo "$crate $version は公開済みなので飛ばす"
+              continue
+            fi
+            cargo publish --locked -p "$crate"
+          done
 
   # 公開した版を、新しい環境から `uv add` で入れて動くことを確かめる。
   verify-pypi:
