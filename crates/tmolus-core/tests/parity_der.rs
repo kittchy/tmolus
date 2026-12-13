@@ -26,6 +26,10 @@ use tmolus::uem::Uem;
 /// 期待値を作った pyannote.metrics の版。`tools/gen_parity.py` の `PYANNOTE_METRICS_VERSION` と揃える
 const PYANNOTE_METRICS_VERSION: &str = "4.3.0";
 
+/// 期待値を作った pyannote.core と scipy の版。`tools/gen_parity.py` の `PYANNOTE_CORE_VERSION`、
+/// `SCIPY_VERSION` と揃える
+const PYANNOTE_DEPENDENCIES: [(&str, &str); 2] = [("pyannote.core", "6.1.0"), ("scipy", "1.18.1")];
+
 /// md-eval-22.pl の sha256。`tools/gen_parity.py` の `MD_EVAL_SHA256` と揃える
 const MD_EVAL_SHA256: &str = "872aa955cbc3d57e6d4fd6fe2e699791739c1cb716cc89105bb4717415b9400d";
 
@@ -138,6 +142,12 @@ fn der_matches_pyannote_metrics() {
         expected["version"], PYANNOTE_METRICS_VERSION,
         "expected.pyannote.json を tools/gen_parity.py で作り直してください"
     );
+    for (package, version) in PYANNOTE_DEPENDENCIES {
+        assert_eq!(
+            expected["dependencies"][package], version,
+            "{package} の版が違います。expected.pyannote.json を tools/gen_parity.py で作り直してください"
+        );
+    }
     check(&expected, |_| true, PYANNOTE_TOLERANCE);
 }
 

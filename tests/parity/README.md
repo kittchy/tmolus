@@ -97,12 +97,13 @@ test はこの 4 つを比べます。許容差は pyannote.metrics が 1 マイ
 | `ami/ES2004a/` | 実際の会議。UEM は `ref.uem` と 2 区間の `der/ami-two-spans.uem` |
 | `der/random.*` | 乱数で作った 3 session。同じ話者の発話どうしの重なりを含む |
 
-pyannote.metrics には全 case を渡します。RTTM の 1 行を 1 つの track にするので、同じ話者の発話どうしの重なりも残ります。
+pyannote.metrics には全 case を渡します。pyannote.core と scipy の版も固定し、`expected.pyannote.json` の `dependencies` に残します。RTTM の 1 行を 1 つの track にするので、同じ話者の発話どうしの重なりも残ります。
 
 md-eval は次の理由で一部の case だけと比べます（`md_eval` が `true` の case）。
 
 - UEM が無いと ref の発話の範囲だけを採点する（DD 5.6）。UEM のある case だけを比べる
 - 同じ話者の発話どうしの重なりを 1 回と数える（DD 5.6）。`der/random.*` は比べない
-- 長さ 0 の発話の境界にも collar を作る（DD 5.6）。`der/zero.*` は比べない
+- 長さ 0 の発話の境界にも collar を作る（DD 5.6）。`der/zero.*` は比べない。`meeteval/ref.rttm` にも 0 秒の長さ 0 の発話があるが、UEM（1〜4.5 秒）の外なので collar が採点に効かず、比べている
+- 話者の対応を collar と `-1` を適用する前の範囲で決める（DD 5.6）。対応が入れ替わる入力は case に入れていない
 
 比べる 16 case では、AMI ES2004a を含めて 4 つの秒数がすべて一致します（小数 6 桁まで）。
