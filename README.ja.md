@@ -92,6 +92,21 @@ cer    CER | tok=char | norm=none | tmolus 0.2.0
 cpcer  cpCER | tok=char | norm=none | tmolus 0.2.0
 ```
 
+## HTML レポート
+
+`tmolus report` は、score・誤り・話者ごとの timeline を 1 つの HTML に書き出します。下は、AMI の会議 ES2004a を VibeVoice-ASR で書き起こした結果の report です。
+
+```console
+$ tmolus report tests/parity/ami/ES2004a/ref.seglst.json tests/parity/ami/ES2004a/vibevoice.seglst.json \
+    --metric cpwer --normalizer lower,punct --uem tests/parity/ami/ES2004a/ref.uem -o report.html
+```
+
+![report の score とよく間違える組み合わせ](docs/assets/report/summary-ja.png)
+
+![report の DER の帯つき timeline と alignment](docs/assets/report/timeline-ja.png)
+
+[report の例](https://kittchy.github.io/tmolus/reports/) では、alignment をたどり、会議の音声を再生できます。
+
 ## 速さ
 
 同じ入力で、cpWER・tcpWER を MeetEval 0.4.3 と、DER を pyannote.metrics 4.3.0 と比べました。測り方は [他のツールとの違い](docs/ja/comparison.md#速さ) にあります。
