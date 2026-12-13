@@ -1,0 +1,2077 @@
+{
+  "tool": "meeteval",
+  "version": "0.4.3",
+  "cases": [
+    {
+      "id": "meeteval_example/orcwer",
+      "sessions": [
+        {
+          "session_id": "recordingA",
+          "n": 62,
+          "errors": 2,
+          "substitutions": 2,
+          "deletions": 0,
+          "insertions": 0,
+          "segment_assignment": [
+            "Alice",
+            "Bob",
+            "Alice",
+            "Alice"
+          ]
+        },
+        {
+          "session_id": "recordingB",
+          "n": 30,
+          "errors": 7,
+          "substitutions": 0,
+          "deletions": 7,
+          "insertions": 0,
+          "segment_assignment": [
+            "Alice",
+            "Bob"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "meeteval_example/greedy_orcwer",
+      "sessions": [
+        {
+          "session_id": "recordingA",
+          "n": 62,
+          "errors": 2,
+          "substitutions": 2,
+          "deletions": 0,
+          "insertions": 0,
+          "segment_assignment": [
+            "Alice",
+            "Bob",
+            "Alice",
+            "Alice"
+          ]
+        },
+        {
+          "session_id": "recordingB",
+          "n": 30,
+          "errors": 7,
+          "substitutions": 0,
+          "deletions": 7,
+          "insertions": 0,
+          "segment_assignment": [
+            "Alice",
+            "Bob"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "examples/orcwer",
+      "sessions": [
+        {
+          "session_id": "mtg-001",
+          "n": 3,
+          "errors": 1,
+          "substitutions": 1,
+          "deletions": 0,
+          "insertions": 0,
+          "segment_assignment": [
+            "spk0",
+            "spk1",
+            "spk1"
+          ]
+        },
+        {
+          "session_id": "mtg-002",
+          "n": 9,
+          "errors": 3,
+          "substitutions": 3,
+          "deletions": 0,
+          "insertions": 0,
+          "segment_assignment": [
+            "spk0",
+            "spk1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "examples/greedy_orcwer",
+      "sessions": [
+        {
+          "session_id": "mtg-001",
+          "n": 3,
+          "errors": 1,
+          "substitutions": 1,
+          "deletions": 0,
+          "insertions": 0,
+          "segment_assignment": [
+            "spk0",
+            "spk1",
+            "spk1"
+          ]
+        },
+        {
+          "session_id": "mtg-002",
+          "n": 9,
+          "errors": 3,
+          "substitutions": 3,
+          "deletions": 0,
+          "insertions": 0,
+          "segment_assignment": [
+            "spk0",
+            "spk1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ami_ES2004a_vibevoice/greedy_orcwer",
+      "sessions": [
+        {
+          "session_id": "ES2004a",
+          "n": 2615,
+          "errors": 940,
+          "substitutions": 588,
+          "deletions": 332,
+          "insertions": 20,
+          "segment_assignment": [
+            "spk1",
+            "spk0",
+            "spk1",
+            "spk0",
+            "spk0",
+            "spk2",
+            "spk2",
+            "spk2",
+            "spk3",
+            "spk2",
+            "spk0",
+            "spk2",
+            "spk2",
+            "spk2",
+            "spk2",
+            "spk1",
+            "spk0",
+            "spk2",
+            "spk0",
+            "spk2",
+            "spk0",
+            "spk0",
+            "spk0",
+            "spk0",
+            "spk0",
+            "spk0",
+            "spk0",
+            "spk0",
+            "spk0",
+            "spk2",
+            "spk0",
+            "spk0",
+            "spk0",
+            "spk1",
+            "spk0",
+            "spk0",
+            "spk0",
+            "spk0",
+            "spk0",
+            "spk0",
+            "spk1",
+            "spk0",
+            "spk1",
+            "spk1",
+            "spk0",
+            "spk0",
+            "spk0",
+            "spk0",
+            "spk1",
+            "spk1",
+            "spk1",
+            "spk0",
+            "spk1",
+            "spk1",
+            "spk1",
+            "spk2",
+            "spk1",
+            "spk1",
+            "spk2",
+            "spk0",
+            "spk2",
+            "spk1",
+            "spk1",
+            "spk1",
+            "spk1",
+            "spk2",
+            "spk0",
+            "spk1",
+            "spk3",
+            "spk1",
+            "spk1",
+            "spk2",
+            "spk3",
+            "spk3",
+            "spk3",
+            "spk0",
+            "spk1",
+            "spk3",
+            "spk0",
+            "spk1",
+            "spk2",
+            "spk3",
+            "spk2",
+            "spk0",
+            "spk3",
+            "spk0",
+            "spk3",
+            "spk2",
+            "spk0",
+            "spk3",
+            "spk2",
+            "spk3",
+            "spk3",
+            "spk3",
+            "spk3",
+            "spk0",
+            "spk2",
+            "spk2",
+            "spk3",
+            "spk2",
+            "spk3",
+            "spk2",
+            "spk2",
+            "spk0",
+            "spk2",
+            "spk3",
+            "spk3",
+            "spk2",
+            "spk2",
+            "spk3",
+            "spk2",
+            "spk0",
+            "spk3",
+            "spk2",
+            "spk3",
+            "spk2",
+            "spk0",
+            "spk2",
+            "spk3",
+            "spk2",
+            "spk0",
+            "spk3",
+            "spk1",
+            "spk2",
+            "spk2",
+            "spk2",
+            "spk3",
+            "spk2",
+            "spk3",
+            "spk2",
+            "spk2",
+            "spk2",
+            "spk2",
+            "spk0",
+            "spk2",
+            "spk2",
+            "spk0",
+            "spk2",
+            "spk0",
+            "spk0",
+            "spk0",
+            "spk0",
+            "spk3",
+            "spk2",
+            "spk1",
+            "spk1",
+            "spk3",
+            "spk1",
+            "spk0",
+            "spk2",
+            "spk0",
+            "spk2",
+            "spk3",
+            "spk0",
+            "spk2",
+            "spk3",
+            "spk3",
+            "spk2",
+            "spk0",
+            "spk2",
+            "spk0",
+            "spk2",
+            "spk0",
+            "spk0",
+            "spk3",
+            "spk1",
+            "spk0",
+            "spk3",
+            "spk2",
+            "spk2",
+            "spk0",
+            "spk2",
+            "spk0",
+            "spk2",
+            "spk1",
+            "spk0",
+            "spk2",
+            "spk0",
+            "spk0",
+            "spk2",
+            "spk2",
+            "spk0",
+            "spk2",
+            "spk2",
+            "spk0",
+            "spk0",
+            "spk1",
+            "spk3",
+            "spk2",
+            "spk3",
+            "spk1",
+            "spk0",
+            "spk2",
+            "spk3",
+            "spk3",
+            "spk0",
+            "spk2",
+            "spk1",
+            "spk3",
+            "spk2",
+            "spk1",
+            "spk2",
+            "spk2",
+            "spk0",
+            "spk0",
+            "spk2",
+            "spk2",
+            "spk3",
+            "spk2",
+            "spk2",
+            "spk0",
+            "spk1",
+            "spk0",
+            "spk0",
+            "spk2",
+            "spk2",
+            "spk0",
+            "spk2",
+            "spk2",
+            "spk3",
+            "spk2",
+            "spk1",
+            "spk1",
+            "spk3",
+            "spk1",
+            "spk1",
+            "spk2",
+            "spk1",
+            "spk2",
+            "spk0",
+            "spk0",
+            "spk1",
+            "spk3",
+            "spk2",
+            "spk2",
+            "spk2",
+            "spk1",
+            "spk0",
+            "spk3",
+            "spk2",
+            "spk2",
+            "spk2",
+            "spk3",
+            "spk0",
+            "spk3",
+            "spk3",
+            "spk0",
+            "spk1",
+            "spk0",
+            "spk3",
+            "spk3",
+            "spk2",
+            "spk0",
+            "spk2",
+            "spk0",
+            "spk3",
+            "spk0",
+            "spk2",
+            "spk2",
+            "spk1",
+            "spk0",
+            "spk0",
+            "spk0",
+            "spk2",
+            "spk2",
+            "spk2",
+            "spk2",
+            "spk2",
+            "spk0",
+            "spk1",
+            "spk0",
+            "spk1",
+            "spk3",
+            "spk1",
+            "spk2",
+            "spk2",
+            "spk0",
+            "spk2",
+            "spk3",
+            "spk1",
+            "spk0",
+            "spk2",
+            "spk0",
+            "spk1",
+            "spk0",
+            "spk2",
+            "spk3",
+            "spk0",
+            "spk0",
+            "spk0",
+            "spk3",
+            "spk3",
+            "spk0",
+            "spk2",
+            "spk1",
+            "spk0",
+            "spk2",
+            "spk2",
+            "spk2",
+            "spk2",
+            "spk2",
+            "spk3",
+            "spk0",
+            "spk0",
+            "spk3",
+            "spk0",
+            "spk0",
+            "spk2",
+            "spk2",
+            "spk0",
+            "spk2",
+            "spk0",
+            "spk3",
+            "spk2",
+            "spk0",
+            "spk1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "random/orcwer",
+      "sessions": [
+        {
+          "session_id": "s00",
+          "n": 7,
+          "errors": 6,
+          "substitutions": 3,
+          "deletions": 2,
+          "insertions": 1,
+          "segment_assignment": [
+            "H2",
+            "H2",
+            "H2",
+            "H2"
+          ]
+        },
+        {
+          "session_id": "s01",
+          "n": 4,
+          "errors": 4,
+          "substitutions": 0,
+          "deletions": 2,
+          "insertions": 2,
+          "segment_assignment": [
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s02",
+          "n": 6,
+          "errors": 7,
+          "substitutions": 5,
+          "deletions": 0,
+          "insertions": 2,
+          "segment_assignment": [
+            "H1",
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s03",
+          "n": 13,
+          "errors": 10,
+          "substitutions": 3,
+          "deletions": 7,
+          "insertions": 0,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H2",
+            "H2",
+            "H2",
+            "H2"
+          ]
+        },
+        {
+          "session_id": "s04",
+          "n": 4,
+          "errors": 3,
+          "substitutions": 2,
+          "deletions": 1,
+          "insertions": 0,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s05",
+          "n": 8,
+          "errors": 6,
+          "substitutions": 4,
+          "deletions": 1,
+          "insertions": 1,
+          "segment_assignment": [
+            "H0",
+            null,
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s06",
+          "n": 13,
+          "errors": 9,
+          "substitutions": 4,
+          "deletions": 4,
+          "insertions": 1,
+          "segment_assignment": [
+            "H1",
+            "H1",
+            "H1",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s07",
+          "n": 7,
+          "errors": 5,
+          "substitutions": 0,
+          "deletions": 5,
+          "insertions": 0,
+          "segment_assignment": [
+            "H1",
+            "H1",
+            "H1"
+          ]
+        },
+        {
+          "session_id": "s08",
+          "n": 1,
+          "errors": 7,
+          "substitutions": 1,
+          "deletions": 0,
+          "insertions": 6,
+          "segment_assignment": [
+            "H2"
+          ]
+        },
+        {
+          "session_id": "s09",
+          "n": 15,
+          "errors": 13,
+          "substitutions": 2,
+          "deletions": 11,
+          "insertions": 0,
+          "segment_assignment": [
+            "H1",
+            "H1",
+            "H1",
+            "H1",
+            "H1",
+            "H1"
+          ]
+        },
+        {
+          "session_id": "s10",
+          "n": 11,
+          "errors": 9,
+          "substitutions": 5,
+          "deletions": 1,
+          "insertions": 3,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s11",
+          "n": 10,
+          "errors": 11,
+          "substitutions": 4,
+          "deletions": 0,
+          "insertions": 7,
+          "segment_assignment": [
+            "H2",
+            "H1",
+            "H0",
+            "H2",
+            "H2",
+            null
+          ]
+        },
+        {
+          "session_id": "s12",
+          "n": 4,
+          "errors": 4,
+          "substitutions": 1,
+          "deletions": 3,
+          "insertions": 0,
+          "segment_assignment": [
+            "H2",
+            "H2"
+          ]
+        },
+        {
+          "session_id": "s13",
+          "n": 7,
+          "errors": 9,
+          "substitutions": 1,
+          "deletions": 0,
+          "insertions": 8,
+          "segment_assignment": [
+            "H0",
+            "H2",
+            "H1"
+          ]
+        },
+        {
+          "session_id": "s14",
+          "n": 7,
+          "errors": 5,
+          "substitutions": 2,
+          "deletions": 1,
+          "insertions": 2,
+          "segment_assignment": [
+            "H0",
+            "H1",
+            "H1",
+            "H1",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s15",
+          "n": 5,
+          "errors": 3,
+          "substitutions": 0,
+          "deletions": 3,
+          "insertions": 0,
+          "segment_assignment": [
+            "H1",
+            "H2"
+          ]
+        },
+        {
+          "session_id": "s16",
+          "n": 4,
+          "errors": 4,
+          "substitutions": 1,
+          "deletions": 1,
+          "insertions": 2,
+          "segment_assignment": [
+            null,
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s17",
+          "n": 9,
+          "errors": 11,
+          "substitutions": 5,
+          "deletions": 0,
+          "insertions": 6,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s18",
+          "n": 7,
+          "errors": 6,
+          "substitutions": 0,
+          "deletions": 6,
+          "insertions": 0,
+          "segment_assignment": [
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s19",
+          "n": 7,
+          "errors": 6,
+          "substitutions": 2,
+          "deletions": 4,
+          "insertions": 0,
+          "segment_assignment": [
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s20",
+          "n": 11,
+          "errors": 8,
+          "substitutions": 2,
+          "deletions": 1,
+          "insertions": 5,
+          "segment_assignment": [
+            "H1",
+            "H0",
+            "H1",
+            "H1",
+            null,
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s21",
+          "n": 3,
+          "errors": 8,
+          "substitutions": 1,
+          "deletions": 0,
+          "insertions": 7,
+          "segment_assignment": [
+            "H2",
+            "H2"
+          ]
+        },
+        {
+          "session_id": "s22",
+          "n": 12,
+          "errors": 9,
+          "substitutions": 1,
+          "deletions": 7,
+          "insertions": 1,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s23",
+          "n": 6,
+          "errors": 5,
+          "substitutions": 1,
+          "deletions": 3,
+          "insertions": 1,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s24",
+          "n": 9,
+          "errors": 4,
+          "substitutions": 2,
+          "deletions": 2,
+          "insertions": 0,
+          "segment_assignment": [
+            "H2",
+            "H2",
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s25",
+          "n": 10,
+          "errors": 10,
+          "substitutions": 5,
+          "deletions": 1,
+          "insertions": 4,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s26",
+          "n": 12,
+          "errors": 9,
+          "substitutions": 2,
+          "deletions": 7,
+          "insertions": 0,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s27",
+          "n": 11,
+          "errors": 6,
+          "substitutions": 2,
+          "deletions": 4,
+          "insertions": 0,
+          "segment_assignment": [
+            "H0",
+            "H1",
+            "H0",
+            "H1",
+            "H1"
+          ]
+        },
+        {
+          "session_id": "s28",
+          "n": 14,
+          "errors": 10,
+          "substitutions": 4,
+          "deletions": 5,
+          "insertions": 1,
+          "segment_assignment": [
+            "H1",
+            "H0",
+            "H1",
+            "H1",
+            "H0",
+            "H1"
+          ]
+        },
+        {
+          "session_id": "s29",
+          "n": 11,
+          "errors": 10,
+          "substitutions": 4,
+          "deletions": 1,
+          "insertions": 5,
+          "segment_assignment": [
+            "H1",
+            "H2",
+            "H0",
+            "H2",
+            "H2"
+          ]
+        },
+        {
+          "session_id": "s30",
+          "n": 5,
+          "errors": 11,
+          "substitutions": 2,
+          "deletions": 0,
+          "insertions": 9,
+          "segment_assignment": [
+            "H0",
+            "H2"
+          ]
+        },
+        {
+          "session_id": "s31",
+          "n": 4,
+          "errors": 8,
+          "substitutions": 1,
+          "deletions": 0,
+          "insertions": 7,
+          "segment_assignment": [
+            "H0",
+            "H1"
+          ]
+        },
+        {
+          "session_id": "s32",
+          "n": 6,
+          "errors": 5,
+          "substitutions": 5,
+          "deletions": 0,
+          "insertions": 0,
+          "segment_assignment": [
+            "H1",
+            "H1",
+            "H1"
+          ]
+        },
+        {
+          "session_id": "s33",
+          "n": 14,
+          "errors": 8,
+          "substitutions": 2,
+          "deletions": 6,
+          "insertions": 0,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H1",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s34",
+          "n": 7,
+          "errors": 11,
+          "substitutions": 4,
+          "deletions": 0,
+          "insertions": 7,
+          "segment_assignment": [
+            "H0",
+            "H1",
+            "H1"
+          ]
+        },
+        {
+          "session_id": "s35",
+          "n": 6,
+          "errors": 10,
+          "substitutions": 5,
+          "deletions": 0,
+          "insertions": 5,
+          "segment_assignment": [
+            "H1",
+            "H1",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s36",
+          "n": 17,
+          "errors": 13,
+          "substitutions": 3,
+          "deletions": 10,
+          "insertions": 0,
+          "segment_assignment": [
+            "H0",
+            "H2",
+            "H2",
+            "H2",
+            "H2",
+            "H2"
+          ]
+        },
+        {
+          "session_id": "s37",
+          "n": 3,
+          "errors": 9,
+          "substitutions": 3,
+          "deletions": 0,
+          "insertions": 6,
+          "segment_assignment": [
+            "H1"
+          ]
+        },
+        {
+          "session_id": "s38",
+          "n": 10,
+          "errors": 8,
+          "substitutions": 4,
+          "deletions": 1,
+          "insertions": 3,
+          "segment_assignment": [
+            "H2",
+            "H2",
+            "H1",
+            "H1",
+            "H2"
+          ]
+        },
+        {
+          "session_id": "s39",
+          "n": 6,
+          "errors": 7,
+          "substitutions": 2,
+          "deletions": 0,
+          "insertions": 5,
+          "segment_assignment": [
+            "H2",
+            "H1",
+            "H1"
+          ]
+        },
+        {
+          "session_id": "s40",
+          "n": 15,
+          "errors": 10,
+          "substitutions": 2,
+          "deletions": 7,
+          "insertions": 1,
+          "segment_assignment": [
+            "H0",
+            "H2",
+            "H0",
+            "H2",
+            "H0",
+            "H2"
+          ]
+        },
+        {
+          "session_id": "s41",
+          "n": 2,
+          "errors": 8,
+          "substitutions": 1,
+          "deletions": 0,
+          "insertions": 7,
+          "segment_assignment": [
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s42",
+          "n": 10,
+          "errors": 7,
+          "substitutions": 4,
+          "deletions": 2,
+          "insertions": 1,
+          "segment_assignment": [
+            "H2",
+            "H1",
+            "H1",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s43",
+          "n": 8,
+          "errors": 7,
+          "substitutions": 1,
+          "deletions": 6,
+          "insertions": 0,
+          "segment_assignment": [
+            "H1",
+            "H1",
+            "H1",
+            "H1",
+            "H1"
+          ]
+        },
+        {
+          "session_id": "s44",
+          "n": 4,
+          "errors": 5,
+          "substitutions": 4,
+          "deletions": 0,
+          "insertions": 1,
+          "segment_assignment": [
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s45",
+          "n": 5,
+          "errors": 10,
+          "substitutions": 3,
+          "deletions": 0,
+          "insertions": 7,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s46",
+          "n": 1,
+          "errors": 8,
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 8,
+          "segment_assignment": [
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s47",
+          "n": 5,
+          "errors": 11,
+          "substitutions": 1,
+          "deletions": 0,
+          "insertions": 10,
+          "segment_assignment": [
+            "H0",
+            "H1",
+            "H1"
+          ]
+        },
+        {
+          "session_id": "s48",
+          "n": 3,
+          "errors": 11,
+          "substitutions": 0,
+          "deletions": 1,
+          "insertions": 10,
+          "segment_assignment": [
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s49",
+          "n": 17,
+          "errors": 13,
+          "substitutions": 5,
+          "deletions": 7,
+          "insertions": 1,
+          "segment_assignment": [
+            "H1",
+            "H1",
+            "H1",
+            "H1",
+            "H1",
+            "H1"
+          ]
+        },
+        {
+          "session_id": "s50",
+          "n": 17,
+          "errors": 13,
+          "substitutions": 7,
+          "deletions": 6,
+          "insertions": 0,
+          "segment_assignment": [
+            "H1",
+            "H1",
+            "H1",
+            "H1",
+            "H1"
+          ]
+        },
+        {
+          "session_id": "s51",
+          "n": 10,
+          "errors": 8,
+          "substitutions": 1,
+          "deletions": 6,
+          "insertions": 1,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s52",
+          "n": 14,
+          "errors": 13,
+          "substitutions": 0,
+          "deletions": 13,
+          "insertions": 0,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H0",
+            "H0",
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s53",
+          "n": 3,
+          "errors": 15,
+          "substitutions": 1,
+          "deletions": 0,
+          "insertions": 14,
+          "segment_assignment": [
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s54",
+          "n": 7,
+          "errors": 6,
+          "substitutions": 1,
+          "deletions": 4,
+          "insertions": 1,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s55",
+          "n": 6,
+          "errors": 9,
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 9,
+          "segment_assignment": [
+            "H1",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s56",
+          "n": 9,
+          "errors": 7,
+          "substitutions": 3,
+          "deletions": 4,
+          "insertions": 0,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s57",
+          "n": 9,
+          "errors": 9,
+          "substitutions": 5,
+          "deletions": 1,
+          "insertions": 3,
+          "segment_assignment": [
+            "H1",
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s58",
+          "n": 3,
+          "errors": 3,
+          "substitutions": 3,
+          "deletions": 0,
+          "insertions": 0,
+          "segment_assignment": [
+            "H1"
+          ]
+        },
+        {
+          "session_id": "s59",
+          "n": 10,
+          "errors": 8,
+          "substitutions": 1,
+          "deletions": 7,
+          "insertions": 0,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H0"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "random/greedy_orcwer",
+      "sessions": [
+        {
+          "session_id": "s00",
+          "n": 7,
+          "errors": 6,
+          "substitutions": 3,
+          "deletions": 2,
+          "insertions": 1,
+          "segment_assignment": [
+            "H2",
+            "H2",
+            "H2",
+            "H2"
+          ]
+        },
+        {
+          "session_id": "s01",
+          "n": 4,
+          "errors": 4,
+          "substitutions": 0,
+          "deletions": 2,
+          "insertions": 2,
+          "segment_assignment": [
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s02",
+          "n": 6,
+          "errors": 7,
+          "substitutions": 5,
+          "deletions": 0,
+          "insertions": 2,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s03",
+          "n": 13,
+          "errors": 10,
+          "substitutions": 3,
+          "deletions": 7,
+          "insertions": 0,
+          "segment_assignment": [
+            "H0",
+            "H2",
+            "H0",
+            "H0",
+            "H0",
+            "H2"
+          ]
+        },
+        {
+          "session_id": "s04",
+          "n": 4,
+          "errors": 3,
+          "substitutions": 2,
+          "deletions": 1,
+          "insertions": 0,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s05",
+          "n": 8,
+          "errors": 6,
+          "substitutions": 4,
+          "deletions": 1,
+          "insertions": 1,
+          "segment_assignment": [
+            "H0",
+            null,
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s06",
+          "n": 13,
+          "errors": 9,
+          "substitutions": 2,
+          "deletions": 5,
+          "insertions": 2,
+          "segment_assignment": [
+            "H1",
+            "H0",
+            "H0",
+            "H1"
+          ]
+        },
+        {
+          "session_id": "s07",
+          "n": 7,
+          "errors": 5,
+          "substitutions": 0,
+          "deletions": 5,
+          "insertions": 0,
+          "segment_assignment": [
+            "H1",
+            "H1",
+            "H1"
+          ]
+        },
+        {
+          "session_id": "s08",
+          "n": 1,
+          "errors": 7,
+          "substitutions": 1,
+          "deletions": 0,
+          "insertions": 6,
+          "segment_assignment": [
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s09",
+          "n": 15,
+          "errors": 13,
+          "substitutions": 2,
+          "deletions": 11,
+          "insertions": 0,
+          "segment_assignment": [
+            "H1",
+            "H1",
+            "H1",
+            "H1",
+            "H1",
+            "H1"
+          ]
+        },
+        {
+          "session_id": "s10",
+          "n": 11,
+          "errors": 9,
+          "substitutions": 5,
+          "deletions": 1,
+          "insertions": 3,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s11",
+          "n": 10,
+          "errors": 11,
+          "substitutions": 4,
+          "deletions": 0,
+          "insertions": 7,
+          "segment_assignment": [
+            "H2",
+            "H1",
+            "H0",
+            "H2",
+            "H2",
+            null
+          ]
+        },
+        {
+          "session_id": "s12",
+          "n": 4,
+          "errors": 4,
+          "substitutions": 1,
+          "deletions": 3,
+          "insertions": 0,
+          "segment_assignment": [
+            "H2",
+            "H2"
+          ]
+        },
+        {
+          "session_id": "s13",
+          "n": 7,
+          "errors": 9,
+          "substitutions": 1,
+          "deletions": 0,
+          "insertions": 8,
+          "segment_assignment": [
+            "H0",
+            "H2",
+            "H1"
+          ]
+        },
+        {
+          "session_id": "s14",
+          "n": 7,
+          "errors": 5,
+          "substitutions": 2,
+          "deletions": 1,
+          "insertions": 2,
+          "segment_assignment": [
+            "H0",
+            "H1",
+            "H1",
+            "H1",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s15",
+          "n": 5,
+          "errors": 3,
+          "substitutions": 0,
+          "deletions": 3,
+          "insertions": 0,
+          "segment_assignment": [
+            "H1",
+            "H2"
+          ]
+        },
+        {
+          "session_id": "s16",
+          "n": 4,
+          "errors": 4,
+          "substitutions": 1,
+          "deletions": 1,
+          "insertions": 2,
+          "segment_assignment": [
+            null,
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s17",
+          "n": 9,
+          "errors": 11,
+          "substitutions": 5,
+          "deletions": 0,
+          "insertions": 6,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s18",
+          "n": 7,
+          "errors": 6,
+          "substitutions": 0,
+          "deletions": 6,
+          "insertions": 0,
+          "segment_assignment": [
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s19",
+          "n": 7,
+          "errors": 6,
+          "substitutions": 2,
+          "deletions": 4,
+          "insertions": 0,
+          "segment_assignment": [
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s20",
+          "n": 11,
+          "errors": 8,
+          "substitutions": 2,
+          "deletions": 1,
+          "insertions": 5,
+          "segment_assignment": [
+            "H1",
+            "H0",
+            "H1",
+            "H1",
+            null,
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s21",
+          "n": 3,
+          "errors": 8,
+          "substitutions": 1,
+          "deletions": 0,
+          "insertions": 7,
+          "segment_assignment": [
+            "H2",
+            "H2"
+          ]
+        },
+        {
+          "session_id": "s22",
+          "n": 12,
+          "errors": 9,
+          "substitutions": 1,
+          "deletions": 7,
+          "insertions": 1,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s23",
+          "n": 6,
+          "errors": 5,
+          "substitutions": 1,
+          "deletions": 3,
+          "insertions": 1,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s24",
+          "n": 9,
+          "errors": 4,
+          "substitutions": 2,
+          "deletions": 2,
+          "insertions": 0,
+          "segment_assignment": [
+            "H2",
+            "H2",
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s25",
+          "n": 10,
+          "errors": 10,
+          "substitutions": 5,
+          "deletions": 1,
+          "insertions": 4,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s26",
+          "n": 12,
+          "errors": 9,
+          "substitutions": 2,
+          "deletions": 7,
+          "insertions": 0,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s27",
+          "n": 11,
+          "errors": 6,
+          "substitutions": 2,
+          "deletions": 4,
+          "insertions": 0,
+          "segment_assignment": [
+            "H1",
+            "H0",
+            "H0",
+            "H0",
+            "H1"
+          ]
+        },
+        {
+          "session_id": "s28",
+          "n": 14,
+          "errors": 10,
+          "substitutions": 4,
+          "deletions": 5,
+          "insertions": 1,
+          "segment_assignment": [
+            "H1",
+            "H0",
+            "H1",
+            "H1",
+            "H0",
+            "H1"
+          ]
+        },
+        {
+          "session_id": "s29",
+          "n": 11,
+          "errors": 10,
+          "substitutions": 4,
+          "deletions": 1,
+          "insertions": 5,
+          "segment_assignment": [
+            "H1",
+            "H2",
+            "H0",
+            "H2",
+            "H2"
+          ]
+        },
+        {
+          "session_id": "s30",
+          "n": 5,
+          "errors": 11,
+          "substitutions": 2,
+          "deletions": 0,
+          "insertions": 9,
+          "segment_assignment": [
+            "H0",
+            "H2"
+          ]
+        },
+        {
+          "session_id": "s31",
+          "n": 4,
+          "errors": 8,
+          "substitutions": 1,
+          "deletions": 0,
+          "insertions": 7,
+          "segment_assignment": [
+            "H0",
+            "H1"
+          ]
+        },
+        {
+          "session_id": "s32",
+          "n": 6,
+          "errors": 5,
+          "substitutions": 5,
+          "deletions": 0,
+          "insertions": 0,
+          "segment_assignment": [
+            "H1",
+            "H1",
+            "H1"
+          ]
+        },
+        {
+          "session_id": "s33",
+          "n": 14,
+          "errors": 8,
+          "substitutions": 2,
+          "deletions": 6,
+          "insertions": 0,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H1",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s34",
+          "n": 7,
+          "errors": 11,
+          "substitutions": 4,
+          "deletions": 0,
+          "insertions": 7,
+          "segment_assignment": [
+            "H1",
+            "H0",
+            "H1"
+          ]
+        },
+        {
+          "session_id": "s35",
+          "n": 6,
+          "errors": 10,
+          "substitutions": 5,
+          "deletions": 0,
+          "insertions": 5,
+          "segment_assignment": [
+            "H0",
+            "H1",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s36",
+          "n": 17,
+          "errors": 13,
+          "substitutions": 3,
+          "deletions": 10,
+          "insertions": 0,
+          "segment_assignment": [
+            "H2",
+            "H0",
+            "H0",
+            "H2",
+            "H2",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s37",
+          "n": 3,
+          "errors": 9,
+          "substitutions": 1,
+          "deletions": 1,
+          "insertions": 7,
+          "segment_assignment": [
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s38",
+          "n": 10,
+          "errors": 9,
+          "substitutions": 7,
+          "deletions": 0,
+          "insertions": 2,
+          "segment_assignment": [
+            "H1",
+            "H2",
+            "H2",
+            "H2",
+            "H2"
+          ]
+        },
+        {
+          "session_id": "s39",
+          "n": 6,
+          "errors": 9,
+          "substitutions": 0,
+          "deletions": 2,
+          "insertions": 7,
+          "segment_assignment": [
+            "H1",
+            "H1",
+            "H2"
+          ]
+        },
+        {
+          "session_id": "s40",
+          "n": 15,
+          "errors": 10,
+          "substitutions": 2,
+          "deletions": 7,
+          "insertions": 1,
+          "segment_assignment": [
+            "H0",
+            "H2",
+            "H2",
+            "H2",
+            "H0",
+            "H2"
+          ]
+        },
+        {
+          "session_id": "s41",
+          "n": 2,
+          "errors": 8,
+          "substitutions": 1,
+          "deletions": 0,
+          "insertions": 7,
+          "segment_assignment": [
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s42",
+          "n": 10,
+          "errors": 7,
+          "substitutions": 4,
+          "deletions": 2,
+          "insertions": 1,
+          "segment_assignment": [
+            "H2",
+            "H1",
+            "H1",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s43",
+          "n": 8,
+          "errors": 7,
+          "substitutions": 1,
+          "deletions": 6,
+          "insertions": 0,
+          "segment_assignment": [
+            "H1",
+            "H1",
+            "H1",
+            "H1",
+            "H1"
+          ]
+        },
+        {
+          "session_id": "s44",
+          "n": 4,
+          "errors": 5,
+          "substitutions": 4,
+          "deletions": 0,
+          "insertions": 1,
+          "segment_assignment": [
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s45",
+          "n": 5,
+          "errors": 10,
+          "substitutions": 3,
+          "deletions": 0,
+          "insertions": 7,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s46",
+          "n": 1,
+          "errors": 8,
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 8,
+          "segment_assignment": [
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s47",
+          "n": 5,
+          "errors": 11,
+          "substitutions": 1,
+          "deletions": 0,
+          "insertions": 10,
+          "segment_assignment": [
+            "H0",
+            "H1",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s48",
+          "n": 3,
+          "errors": 11,
+          "substitutions": 0,
+          "deletions": 1,
+          "insertions": 10,
+          "segment_assignment": [
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s49",
+          "n": 17,
+          "errors": 13,
+          "substitutions": 5,
+          "deletions": 7,
+          "insertions": 1,
+          "segment_assignment": [
+            "H1",
+            "H1",
+            "H1",
+            "H1",
+            "H1",
+            "H1"
+          ]
+        },
+        {
+          "session_id": "s50",
+          "n": 17,
+          "errors": 13,
+          "substitutions": 7,
+          "deletions": 6,
+          "insertions": 0,
+          "segment_assignment": [
+            "H1",
+            "H1",
+            "H1",
+            "H1",
+            "H1"
+          ]
+        },
+        {
+          "session_id": "s51",
+          "n": 10,
+          "errors": 8,
+          "substitutions": 1,
+          "deletions": 6,
+          "insertions": 1,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s52",
+          "n": 14,
+          "errors": 13,
+          "substitutions": 0,
+          "deletions": 13,
+          "insertions": 0,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H0",
+            "H0",
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s53",
+          "n": 3,
+          "errors": 15,
+          "substitutions": 1,
+          "deletions": 0,
+          "insertions": 14,
+          "segment_assignment": [
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s54",
+          "n": 7,
+          "errors": 6,
+          "substitutions": 1,
+          "deletions": 4,
+          "insertions": 1,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s55",
+          "n": 6,
+          "errors": 9,
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 9,
+          "segment_assignment": [
+            "H1",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s56",
+          "n": 9,
+          "errors": 7,
+          "substitutions": 3,
+          "deletions": 4,
+          "insertions": 0,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H0",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s57",
+          "n": 9,
+          "errors": 10,
+          "substitutions": 6,
+          "deletions": 1,
+          "insertions": 3,
+          "segment_assignment": [
+            "H0",
+            "H1",
+            "H0"
+          ]
+        },
+        {
+          "session_id": "s58",
+          "n": 3,
+          "errors": 3,
+          "substitutions": 3,
+          "deletions": 0,
+          "insertions": 0,
+          "segment_assignment": [
+            "H1"
+          ]
+        },
+        {
+          "session_id": "s59",
+          "n": 10,
+          "errors": 8,
+          "substitutions": 1,
+          "deletions": 7,
+          "insertions": 0,
+          "segment_assignment": [
+            "H0",
+            "H0",
+            "H0"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build report samples
+    # private の repo では Pages が使えないので、public になるまで走らせない
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - run: cargo build --release --locked -p tmolus-cli
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: data/ami/ES2004a/ES2004a.Mix-Headset.wav
+          key: ami-ES2004a-Mix-Headset
+      - name: Fetch AMI ES2004a audio
+        run: |
+          wav=data/ami/ES2004a/ES2004a.Mix-Headset.wav
+          if [ ! -f "$wav" ]; then
+            mkdir -p "$(dirname "$wav")"
+            curl -fsSL -o "$wav" https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/ES2004a/audio/ES2004a.Mix-Headset.wav
+          fi
+      - run: uv run tools/report_samples.py html --out _site/reports --audio data/ami/ES2004a/ES2004a.Mix-Headset.wav
+      # サイトの入口ができるまでは、/ から /reports/ へ移す
+      - run: |
+          cat > _site/index.html <<'EOF'
+          <!DOCTYPE html>
+          <html lang="en">
+          <meta charset="utf-8">
+          <title>tmolus</title>
+          <meta http-equiv="refresh" content="0; url=reports/">
+          <p><a href="reports/">tmolus report samples</a></p>
+          </html>
+          EOF
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -79,6 +79,7 @@ impl Metric for CpErrorRate {
         Ok(SessionScore::Text(TextScore {
             counts,
             assignment: Some(assignment),
+            segment_assignment: None,
             warnings: Vec::new(),
         }))
     }
@@ -374,7 +375,7 @@ mod tests {
         };
         match metric.score(&ctx).unwrap() {
             SessionScore::Text(score) => score,
-            SessionScore::Der(_) => unreachable!(),
+            _ => unreachable!(),
         }
     }
 

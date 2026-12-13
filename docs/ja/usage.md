@@ -23,7 +23,7 @@ tmolus.cer("きょうはいい天気", "きょうはいい天気だ")
 # Score(rate=0.125, errors=1, n=8, substitutions=0, deletions=0, insertions=1)
 ```
 
-- `evaluate` の `metrics` に選べるのは `"wer"`、`"cer"`、`"cpwer"`、`"cpcer"`、`"tcpwer"`、`"tcpcer"`、`"der"` です。tcp 系には `collar` が要ります（[下](#時刻を見る指標tcpwer--tcpcer)）。DER は [DER](der.md) にあります。
+- `evaluate` の `metrics` に選べるのは `"wer"`、`"cer"`、`"cpwer"`、`"cpcer"`、`"tcpwer"`、`"tcpcer"`、`"orcwer"`、`"orccer"`、`"greedy-orcwer"`、`"greedy-orccer"`、`"der"`、`"jer"` です。tcp 系には `collar` が要ります（[下](#時刻を見る指標tcpwer--tcpcer)）。ORC-WER は[下](#話者の名前を見ない採点orc-wer)にあります。DER と JER は [DER と JER](der.md) にあります。
 - 全体の値（`result["cpcer"]`）は、全 session の件数を足してから割った率です。
 - 話者の対応（ref の話者 → hyp の話者）は、`sessions` の cp 系の内訳にだけ載ります。`unmatched_ref`、`unmatched_hyp` は相手のいない話者です。
 - `result.to_dict()` は `{"metrics", "sessions", "warnings"}` の `dict` を、`result.to_json()` は同じ中身の JSON を返します。
@@ -125,6 +125,34 @@ token の時刻は MeetEval の既定と同じ方法で推定します。[単語
 - tcpWER の件数は MeetEval 0.4.3 の tcpWER と一致します。MeetEval に tcpCER は無く、tcpCER は区間を 1 文字ずつ等分します。
 - `--collar` は tcp 系の指標にだけ効きます。DER は `--der-collar-width` を使います。
 - signature の `timing` は、側ごとに時刻を推定したか（`segment`）、単語ごとの時刻を使ったか（`word`）、混ざっているか（`mixed`。MeetEval では再現できません）を示します。
+
+## 話者の名前を見ない採点（ORC-WER）
+
+ORC-WER は ref の話者を見ず、ref の発話ごとに hyp の話者を 1 人選び、誤りが最も少なくなる割り当てで比べます。話者の取り違えは誤りにならないので、cpWER との差が話者の割り当てによる誤りの量になります。`mtg-001` では 3 つ目の発話が `spk1` に割り当てられ、cpCER より低くなります。
+
+```console
+$ tmolus score examples/ref.seglst.json examples/hyp.seglst.json --metrics cpcer,orccer,greedy-orccer
+metric           rate  errors   n  sub  del  ins
+cpcer          31.15%      19  61    2    9    8
+orccer          8.20%       5  61    2    2    1
+greedy-orccer   8.20%       5  61    2    2    1
+
+cpcer          cpCER | tok=char | norm=none | tmolus 0.3.0
+orccer         orcCER | tok=char | norm=none | tmolus 0.3.0
+greedy-orccer  greedy-orcCER | tok=char | norm=none | tmolus 0.3.0
+```
+
+| 指標 | 割り当て | 計算量 |
+| --- | --- | --- |
+| `orcwer`、`orccer` | 誤りが最も少ない割り当て（MeetEval の `orcwer` と同じ） | hyp の話者ごとの token 数の積で増える。hyp の話者が 3 人以上だと計算できないことが多く、表が 1 億セルを超えると error を返す |
+| `greedy-orcwer`、`greedy-orccer` | cpWER の対応から始め、誤りが減る限り発話を動かす（MeetEval の `greedy_orcwer` と同じ）。誤りは `orcwer` より多くなることがある | cpWER と同じくらい。AMI ES2004a（17 分、hyp の話者 4 人）で約 0.1 秒 |
+
+session ごとの内訳には、ref の segment ごとの hyp の話者 `segment_assignment` が入力の順に載ります。token の無い segment は `None`（JSON では `null`）です。
+
+```python
+result = tmolus.evaluate("examples/ref.seglst.json", "examples/hyp.seglst.json", metrics=["orccer"])
+result.sessions[0]["orccer"]["segment_assignment"]  # ['spk0', 'spk1', 'spk1']
+```
 
 ## 信頼区間と 2 つのモデルの比較
 

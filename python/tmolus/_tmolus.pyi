@@ -5,7 +5,20 @@ from typing import Any, Literal, final
 __version__: str
 
 _Format = Literal["seglst", "jsonl", "stm", "rttm", "ctm", "lhotse"]
-_Metric = Literal["wer", "cer", "cpwer", "cpcer", "tcpwer", "tcpcer", "der"]
+_Metric = Literal[
+    "wer",
+    "cer",
+    "cpwer",
+    "cpcer",
+    "tcpwer",
+    "tcpcer",
+    "orcwer",
+    "orccer",
+    "greedy-orcwer",
+    "greedy-orccer",
+    "der",
+    "jer",
+]
 _AlignMetric = Literal["wer", "cer", "cpwer", "cpcer", "tcpwer", "tcpcer"]
 # "none" か、"nfkc" "lower" "punct" を "," でつないだ文字列。例は "nfkc,lower,punct"
 # 組み合わせを Literal では書き切れないので str にしている
@@ -101,11 +114,34 @@ class DerScore:
         """結果に影響する設定を表す 1 行。"""
 
 @final
+class JerScore:
+    """JER の全体の結果。率は、全 session の ref の話者ごとの誤り率の平均。"""
+
+    @property
+    def rate(self) -> float | None:
+        """ref の話者ごとの (union - intersection) / union の平均。
+
+        ref の話者がいないときは `None`。
+        """
+    @property
+    def speaker_count(self) -> int:
+        """平均を取った ref の話者の数。全 session の合計。"""
+    @property
+    def interval(self) -> tuple[float, float] | None:
+        """誤り率の信頼区間 `(low, high)`。
+
+        `bootstrap` を渡さなかったとき、session が 1 つのときは `None`。
+        """
+    @property
+    def signature(self) -> str:
+        """結果に影響する設定を表す 1 行。"""
+
+@final
 class Result:
     """`evaluate` の結果。`result["cer"]` で指標ごとの全体の値を引く。"""
 
-    def __getitem__(self, name: str) -> Score | DerScore:
-        """指標の全体の値。DER は `DerScore`、それ以外は `Score`。"""
+    def __getitem__(self, name: str) -> Score | DerScore | JerScore:
+        """指標の全体の値。DER は `DerScore`、JER は `JerScore`、それ以外は `Score`。"""
     def __contains__(self, name: object) -> bool: ...
     @property
     def sessions(self) -> list[dict[str, Any]]:
@@ -113,7 +149,13 @@ class Result:
 
         cp 系の指標の内訳は、ref の話者から hyp の話者への対応 `assignment` と、
         対応する相手のいない `unmatched_ref`、`unmatched_hyp` も持つ。
+        ORC 系の指標の内訳は、ref の segment ごとに割り当てた hyp の話者の list
+        `segment_assignment` を持つ。順は session の中での入力の順で、
+        token の無い segment は `None`。
         DER の内訳は `rate`、`miss`、`false_alarm`、`confusion`、`total` を秒で持つ。
+        JER の内訳は `rate`、`speaker_count` と、ref の話者ごとの `speakers` を持つ。
+        `speakers` の要素は `reference`、対応した `hypothesis` (無ければ `None`)、`rate`、
+        `intersection`・`union` の秒。
         """
     @property
     def warnings(self) -> list[str]:
@@ -155,7 +197,12 @@ def evaluate(
     `uem` に評価区間を渡すと、DER はその区間だけを採点する。UEM の file の path か、
     `{"ES2004a": [(0.0, 600.0), (620.0, 1049.72)]}` のような dict を渡せる。UEM が無いとき、
     または UEM に無い session は、ref と hyp の発話がある範囲の全体を採点する。
-    `uem` は DER を選んだときだけ渡せる。
+    `uem` は DER か JER を選んだときだけ渡せる。
+
+    JER は `der_collar_width`、`der_overlap`、`uem` を DER と同じく使い、話者の対応も DER と同じ。
+
+    `orcwer`・`orccer` は、hyp の話者ごとの token 数 + 1 の積と ref の segment 数の積が
+    1 億を超えると `ConfigError` になる。そのときは近似の `greedy-orcwer`・`greedy-orccer` を使う。
 
     `bootstrap` に回数 (例: 1000) を渡すと、session を重複ありで選び直して全体の誤り率の
     信頼区間を percentile 法で求め、`Score.interval` と `to_dict()` の `metrics` の
@@ -182,10 +229,10 @@ class Difference:
     def interval(self) -> tuple[float, float] | None:
         """差の信頼区間 `(low, high)`。session が 1 つのときは `None`。"""
     @property
-    def a(self) -> Score | DerScore:
+    def a(self) -> Score | DerScore | JerScore:
         """hyp A の全体の結果。`interval` に A の誤り率の信頼区間を持つ。"""
     @property
-    def b(self) -> Score | DerScore:
+    def b(self) -> Score | DerScore | JerScore:
         """hyp B の全体の結果。`interval` に B の誤り率の信頼区間を持つ。"""
 
 @final

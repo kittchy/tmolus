@@ -6,7 +6,7 @@ use pyo3::exceptions::{PyIndexError, PyKeyError};
 use pyo3::prelude::*;
 use serde_json::{Map, Value, json};
 use tmolus::bootstrap::{Bootstrap, Interval};
-use tmolus::metric::DerScore as CoreDerScore;
+use tmolus::metric::{DerScore as CoreDerScore, JerScore as CoreJerScore};
 use tmolus::model::Counts;
 use tmolus::report::{
     AlignReport, Comparison as CoreComparison, MetricReport, Report, Total, alignment_json,
@@ -35,7 +35,7 @@ impl Score {
                 signature: m.signature.clone(),
                 interval: interval(m),
             }),
-            Total::Der(_) => Err(TmolusError::new_err(format!(
+            Total::Der(_) | Total::Jer(_) => Err(TmolusError::new_err(format!(
                 "metric `{}` is not supported in Python yet",
                 m.name
             ))),
@@ -166,22 +166,66 @@ impl DerScore {
     }
 }
 
+/// JER の全体の結果。率は、全 session の ref の話者ごとの誤り率の平均。
+/// 話者ごとの値は `Result.sessions` の内訳に入る。
+#[pyclass(module = "tmolus", frozen)]
+#[derive(Debug, Clone)]
+pub struct JerScore {
+    jer: CoreJerScore,
+    #[pyo3(get)]
+    signature: String,
+    interval: Option<Interval>,
+}
+
+#[pymethods]
+impl JerScore {
+    /// 誤り率。ref の話者がいないときは `None`
+    #[getter]
+    fn rate(&self) -> Option<f64> {
+        self.jer.rate()
+    }
+
+    /// 平均を取った ref の話者の数（全 session の合計）
+    #[getter]
+    fn speaker_count(&self) -> usize {
+        self.jer.speakers.len()
+    }
+
+    /// 誤り率の信頼区間 `(low, high)`。`bootstrap` を渡さなかったとき、求められなかったときは `None`
+    #[getter]
+    fn interval(&self) -> Option<(f64, f64)> {
+        self.interval.map(|i| (i.low, i.high))
+    }
+
+    fn __repr__(&self) -> String {
+        let rate = self
+            .jer
+            .rate()
+            .map_or_else(|| "None".to_owned(), |r| r.to_string());
+        format!(
+            "JerScore(rate={rate}, speaker_count={})",
+            self.speaker_count()
+        )
+    }
+}
+
 /// 指標の結果が持つ信頼区間。
 fn interval(m: &MetricReport) -> Option<Interval> {
     m.interval.and_then(|ci| ci.interval)
 }
 
-/// 1 つの指標の全体の結果。text の指標は [`Score`]、DER は [`DerScore`]。
+/// 1 つの指標の全体の結果。text の指標は [`Score`]、DER は [`DerScore`]、JER は [`JerScore`]。
 #[derive(Debug, Clone)]
 enum MetricScore {
     Text(Score),
     Der(DerScore),
+    Jer(JerScore),
 }
 
 impl MetricScore {
     /// core の 1 指標の結果から、全体の値を作る。
     fn from_metric(m: &MetricReport) -> Self {
-        match m.total {
+        match m.total.clone() {
             Total::Text(counts) => Self::Text(Score {
                 counts,
                 signature: m.signature.clone(),
@@ -192,14 +236,20 @@ impl MetricScore {
                 signature: m.signature.clone(),
                 interval: interval(m),
             }),
+            Total::Jer(jer) => Self::Jer(JerScore {
+                jer,
+                signature: m.signature.clone(),
+                interval: interval(m),
+            }),
         }
     }
 
-    /// Python の `Score` か `DerScore` にする。
+    /// Python の `Score`・`DerScore`・`JerScore` にする。
     fn to_py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         match self {
             Self::Text(s) => Ok(Bound::new(py, s.clone())?.into_any()),
             Self::Der(s) => Ok(Bound::new(py, s.clone())?.into_any()),
+            Self::Jer(s) => Ok(Bound::new(py, s.clone())?.into_any()),
         }
     }
 
@@ -208,6 +258,7 @@ impl MetricScore {
         match self {
             Self::Text(s) => s.counts.rate(),
             Self::Der(s) => s.der.rate(),
+            Self::Jer(s) => s.jer.rate(),
         }
     }
 }
@@ -432,7 +483,7 @@ impl EvalResult {
         })
     }
 
-    /// 全体の結果の表。text の指標と DER は列が違うので、表を分ける。
+    /// 全体の結果の表。text の指標・DER・JER は列が違うので、表を分ける。
     /// 信頼区間を求めたときは、rate の次に区間の列を置き、最後に求め方の 1 行を足す。
     fn table(&self) -> String {
         let rate =
@@ -449,6 +500,7 @@ impl EvalResult {
         };
         let mut text = String::new();
         let mut der = String::new();
+        let mut jer = String::new();
         let mut signatures = String::new();
         for (name, s) in &self.scores {
             match s {
@@ -477,6 +529,16 @@ impl EvalResult {
                         s.false_alarm(),
                         s.confusion(),
                         s.total()
+                    );
+                    let _ = writeln!(signatures, "{}", s.signature);
+                }
+                MetricScore::Jer(s) => {
+                    let _ = writeln!(
+                        jer,
+                        "{name:<8} {:>8}{} {:>9}",
+                        rate(s.jer.rate()),
+                        ci(s.interval),
+                        s.speaker_count()
                     );
                     let _ = writeln!(signatures, "{}", s.signature);
                 }
@@ -509,6 +571,17 @@ impl EvalResult {
                 "metric", "rate", ci_header, "miss", "fa", "confusion", "total"
             );
             out += &der;
+        }
+        if !jer.is_empty() {
+            if !out.is_empty() {
+                out.push('\n');
+            }
+            let _ = writeln!(
+                out,
+                "{:<8} {:>8}{} {:>9}",
+                "metric", "rate", ci_header, "speakers"
+            );
+            out += &jer;
         }
         out += &signatures;
         out.pop();

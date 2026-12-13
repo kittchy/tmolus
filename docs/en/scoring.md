@@ -54,6 +54,6 @@ tcpWER | tok=word | norm=none | collar=5.0s | timing=ref:segment,hyp:word | tmol
 | `timing` | tcp metrics only. How token times were obtained on each side (see [Usage](usage.md#time-constrained-metrics-tcpwer--tcpcer)) |
 | Last | tmolus version |
 
-The DER signature has its own fields, described in [DER](der.md).
+The DER and JER signatures have their own fields, described in [DER and JER](der.md).
 
 The metric definitions are in [DD chapter 5](../dd.html#metrics) (Japanese).

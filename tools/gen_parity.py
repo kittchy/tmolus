@@ -13,7 +13,10 @@
 # ///
 """既存ツールの出力を、突き合わせ test の期待値 JSON にする。
 
-使い方: uv run tools/gen_parity.py {jiwer,meeteval-cpwer,meeteval-tcpwer,pyannote-der,md-eval}
+使い方: uv run tools/gen_parity.py <tool>
+
+<tool> は jiwer、meeteval-cpwer、meeteval-tcpwer、meeteval-orcwer、pyannote-der、
+pyannote-jer、md-eval のどれか。
 """
 
 import argparse
@@ -145,6 +148,54 @@ def gen_meeteval_tcpwer(parity_dir: Path) -> None:
     write_expected(case_dir, expected)
 
 
+def gen_meeteval_orcwer(parity_dir: Path) -> None:
+    """parity_dir/meeteval-orcwer/cases.json の各 case を MeetEval の ORC-WER で採点する。
+
+    結果は expected.json に書く。
+
+    case の ref と hyp は parity_dir からの相対 path の SegLST。
+    algorithm は厳密な `orcwer` か、近似の `greedy_orcwer`。正規化はしない。
+    segment ごとの割り当ては ref の入力の順に並べ、単語の無い segment は None にする。
+    MeetEval はそうした segment にも話者の名前の最初の stream を入れるが、割り当てに意味は無い。
+    """
+    import meeteval
+    from meeteval.io import SegLST
+
+    check_version("meeteval", MEETEVAL_VERSION)
+    case_dir = parity_dir / "meeteval-orcwer"
+    cases = read_cases(case_dir)
+    functions = {"orcwer": meeteval.wer.orcwer, "greedy_orcwer": meeteval.wer.greedy_orcwer}
+
+    results = []
+    for case in cases:
+        ref_path, hyp_path = (parity_dir / case[side] for side in ("ref", "hyp"))
+        scores = functions[case["algorithm"]](SegLST.load(ref_path), SegLST.load(hyp_path))
+        segments = defaultdict(list)
+        for segment in read_seglst(ref_path):
+            segments[segment["session_id"]].append(segment)
+        sessions = []
+        for session_id, score in sorted(scores.items()):
+            assignment = [
+                stream if segment["words"].split() else None
+                for stream, segment in zip(score.assignment, segments[session_id], strict=True)
+            ]
+            sessions.append(
+                {
+                    "session_id": session_id,
+                    "n": score.length,
+                    "errors": score.errors,
+                    "substitutions": score.substitutions,
+                    "deletions": score.deletions,
+                    "insertions": score.insertions,
+                    "segment_assignment": assignment,
+                }
+            )
+        results.append({"id": case["id"], "sessions": sessions})
+
+    expected = {"tool": "meeteval", "version": MEETEVAL_VERSION, "cases": results}
+    write_expected(case_dir, expected)
+
+
 def read_seglst(path: Path) -> list[dict]:
     """SegLST の file を、小数を Decimal にして読む。
 
@@ -222,22 +273,31 @@ def read_uem(path: Path) -> dict[str, list[tuple[float, float]]]:
     return dict(sessions)
 
 
-def gen_pyannote_der(parity_dir: Path) -> None:
-    """parity_dir/der/cases.json の各 case を pyannote.metrics の DER で採点する。
+def read_speaker_segments(path: Path) -> dict[str, list[tuple[str, float, float]]]:
+    """RTTM か SegLST (.json) を、session ごとに話者・始まり・終わりの組の list にする。"""
+    if path.suffix != ".json":
+        return read_rttm(path)
+    sessions = defaultdict(list)
+    for seg in json.loads(path.read_text(encoding="utf-8")):
+        sessions[seg["session_id"]].append((seg["speaker"], seg["start_time"], seg["end_time"]))
+    return dict(sessions)
 
-    結果は session ごとに expected.pyannote.json に書く。
+
+def pyannote_sessions(parity_dir: Path, metric_class, components) -> list[dict]:
+    """parity_dir/der/cases.json の各 case を、pyannote.metrics の metric_class で
+    session ごとに採点する。
+
+    components は pyannote.metrics の detail を、期待値に書く dict にする関数。
     同じ話者の発話どうしの重なりを残すため、発話ごとに別の track にする。
     UEM が無い case は uem を渡さず、pyannote.metrics の既定の範囲で採点する。
     既定の範囲は、ref と hyp の発話がある範囲の全体。
     """
     from pyannote.core import Annotation, Segment, Timeline
-    from pyannote.metrics.diarization import DiarizationErrorRate
 
     check_version("pyannote.metrics", PYANNOTE_METRICS_VERSION)
     check_version("pyannote.core", PYANNOTE_CORE_VERSION)
     check_version("scipy", SCIPY_VERSION)
-    case_dir = parity_dir / "der"
-    cases = read_cases(case_dir)
+    cases = read_cases(parity_dir / "der")
 
     def annotation(utterances: list[tuple[str, float, float]]) -> Annotation:
         ann = Annotation()
@@ -247,10 +307,10 @@ def gen_pyannote_der(parity_dir: Path) -> None:
 
     results = []
     for case in cases:
-        reference = read_rttm(parity_dir / case["ref"])
-        hypothesis = read_rttm(parity_dir / case["hyp"])
+        reference = read_speaker_segments(parity_dir / case["ref"])
+        hypothesis = read_speaker_segments(parity_dir / case["hyp"])
         uem = read_uem(parity_dir / case["uem"]) if case["uem"] else {}
-        metric = DiarizationErrorRate(
+        metric = metric_class(
             collar=case["collar_width"], skip_overlap=case["overlap"] == "exclude"
         )
         sessions = []
@@ -262,24 +322,56 @@ def gen_pyannote_der(parity_dir: Path) -> None:
                 uem=Timeline([Segment(b, e) for b, e in spans]) if spans else None,
                 detailed=True,
             )
-            sessions.append(
-                {
-                    "session_id": session_id,
-                    "miss": detail["missed detection"],
-                    "false_alarm": detail["false alarm"],
-                    "confusion": detail["confusion"],
-                    "total": detail["total"],
-                }
-            )
+            sessions.append({"session_id": session_id, **components(detail)})
         results.append({"id": case["id"], "sessions": sessions})
+    return results
 
+
+def write_pyannote_expected(parity_dir: Path, results: list[dict], name: str) -> None:
+    """pyannote.metrics の結果を parity_dir/der/name に書く。"""
     expected = {
         "tool": "pyannote.metrics",
         "version": PYANNOTE_METRICS_VERSION,
         "dependencies": {"pyannote.core": PYANNOTE_CORE_VERSION, "scipy": SCIPY_VERSION},
         "cases": results,
     }
-    write_expected(case_dir, expected, "expected.pyannote.json")
+    write_expected(parity_dir / "der", expected, name)
+
+
+def gen_pyannote_der(parity_dir: Path) -> None:
+    """parity_dir/der/cases.json の各 case を pyannote.metrics の DER で採点し、
+    session ごとに expected.pyannote.json に書く。
+    """
+    from pyannote.metrics.diarization import DiarizationErrorRate
+
+    def components(detail) -> dict:
+        return {
+            "miss": detail["missed detection"],
+            "false_alarm": detail["false alarm"],
+            "confusion": detail["confusion"],
+            "total": detail["total"],
+        }
+
+    results = pyannote_sessions(parity_dir, DiarizationErrorRate, components)
+    write_pyannote_expected(parity_dir, results, "expected.pyannote.json")
+
+
+def gen_pyannote_jer(parity_dir: Path) -> None:
+    """parity_dir/der/cases.json の各 case を pyannote.metrics の JER で採点し、
+    session ごとに expected.pyannote-jer.json に書く。
+
+    speaker_count は平均を取った ref の話者の数、speaker_error は話者ごとの誤り率の合計。
+    """
+    from pyannote.metrics.diarization import JaccardErrorRate
+
+    def components(detail) -> dict:
+        return {
+            "speaker_count": detail["speaker count"],
+            "speaker_error": detail["speaker error"],
+        }
+
+    results = pyannote_sessions(parity_dir, JaccardErrorRate, components)
+    write_pyannote_expected(parity_dir, results, "expected.pyannote-jer.json")
 
 
 def gen_md_eval(parity_dir: Path) -> None:
@@ -391,7 +483,9 @@ GENERATORS = {
     "jiwer": gen_jiwer,
     "meeteval-cpwer": gen_meeteval_cpwer,
     "meeteval-tcpwer": gen_meeteval_tcpwer,
+    "meeteval-orcwer": gen_meeteval_orcwer,
     "pyannote-der": gen_pyannote_der,
+    "pyannote-jer": gen_pyannote_jer,
     "md-eval": gen_md_eval,
 }
 

@@ -44,6 +44,13 @@ pub struct ClassOverlap {
     pub false_alarm: Time,
     /// min(R, H) の積分
     pub paired: Time,
+    /// `reference_active[r]`: ref の class `r` の区間が 1 つ以上開いている時間。
+    /// 同じ class の区間どうしの重なりは 1 回だけ数える
+    pub reference_active: Vec<Time>,
+    /// `hypothesis_active[h]`: hyp の class `h` の区間が 1 つ以上開いている時間
+    pub hypothesis_active: Vec<Time>,
+    /// `both_active[r][h]`: ref の class `r` と hyp の class `h` の区間が、どちらも 1 つ以上開いている時間
+    pub both_active: Vec<Vec<Time>>,
 }
 
 /// 時刻の上の出来事。同じ時刻の出来事をまとめて処理してから、次の時刻までの区間を数える。
@@ -113,6 +120,9 @@ pub fn class_overlap(
     let mut result = ClassOverlap {
         overlap: vec![vec![Time::default(); hyp_names.len()]; ref_names.len()],
         common: vec![vec![Time::default(); hyp_names.len()]; ref_names.len()],
+        reference_active: vec![Time::default(); ref_names.len()],
+        hypothesis_active: vec![Time::default(); hyp_names.len()],
+        both_active: vec![vec![Time::default(); hyp_names.len()]; ref_names.len()],
         reference: ref_names,
         hypothesis: hyp_names,
         ..ClassOverlap::default()
@@ -132,7 +142,15 @@ pub fn class_overlap(
         add(&mut result.miss, (r - h).max(0), dt);
         add(&mut result.false_alarm, (h - r).max(0), dt);
         add(&mut result.paired, r.min(h), dt);
+        for &hc in &step.hypothesis.list {
+            if let Some(cell) = result.hypothesis_active.get_mut(hc) {
+                add(cell, 1, dt);
+            }
+        }
         for &rc in &step.reference.list {
+            if let Some(cell) = result.reference_active.get_mut(rc) {
+                add(cell, 1, dt);
+            }
             let nr = i64::from(step.reference.count_of(rc));
             for &hc in &step.hypothesis.list {
                 let nh = i64::from(step.hypothesis.count_of(hc));
@@ -141,6 +159,13 @@ pub fn class_overlap(
                 }
                 if let Some(cell) = result.common.get_mut(rc).and_then(|row| row.get_mut(hc)) {
                     add(cell, nr.min(nh), dt);
+                }
+                if let Some(cell) = result
+                    .both_active
+                    .get_mut(rc)
+                    .and_then(|row| row.get_mut(hc))
+                {
+                    add(cell, 1, dt);
                 }
             }
         }
@@ -430,6 +455,10 @@ mod tests {
         assert_eq!(secs(o.miss), 2.0);
         assert_eq!(secs(o.overlap[0][0]), 8.0);
         assert_eq!(secs(o.common[0][0]), 6.0);
+        // 区間が開いているかだけを見る量は、重なりを 1 回だけ数える
+        assert_eq!(secs(o.reference_active[0]), 6.0);
+        assert_eq!(secs(o.hypothesis_active[0]), 6.0);
+        assert_eq!(secs(o.both_active[0][0]), 6.0);
     }
 
     #[test]

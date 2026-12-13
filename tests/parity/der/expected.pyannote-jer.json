@@ -1,0 +1,750 @@
+{
+  "tool": "pyannote.metrics",
+  "version": "4.3.0",
+  "dependencies": {
+    "pyannote.core": "6.1.0",
+    "scipy": "1.18.1"
+  },
+  "cases": [
+    {
+      "id": "u3/uem=none/collar=0.0/include",
+      "sessions": [
+        {
+          "session_id": "u3",
+          "speaker_count": 2.0,
+          "speaker_error": 0.5666666666666667
+        }
+      ]
+    },
+    {
+      "id": "u3/uem=none/collar=0.0/exclude",
+      "sessions": [
+        {
+          "session_id": "u3",
+          "speaker_count": 2.0,
+          "speaker_error": 0.5666666666666667
+        }
+      ]
+    },
+    {
+      "id": "u3/uem=none/collar=0.5/include",
+      "sessions": [
+        {
+          "session_id": "u3",
+          "speaker_count": 2.0,
+          "speaker_error": 0.5239766081871344
+        }
+      ]
+    },
+    {
+      "id": "u3/uem=none/collar=0.5/exclude",
+      "sessions": [
+        {
+          "session_id": "u3",
+          "speaker_count": 2.0,
+          "speaker_error": 0.5239766081871344
+        }
+      ]
+    },
+    {
+      "id": "u3/uem=u3/collar=0.0/include",
+      "sessions": [
+        {
+          "session_id": "u3",
+          "speaker_count": 2.0,
+          "speaker_error": 0.5666666666666667
+        }
+      ]
+    },
+    {
+      "id": "u3/uem=u3/collar=0.0/exclude",
+      "sessions": [
+        {
+          "session_id": "u3",
+          "speaker_count": 2.0,
+          "speaker_error": 0.5666666666666667
+        }
+      ]
+    },
+    {
+      "id": "u3/uem=u3/collar=0.5/include",
+      "sessions": [
+        {
+          "session_id": "u3",
+          "speaker_count": 2.0,
+          "speaker_error": 0.5239766081871344
+        }
+      ]
+    },
+    {
+      "id": "u3/uem=u3/collar=0.5/exclude",
+      "sessions": [
+        {
+          "session_id": "u3",
+          "speaker_count": 2.0,
+          "speaker_error": 0.5239766081871344
+        }
+      ]
+    },
+    {
+      "id": "zero-length/uem=none/collar=0.0/include",
+      "sessions": [
+        {
+          "session_id": "zero",
+          "speaker_count": 2.0,
+          "speaker_error": 0.3055555555555556
+        }
+      ]
+    },
+    {
+      "id": "zero-length/uem=none/collar=0.0/exclude",
+      "sessions": [
+        {
+          "session_id": "zero",
+          "speaker_count": 2.0,
+          "speaker_error": 0.3055555555555556
+        }
+      ]
+    },
+    {
+      "id": "zero-length/uem=none/collar=0.5/include",
+      "sessions": [
+        {
+          "session_id": "zero",
+          "speaker_count": 2.0,
+          "speaker_error": 0.3023255813953489
+        }
+      ]
+    },
+    {
+      "id": "zero-length/uem=none/collar=0.5/exclude",
+      "sessions": [
+        {
+          "session_id": "zero",
+          "speaker_count": 2.0,
+          "speaker_error": 0.3023255813953489
+        }
+      ]
+    },
+    {
+      "id": "zero-length/uem=zero/collar=0.0/include",
+      "sessions": [
+        {
+          "session_id": "zero",
+          "speaker_count": 2.0,
+          "speaker_error": 0.3055555555555556
+        }
+      ]
+    },
+    {
+      "id": "zero-length/uem=zero/collar=0.0/exclude",
+      "sessions": [
+        {
+          "session_id": "zero",
+          "speaker_count": 2.0,
+          "speaker_error": 0.3055555555555556
+        }
+      ]
+    },
+    {
+      "id": "zero-length/uem=zero/collar=0.5/include",
+      "sessions": [
+        {
+          "session_id": "zero",
+          "speaker_count": 2.0,
+          "speaker_error": 0.3023255813953489
+        }
+      ]
+    },
+    {
+      "id": "zero-length/uem=zero/collar=0.5/exclude",
+      "sessions": [
+        {
+          "session_id": "zero",
+          "speaker_count": 2.0,
+          "speaker_error": 0.3023255813953489
+        }
+      ]
+    },
+    {
+      "id": "meeteval/uem=none/collar=0.0/include",
+      "sessions": [
+        {
+          "session_id": "recordingA",
+          "speaker_count": 2.0,
+          "speaker_error": 0.7
+        },
+        {
+          "session_id": "recordingB",
+          "speaker_count": 1.0,
+          "speaker_error": 0.30000000000000027
+        }
+      ]
+    },
+    {
+      "id": "meeteval/uem=none/collar=0.0/exclude",
+      "sessions": [
+        {
+          "session_id": "recordingA",
+          "speaker_count": 2.0,
+          "speaker_error": 0.7
+        },
+        {
+          "session_id": "recordingB",
+          "speaker_count": 1.0,
+          "speaker_error": 0.30000000000000027
+        }
+      ]
+    },
+    {
+      "id": "meeteval/uem=none/collar=0.5/include",
+      "sessions": [
+        {
+          "session_id": "recordingA",
+          "speaker_count": 2.0,
+          "speaker_error": 0.7619047619047619
+        },
+        {
+          "session_id": "recordingB",
+          "speaker_count": 1.0,
+          "speaker_error": 0.15000000000000036
+        }
+      ]
+    },
+    {
+      "id": "meeteval/uem=none/collar=0.5/exclude",
+      "sessions": [
+        {
+          "session_id": "recordingA",
+          "speaker_count": 2.0,
+          "speaker_error": 0.7619047619047619
+        },
+        {
+          "session_id": "recordingB",
+          "speaker_count": 1.0,
+          "speaker_error": 0.15000000000000036
+        }
+      ]
+    },
+    {
+      "id": "meeteval/uem=uem/collar=0.0/include",
+      "sessions": [
+        {
+          "session_id": "recordingA",
+          "speaker_count": 2.0,
+          "speaker_error": 0.4333333333333334
+        },
+        {
+          "session_id": "recordingB",
+          "speaker_count": 1.0,
+          "speaker_error": 0.30000000000000027
+        }
+      ]
+    },
+    {
+      "id": "meeteval/uem=uem/collar=0.0/exclude",
+      "sessions": [
+        {
+          "session_id": "recordingA",
+          "speaker_count": 2.0,
+          "speaker_error": 0.4333333333333334
+        },
+        {
+          "session_id": "recordingB",
+          "speaker_count": 1.0,
+          "speaker_error": 0.30000000000000027
+        }
+      ]
+    },
+    {
+      "id": "meeteval/uem=uem/collar=0.5/include",
+      "sessions": [
+        {
+          "session_id": "recordingA",
+          "speaker_count": 2.0,
+          "speaker_error": 0.3333333333333333
+        },
+        {
+          "session_id": "recordingB",
+          "speaker_count": 1.0,
+          "speaker_error": 0.15000000000000036
+        }
+      ]
+    },
+    {
+      "id": "meeteval/uem=uem/collar=0.5/exclude",
+      "sessions": [
+        {
+          "session_id": "recordingA",
+          "speaker_count": 2.0,
+          "speaker_error": 0.3333333333333333
+        },
+        {
+          "session_id": "recordingB",
+          "speaker_count": 1.0,
+          "speaker_error": 0.15000000000000036
+        }
+      ]
+    },
+    {
+      "id": "ami-ES2004a/uem=none/collar=0.0/include",
+      "sessions": [
+        {
+          "session_id": "ES2004a",
+          "speaker_count": 4.0,
+          "speaker_error": 1.2467188485634713
+        }
+      ]
+    },
+    {
+      "id": "ami-ES2004a/uem=none/collar=0.0/exclude",
+      "sessions": [
+        {
+          "session_id": "ES2004a",
+          "speaker_count": 4.0,
+          "speaker_error": 0.8310659975007674
+        }
+      ]
+    },
+    {
+      "id": "ami-ES2004a/uem=none/collar=0.5/include",
+      "sessions": [
+        {
+          "session_id": "ES2004a",
+          "speaker_count": 4.0,
+          "speaker_error": 0.8336731123397088
+        }
+      ]
+    },
+    {
+      "id": "ami-ES2004a/uem=none/collar=0.5/exclude",
+      "sessions": [
+        {
+          "session_id": "ES2004a",
+          "speaker_count": 4.0,
+          "speaker_error": 0.5457203821175954
+        }
+      ]
+    },
+    {
+      "id": "ami-ES2004a/uem=ref/collar=0.0/include",
+      "sessions": [
+        {
+          "session_id": "ES2004a",
+          "speaker_count": 4.0,
+          "speaker_error": 1.2467188485634713
+        }
+      ]
+    },
+    {
+      "id": "ami-ES2004a/uem=ref/collar=0.0/exclude",
+      "sessions": [
+        {
+          "session_id": "ES2004a",
+          "speaker_count": 4.0,
+          "speaker_error": 0.8310659975007674
+        }
+      ]
+    },
+    {
+      "id": "ami-ES2004a/uem=ref/collar=0.5/include",
+      "sessions": [
+        {
+          "session_id": "ES2004a",
+          "speaker_count": 4.0,
+          "speaker_error": 0.8336731123397088
+        }
+      ]
+    },
+    {
+      "id": "ami-ES2004a/uem=ref/collar=0.5/exclude",
+      "sessions": [
+        {
+          "session_id": "ES2004a",
+          "speaker_count": 4.0,
+          "speaker_error": 0.5457203821175954
+        }
+      ]
+    },
+    {
+      "id": "ami-ES2004a/uem=ami-two-spans/collar=0.0/include",
+      "sessions": [
+        {
+          "session_id": "ES2004a",
+          "speaker_count": 4.0,
+          "speaker_error": 1.1076966893125593
+        }
+      ]
+    },
+    {
+      "id": "ami-ES2004a/uem=ami-two-spans/collar=0.0/exclude",
+      "sessions": [
+        {
+          "session_id": "ES2004a",
+          "speaker_count": 4.0,
+          "speaker_error": 0.7466655006791103
+        }
+      ]
+    },
+    {
+      "id": "ami-ES2004a/uem=ami-two-spans/collar=0.5/include",
+      "sessions": [
+        {
+          "session_id": "ES2004a",
+          "speaker_count": 4.0,
+          "speaker_error": 0.6620550685346134
+        }
+      ]
+    },
+    {
+      "id": "ami-ES2004a/uem=ami-two-spans/collar=0.5/exclude",
+      "sessions": [
+        {
+          "session_id": "ES2004a",
+          "speaker_count": 4.0,
+          "speaker_error": 0.45189858082435364
+        }
+      ]
+    },
+    {
+      "id": "random/uem=none/collar=0.0/include",
+      "sessions": [
+        {
+          "session_id": "rand1",
+          "speaker_count": 3.0,
+          "speaker_error": 2.0143503042792403
+        },
+        {
+          "session_id": "rand2",
+          "speaker_count": 3.0,
+          "speaker_error": 2.417052599825033
+        },
+        {
+          "session_id": "rand3",
+          "speaker_count": 3.0,
+          "speaker_error": 2.1594181140826336
+        }
+      ]
+    },
+    {
+      "id": "random/uem=none/collar=0.0/exclude",
+      "sessions": [
+        {
+          "session_id": "rand1",
+          "speaker_count": 3.0,
+          "speaker_error": 2.4682754417503014
+        },
+        {
+          "session_id": "rand2",
+          "speaker_count": 3.0,
+          "speaker_error": 2.5530321028640546
+        },
+        {
+          "session_id": "rand3",
+          "speaker_count": 3.0,
+          "speaker_error": 2.511968610146894
+        }
+      ]
+    },
+    {
+      "id": "random/uem=none/collar=0.5/include",
+      "sessions": [
+        {
+          "session_id": "rand1",
+          "speaker_count": 3.0,
+          "speaker_error": 2.1126313153291503
+        },
+        {
+          "session_id": "rand2",
+          "speaker_count": 3.0,
+          "speaker_error": 2.4823299794064053
+        },
+        {
+          "session_id": "rand3",
+          "speaker_count": 3.0,
+          "speaker_error": 2.3741995001264744
+        }
+      ]
+    },
+    {
+      "id": "random/uem=none/collar=0.5/exclude",
+      "sessions": [
+        {
+          "session_id": "rand1",
+          "speaker_count": 3.0,
+          "speaker_error": 2.5034642461042282
+        },
+        {
+          "session_id": "rand2",
+          "speaker_count": 3.0,
+          "speaker_error": 2.509446826004544
+        },
+        {
+          "session_id": "rand3",
+          "speaker_count": 3.0,
+          "speaker_error": 2.560641501998084
+        }
+      ]
+    },
+    {
+      "id": "random/uem=random/collar=0.0/include",
+      "sessions": [
+        {
+          "session_id": "rand1",
+          "speaker_count": 3.0,
+          "speaker_error": 2.003247701071694
+        },
+        {
+          "session_id": "rand2",
+          "speaker_count": 3.0,
+          "speaker_error": 2.309901315653524
+        },
+        {
+          "session_id": "rand3",
+          "speaker_count": 3.0,
+          "speaker_error": 2.0352418810430537
+        }
+      ]
+    },
+    {
+      "id": "random/uem=random/collar=0.0/exclude",
+      "sessions": [
+        {
+          "session_id": "rand1",
+          "speaker_count": 3.0,
+          "speaker_error": 2.423895651551268
+        },
+        {
+          "session_id": "rand2",
+          "speaker_count": 3.0,
+          "speaker_error": 2.4392176577247002
+        },
+        {
+          "session_id": "rand3",
+          "speaker_count": 3.0,
+          "speaker_error": 2.4176774272479875
+        }
+      ]
+    },
+    {
+      "id": "random/uem=random/collar=0.5/include",
+      "sessions": [
+        {
+          "session_id": "rand1",
+          "speaker_count": 3.0,
+          "speaker_error": 2.15033990984178
+        },
+        {
+          "session_id": "rand2",
+          "speaker_count": 3.0,
+          "speaker_error": 2.40671585240337
+        },
+        {
+          "session_id": "rand3",
+          "speaker_count": 3.0,
+          "speaker_error": 2.2069731938965496
+        }
+      ]
+    },
+    {
+      "id": "random/uem=random/collar=0.5/exclude",
+      "sessions": [
+        {
+          "session_id": "rand1",
+          "speaker_count": 3.0,
+          "speaker_error": 2.4729486830929126
+        },
+        {
+          "session_id": "rand2",
+          "speaker_count": 3.0,
+          "speaker_error": 2.3972960597379425
+        },
+        {
+          "session_id": "rand3",
+          "speaker_count": 3.0,
+          "speaker_error": 2.4712211349068984
+        }
+      ]
+    },
+    {
+      "id": "voxconverse/uem=none/collar=0.0/include",
+      "sessions": [
+        {
+          "session_id": "aepyx",
+          "speaker_count": 4.0,
+          "speaker_error": 0.5418566303324136
+        },
+        {
+          "session_id": "aggyz",
+          "speaker_count": 13.0,
+          "speaker_error": 3.1105241253138893
+        },
+        {
+          "session_id": "aiqwk",
+          "speaker_count": 7.0,
+          "speaker_error": 4.71924439962079
+        },
+        {
+          "session_id": "aorju",
+          "speaker_count": 12.0,
+          "speaker_error": 4.886064628736576
+        },
+        {
+          "session_id": "auzru",
+          "speaker_count": 8.0,
+          "speaker_error": 0.5931303027887309
+        }
+      ]
+    },
+    {
+      "id": "voxconverse/uem=none/collar=0.0/exclude",
+      "sessions": [
+        {
+          "session_id": "aepyx",
+          "speaker_count": 4.0,
+          "speaker_error": 0.4395467231429875
+        },
+        {
+          "session_id": "aggyz",
+          "speaker_count": 13.0,
+          "speaker_error": 3.1502272163697262
+        },
+        {
+          "session_id": "aiqwk",
+          "speaker_count": 7.0,
+          "speaker_error": 4.8268666793490596
+        },
+        {
+          "session_id": "aorju",
+          "speaker_count": 12.0,
+          "speaker_error": 4.86782516358046
+        },
+        {
+          "session_id": "auzru",
+          "speaker_count": 8.0,
+          "speaker_error": 0.5736107055624523
+        }
+      ]
+    },
+    {
+      "id": "voxconverse/uem=none/collar=0.5/include",
+      "sessions": [
+        {
+          "session_id": "aepyx",
+          "speaker_count": 4.0,
+          "speaker_error": 0.3723762706723327
+        },
+        {
+          "session_id": "aggyz",
+          "speaker_count": 13.0,
+          "speaker_error": 2.6762195586313107
+        },
+        {
+          "session_id": "aiqwk",
+          "speaker_count": 7.0,
+          "speaker_error": 4.612386440517695
+        },
+        {
+          "session_id": "aorju",
+          "speaker_count": 12.0,
+          "speaker_error": 4.537745510750929
+        },
+        {
+          "session_id": "auzru",
+          "speaker_count": 8.0,
+          "speaker_error": 0.3155575287306556
+        }
+      ]
+    },
+    {
+      "id": "voxconverse/uem=none/collar=0.5/exclude",
+      "sessions": [
+        {
+          "session_id": "aepyx",
+          "speaker_count": 4.0,
+          "speaker_error": 0.2823631233927021
+        },
+        {
+          "session_id": "aggyz",
+          "speaker_count": 13.0,
+          "speaker_error": 2.711754157526732
+        },
+        {
+          "session_id": "aiqwk",
+          "speaker_count": 7.0,
+          "speaker_error": 4.666233919328349
+        },
+        {
+          "session_id": "aorju",
+          "speaker_count": 12.0,
+          "speaker_error": 4.540263079053431
+        },
+        {
+          "session_id": "auzru",
+          "speaker_count": 8.0,
+          "speaker_error": 0.31251691000384324
+        }
+      ]
+    },
+    {
+      "id": "examples/uem=none/collar=0.0/include",
+      "sessions": [
+        {
+          "session_id": "mtg-001",
+          "speaker_count": 2.0,
+          "speaker_error": 1.098684210526316
+        },
+        {
+          "session_id": "mtg-002",
+          "speaker_count": 2.0,
+          "speaker_error": 0.12695652173913075
+        }
+      ]
+    },
+    {
+      "id": "examples/uem=none/collar=0.0/exclude",
+      "sessions": [
+        {
+          "session_id": "mtg-001",
+          "speaker_count": 2.0,
+          "speaker_error": 1.098684210526316
+        },
+        {
+          "session_id": "mtg-002",
+          "speaker_count": 2.0,
+          "speaker_error": 0.12695652173913075
+        }
+      ]
+    },
+    {
+      "id": "examples/uem=none/collar=0.5/include",
+      "sessions": [
+        {
+          "session_id": "mtg-001",
+          "speaker_count": 2.0,
+          "speaker_error": 1.050531914893617
+        },
+        {
+          "session_id": "mtg-002",
+          "speaker_count": 2.0,
+          "speaker_error": 0.0
+        }
+      ]
+    },
+    {
+      "id": "examples/uem=none/collar=0.5/exclude",
+      "sessions": [
+        {
+          "session_id": "mtg-001",
+          "speaker_count": 2.0,
+          "speaker_error": 1.050531914893617
+        },
+        {
+          "session_id": "mtg-002",
+          "speaker_count": 2.0,
+          "speaker_error": 0.0
+        }
+      ]
+    }
+  ]
+}

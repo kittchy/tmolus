@@ -17,7 +17,7 @@
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
 [![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 
-WER / CER ・ cpWER / cpCER ・ tcpWER / tcpCER ・ DER
+WER / CER ・ cpWER / cpCER ・ tcpWER / tcpCER ・ ORC-WER / ORC-CER ・ DER ・ JER
 
 </div>
 
@@ -47,7 +47,9 @@ tmolus puts these into one package.
 | WER, CER | Word / character errors | `words` |
 | cpWER, cpCER | Errors after mapping ref speakers to hyp speakers | `words`, `speaker` |
 | tcpWER, tcpCER | Same as cp, but tokens can match only if their times overlap | `words`, `speaker`, times |
+| ORC-WER, ORC-CER | Errors after assigning each ref utterance to the hyp speaker that fits best, ignoring ref speakers. Exact (`orcwer`) and greedy (`greedy-orcwer`) | `words`, `speaker` |
 | DER | Diarization errors (miss, false alarm, confusion) in seconds | `speaker`, times |
+| JER | Diarization error per ref speaker (1 − overlap / union), averaged over speakers | `speaker`, times |
 
 Inputs can be SegLST, JSONL, STM, RTTM, CTM or Lhotse manifests. Any rate can come with a bootstrap confidence interval, and `compare` tells whether two models differ by more than chance. `report` writes the errors and a per-speaker timeline with DER bands into a single HTML file, and with `--embed-audio errors` it embeds the audio of the errors so the file plays on its own.
 
@@ -92,6 +94,21 @@ cer    CER | tok=char | norm=none | tmolus 0.3.0
 cpcer  cpCER | tok=char | norm=none | tmolus 0.3.0
 ```
 
+## HTML report
+
+`tmolus report` writes the scores, the errors and a per-speaker timeline into one HTML file. Below is the report for the AMI meeting ES2004a transcribed by VibeVoice-ASR.
+
+```console
+$ tmolus report tests/parity/ami/ES2004a/ref.seglst.json tests/parity/ami/ES2004a/vibevoice.seglst.json \
+    --metric cpwer --normalizer lower,punct --uem tests/parity/ami/ES2004a/ref.uem -o report.html
+```
+
+![Scores and frequent substitutions in the report](docs/assets/report/summary-en.png)
+
+![Timeline with DER bands and the alignment in the report](docs/assets/report/timeline-en.png)
+
+In the [sample reports](https://kittchy.github.io/tmolus/reports/), you can follow the alignment and play the meeting audio.
+
 ## Speed
 
 On the same input, cpWER and tcpWER were compared with MeetEval 0.4.3, and DER with pyannote.metrics 4.3.0. How they were measured is in [Differences from other tools](docs/en/comparison.md#speed).
@@ -117,9 +134,9 @@ Every row was checked to give the same values in both tools (error counts and re
 
 | Document | Contents |
 | --- | --- |
-| [Usage](docs/en/usage.md) | Python and CLI (`evaluate`, `align`, `score`, `compare`, `report`, `convert`), input types, tcpWER / tcpCER, confidence intervals and comparing two models |
+| [Usage](docs/en/usage.md) | Python and CLI (`evaluate`, `align`, `score`, `compare`, `report`, `convert`), input types, tcpWER / tcpCER, ORC-WER, confidence intervals and comparing two models |
 | [Scoring settings](docs/en/scoring.md) | Normalization, word splitting, spaces in CER, reading the signature |
-| [DER](docs/en/der.md) | Diarization metric, collar, evaluation regions (UEM) |
+| [DER and JER](docs/en/der.md) | Diarization metrics, collar, evaluation regions (UEM) |
 | [Input](docs/en/formats.md) | Supported formats and fields, per-word timings |
 | [Differences from other tools](docs/en/comparison.md) | How counting differs from jiwer, MeetEval and ESPnet; which tools the numbers match; how speed was measured |
 | [Development](docs/en/development.md) | Architecture, development commands, release steps |
