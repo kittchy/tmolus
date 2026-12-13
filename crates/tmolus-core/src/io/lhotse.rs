@@ -5,7 +5,7 @@ use serde_json::Value;
 use super::segment::{err, take_string, take_time};
 use super::{jsonl, seglst};
 use crate::Result;
-use crate::model::{Segment, Time};
+use crate::model::{Segment, Time, Words};
 
 /// SegLST の key と同じ名前の key。extra に入れると書き出しで本来の値を上書きするので受け付けない。
 /// Lhotse の `SupervisionSegment.from_dict` は field 名の引数で作るので、正しい manifest には現れない
@@ -54,7 +54,7 @@ fn from_value(value: Value, at: &str) -> Result<Segment> {
         speaker,
         start_time: Some(start),
         end_time: Some(end),
-        words,
+        words: words.map(Words::Text),
         labels: Default::default(),
         extra: obj,
     })
@@ -92,7 +92,7 @@ mod tests {
         assert_eq!(seg.speaker.as_deref(), Some("A"));
         assert_eq!(seg.start_time, Some(Time::from_micros(12_300_000)));
         assert_eq!(seg.end_time, Some(Time::from_micros(15_820_000)));
-        assert_eq!(seg.words.as_deref(), Some("okay let's start"));
+        assert_eq!(seg.words, Some("okay let's start".into()));
         assert!(seg.labels.is_empty());
         assert_eq!(seg.extra["id"], "ES2004a-0001");
         assert_eq!(seg.extra["channel"], 0);

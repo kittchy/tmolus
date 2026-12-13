@@ -1,5 +1,6 @@
 //! 入力の segment と、計算の途中で使う token、編集操作、件数の型。
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ops::{Add, AddAssign};
 
@@ -56,6 +57,58 @@ pub enum LabelValue {
     Number(Number),
 }
 
+/// 時刻を持つ 1 単語。
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TimedWord {
+    /// 単語の文字列
+    pub word: String,
+    /// 単語の区間
+    pub span: Span,
+}
+
+/// 発話の text。
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Words {
+    /// 発話全体の text
+    Text(String),
+    /// 単語ごとに時刻を持つ単語の列。SegLST の `words`・`start_time`・`end_time` を同じ長さの
+    /// list にした形に当たる
+    Timed(Vec<TimedWord>),
+}
+
+impl Words {
+    /// 発話の text を返す。`Timed` は単語を半角空白 1 つでつなぐ。
+    pub fn text(&self) -> Cow<'_, str> {
+        match self {
+            Self::Text(s) => Cow::Borrowed(s),
+            Self::Timed(words) => Cow::Owned(
+                words
+                    .iter()
+                    .map(|w| w.word.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            ),
+        }
+    }
+
+    /// 単語ごとの時刻を持てば `true` を返す。
+    pub const fn is_timed(&self) -> bool {
+        matches!(self, Self::Timed(_))
+    }
+}
+
+impl From<String> for Words {
+    fn from(s: String) -> Self {
+        Self::Text(s)
+    }
+}
+
+impl From<&str> for Words {
+    fn from(s: &str) -> Self {
+        Self::Text(s.to_owned())
+    }
+}
+
 /// 1 つの発話。SegLST の 1 要素に当たる。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Segment {
@@ -63,12 +116,12 @@ pub struct Segment {
     pub session_id: String,
     /// 話者の名前
     pub speaker: Option<String>,
-    /// 発話の始まり
+    /// 発話の始まり。`words` が `Timed` のときは、読み込みで単語の始まりの最小を入れる
     pub start_time: Option<Time>,
-    /// 発話の終わり
+    /// 発話の終わり。`words` が `Timed` のときは、読み込みで単語の終わりの最大を入れる
     pub end_time: Option<Time>,
     /// 発話の text。RTTM のように text を持たない入力では `None`
-    pub words: Option<String>,
+    pub words: Option<Words>,
     /// segment に付いた label。保持するだけで採点には使わない
     pub labels: BTreeMap<String, LabelValue>,
     /// 未知の key。書き戻しで落とさないために持つ

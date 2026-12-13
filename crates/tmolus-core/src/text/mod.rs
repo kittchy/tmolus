@@ -7,7 +7,7 @@ use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::{IsNormalized, is_nfkc_quick};
 use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
 
-use crate::model::{Segment, Token};
+use crate::model::{Segment, Token, Words};
 use crate::{Error, Result};
 
 /// text の正規化の方法。既定は何もしない。
@@ -239,22 +239,74 @@ pub fn tokenize(
     tokenizer: Tokenizer,
     vocab: &mut Vocab,
 ) -> Result<Vec<Token>> {
+    Ok(tokenize_words(segments, normalizer, tokenizer, vocab)?
+        .into_iter()
+        .map(|(token, _)| token)
+        .collect())
+}
+
+/// [`tokenize`] と同じ token の列を、token が属する単語の番号とともに返す。
+///
+/// 単語の番号は、`words` が [`Words::Timed`] の segment の token だけが持つ。
+pub(crate) fn tokenize_words(
+    segments: &[Segment],
+    normalizer: Normalizer,
+    tokenizer: Tokenizer,
+    vocab: &mut Vocab,
+) -> Result<Vec<(Token, Option<u32>)>> {
     let mut tokens = Vec::new();
     for (i, seg) in segments.iter().enumerate() {
-        let Some(words) = seg.words.as_deref() else {
+        let Some(words) = &seg.words else {
             continue;
         };
         let segment = u32::try_from(i).map_err(|_| Error::Format("too many segments".into()))?;
-        let text = normalizer.apply(words);
+        let (text, starts) = normalize_words(words, normalizer);
         for s in tokenizer.split(&text) {
-            tokens.push(Token {
+            let token = Token {
                 id: vocab.intern(s)?,
                 segment,
                 span: None,
-            });
+            };
+            let word = match &starts {
+                None => None,
+                Some(starts) => {
+                    // split は text の部分文字列を返すので、差が text の中の byte の位置になる
+                    let offset = (s.as_ptr() as usize)
+                        .checked_sub(text.as_ptr() as usize)
+                        .filter(|&offset| offset <= text.len())
+                        .ok_or_else(|| {
+                            Error::Config("token is not a part of the normalized text".into())
+                        })?;
+                    let index = starts
+                        .partition_point(|&start| start <= offset)
+                        .saturating_sub(1);
+                    Some(u32::try_from(index).map_err(|_| Error::Format("too many words".into()))?)
+                }
+            };
+            tokens.push((token, word));
         }
     }
     Ok(tokens)
+}
+
+/// 発話の text を正規化する。`Timed` は単語ごとに正規化して半角空白 1 つでつなぎ、
+/// 各単語が始まる byte の位置も返す。単語の間の空白は前の単語に属する。
+fn normalize_words(words: &Words, normalizer: Normalizer) -> (Cow<'_, str>, Option<Vec<usize>>) {
+    match words {
+        Words::Text(text) => (normalizer.apply(text), None),
+        Words::Timed(words) => {
+            let mut text = String::new();
+            let mut starts = Vec::with_capacity(words.len());
+            for (i, w) in words.iter().enumerate() {
+                if i > 0 {
+                    text.push(' ');
+                }
+                starts.push(text.len());
+                text.push_str(&normalizer.apply(&w.word));
+            }
+            (Cow::Owned(text), Some(starts))
+        }
+    }
 }
 
 #[cfg(test)]

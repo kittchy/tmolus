@@ -14,7 +14,7 @@ use tmolus::io::{self, Format};
 use tmolus::metric::{
     CpErrorRate, Der, DerOverlap, ErrorRate, Metric, TcpErrorRate, check_collar_is_used,
 };
-use tmolus::model::Segment;
+use tmolus::model::{Segment, Words};
 use tmolus::report;
 use tmolus::text::{CerSpace, Normalizer};
 
@@ -325,7 +325,7 @@ fn text_segments(texts: Vec<String>) -> Vec<Segment> {
             speaker: None,
             start_time: None,
             end_time: None,
-            words: Some(words),
+            words: Some(words.into()),
             labels: BTreeMap::new(),
             extra: serde_json::Map::new(),
         })
@@ -363,19 +363,28 @@ fn parse_cer_space(name: &str) -> PyResult<CerSpace> {
     }
 }
 
-/// 利用者の正規化の関数を、`words` を持つ全 segment に適用する。
+/// 利用者の正規化の関数を、`words` を持つ全 segment に適用する。単語ごとの時刻を持つ segment は単語ごとに適用する。
 fn apply_custom(func: &Bound<'_, PyAny>, segments: &mut [Segment]) -> PyResult<()> {
+    let call = |text: &str| -> PyResult<String> {
+        let out = func.call1((text,))?;
+        out.extract::<String>().map_err(|_| {
+            PyTypeError::new_err(format!(
+                "normalizer must return str, got {}",
+                out.get_type()
+                    .name()
+                    .map_or_else(|_| "?".into(), |n| n.to_string())
+            ))
+        })
+    };
     for seg in segments {
-        if let Some(words) = &seg.words {
-            let out = func.call1((words.as_str(),))?;
-            seg.words = Some(out.extract::<String>().map_err(|_| {
-                PyTypeError::new_err(format!(
-                    "normalizer must return str, got {}",
-                    out.get_type()
-                        .name()
-                        .map_or_else(|_| "?".into(), |n| n.to_string())
-                ))
-            })?);
+        match &mut seg.words {
+            None => {}
+            Some(Words::Text(text)) => *text = call(text)?,
+            Some(Words::Timed(words)) => {
+                for w in words {
+                    w.word = call(&w.word)?;
+                }
+            }
         }
     }
     Ok(())

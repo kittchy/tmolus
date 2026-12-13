@@ -549,12 +549,31 @@ fn stm_ref_and_ctm_hyp_are_scored() {
         .arg("score")
         .arg(&reference)
         .arg(&hypothesis)
-        .args(["--metrics", "wer,cpwer", "--format", "json"])
+        .args([
+            "--metrics",
+            "wer,cpwer,tcpwer",
+            "--collar",
+            "5",
+            "--format",
+            "json",
+        ])
         .output()
         .unwrap();
     let json: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
     // WER は置換 1（b→x）。cpWER は A と spk1 が対応し、B の 2 語が削除、spk1 の d e が挿入になる
-    let (wer, cpwer) = (&json["metrics"][0], &json["metrics"][1]);
+    let (wer, cpwer, tcpwer) = (
+        &json["metrics"][0],
+        &json["metrics"][1],
+        &json["metrics"][2],
+    );
+    // CTM の 1 行は 1 発話として推定するので、単語ごとの時刻（timing=word）にはしない
+    let signature = tcpwer["signature"].as_str().unwrap();
+    assert!(
+        signature.contains("| timing=ref:segment,hyp:segment |"),
+        "{signature}"
+    );
+    // 時刻のずれは collar 5 秒より小さいので cpWER と同じ件数になる
+    assert_eq!(tcpwer["errors"], cpwer["errors"], "{json}");
     assert_eq!(
         (&wer["errors"], &wer["n"]),
         (&1.into(), &5.into()),

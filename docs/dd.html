@@ -138,12 +138,19 @@ header h1{font-size:1.9rem}
 <pre><code>pub struct Segment {
     pub session_id: String,
     pub speaker: Option&lt;String&gt;,
-    pub start_time: Option&lt;Time&gt;,
-    pub end_time: Option&lt;Time&gt;,
-    pub words: Option&lt;String&gt;,                       // RTTM のように text が無い入力では None
+    pub start_time: Option&lt;Time&gt;,                     // Timed のときは単語の始まりの最小
+    pub end_time: Option&lt;Time&gt;,                       // Timed のときは単語の終わりの最大
+    pub words: Option&lt;Words&gt;,                        // RTTM のように text が無い入力では None
     pub labels: BTreeMap&lt;String, LabelValue&gt;,        // 14 章。最初のリリースでは保持するだけ
     pub extra: serde_json::Map&lt;String, Value&gt;,       // 未知の key。捨てずに持つ
 }
+
+pub enum Words {
+    Text(String),                                     // 発話全体の text
+    Timed(Vec&lt;TimedWord&gt;),                           // 単語ごとの時刻つき（U13）
+}
+
+pub struct TimedWord { pub word: String, pub span: Span }
 
 pub struct Time(i64);                                 // マイクロ秒
 
@@ -161,6 +168,17 @@ pub struct Counts { pub n: u64, pub sub: u64, pub del: u64, pub ins: u64 }</code
   <p>tcp 系は「区間が重なるか」の判定で結果が変わります。浮動小数だと、境界がちょうど一致する入力で判定が揺れます。MeetEval は Python の <code>Decimal</code> で時刻を持ち、この問題を避けています。</p>
   <p>tmolus は時刻をマイクロ秒の整数で持ちます。segment を文字数で割った位置は分数になるので、分母と分子を掛け合わせて整数のまま大小を比べます。割り算をしないので誤差が出ません。</p>
   <p>入力の時刻は、秒の数値か、<code>"1.25"</code> のような数値の文字列で受けます。MeetEval は Decimal を保つため、SegLST に時刻を文字列で書くからです。どちらもマイクロ秒に丸めて持つので、1 マイクロ秒未満の差は区別しません。</p>
+  <h3>単語ごとの時刻（U13）</h3>
+  <p>SegLST の <code>words</code>、<code>start_time</code>、<code>end_time</code> を同じ長さの list にした segment は、<code>Words::Timed</code> として読みます。MeetEval 0.4.3 はこの list の形を tcpWER に渡すと、前処理の <code>get_self_overlap</code> で <code>TypeError</code> になります。MeetEval で同じ結果を出すには、1 単語を 1 segment に展開した SegLST にし、<code>reference_pseudo_word_level_timing</code> と <code>hypothesis_pseudo_word_level_timing</code> を <code>None</code> にして渡します（#54 の期待値もこの形で作ります）。</p>
+<pre><code>{"session_id": "ES2004a", "speaker": "A", "start_time": [0.5, 0.92], "end_time": [0.9, 1.4],
+ "words": ["okay", "let's"]}</code></pre>
+  <ul>
+    <li>時刻の list の要素は、ほかの時刻と同じく秒の数値か数値の文字列です。</li>
+    <li>3 つの list の長さが揃わない、list が空、<code>words</code> だけが list か時刻だけが list、単語が文字列でない、単語の <code>end_time</code> が <code>start_time</code> より前、のどれも error です。</li>
+    <li>segment の <code>start_time</code> と <code>end_time</code> には、単語の始まりの最小と終わりの最大を入れます。DER や発話の並べ替え、重なりの検証はこの値を使います。</li>
+    <li>SegLST と JSONL には同じ list の形で書き戻します。STM は単語を半角空白 1 つでつないで 1 行にし、単語の時刻は書きません。</li>
+    <li>tcp 系以外の指標は、単語を半角空白 1 つでつないだ text と同じ結果になります。正規化は単語ごとにかけてからつなぎます。Python の関数の normalizer も単語ごとに呼びます。</li>
+  </ul>
   <h3>読み込み時の検証</h3>
   <div class="scroll">
   <table>
@@ -256,7 +274,7 @@ ES2004a 1 12.30 0.41 okay 0.93</code></pre>
     <li>CTM には話者の列がありません。1 つの file を 1 人の話者とし、file 名から最後の拡張子を除いたもの（<code>spk1.ctm</code> なら <code>spk1</code>）を <code>speaker</code> にします。MeetEval も 1 file を 1 話者として扱います（MeetEval は path 全体を話者名にします）。</li>
     <li>複数の CTM を 1 つの hyp に束ねる入口は作りません。Python では <code>load</code> した結果をつないで渡せます。directory だけが違う同じ名前の file（<code>sysA/hyp.ctm</code> と <code>sysB/hyp.ctm</code>）をつなぐと、同じ話者に混ざる点に注意してください。</li>
     <li>列が 5 か 6 でない行は error です。単語の alternation（<code>&lt;ALT_BEGIN&gt;</code> など、sclite の拡張）は扱いません。</li>
-    <li>1 単語が 1 segment なので、WER は <code>start_time</code> の順につないで求まります。tcp 系では 1 単語を 1 発話として、5.5 の推定をそのまま適用します。ref の側では単語の区間が token の区間になります（tcpCER では単語の区間を文字数で分けます）。hyp の側では区間の中心の 1 点から前後に collar 秒の範囲になります。U13 の list 形式の入力とは別の扱いなので、signature に <code>timing=word</code> は出しません。</li>
+    <li>1 単語が 1 segment なので、WER は <code>start_time</code> の順につないで求まります。tcp 系では 1 単語を 1 発話として、5.5 の推定をそのまま適用します。ref の側では単語の区間が token の区間になります（tcpCER では単語の区間を文字数で分けます）。hyp の側では区間の中心の 1 点から前後に collar 秒の範囲になります。U13 の list 形式の入力とは別の扱いなので、signature は <code>timing=ref:segment,hyp:segment</code> のように <code>segment</code> になります（MeetEval が CTM を既定の推定で扱うのと同じ）。</li>
     <li>CTM への書き出しはしません（PRD の対応表どおり）。</li>
   </ul>
   <h3>Lhotse の SupervisionSet（読みだけ）</h3>
@@ -366,7 +384,23 @@ ES2004a 1 12.30 0.41 okay 0.93</code></pre>
     </tbody>
   </table>
   </div>
-  <p>入力に単語単位の時刻があるときは、推定せずにその値を使います（U13）。SegLST の <code>words</code>、<code>start_time</code>、<code>end_time</code> を同じ長さの list にした形で受けます。MeetEval が扱う形と同じです。このとき signature に <code>timing=word</code> と出します。</p>
+  <p>入力に単語単位の時刻があるとき（3 章の <code>Words::Timed</code>）は、推定せずにその値を使います（U13）。1 単語 1 segment に展開した入力を、MeetEval 0.4.3 に <code>pseudo_word_level_timing=None</code> で渡したときと同じ結果になります（3 章）。ref と hyp で別々に決まるので、ref は発話の時刻、hyp は単語の時刻、という組み合わせも MeetEval の <code>reference_pseudo_word_level_timing='character_based'</code>、<code>hypothesis_pseudo_word_level_timing=None</code> と同じです。</p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>側</th><th>単語の時刻があるときの token の時刻</th></tr></thead>
+    <tbody>
+      <tr><td>ref</td><td>単語の区間</td></tr>
+      <tr><td>hyp</td><td>単語の区間を前後に collar 秒だけ広げた範囲（中心の点にはしない）</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <ul>
+    <li>tcpWER で 1 つの単語が空白を含み複数の token になるときは、どの token にも単語の区間全体を与えます。MeetEval が単語を <code>split()</code> して各語に同じ区間を与えるのと同じです。</li>
+    <li>tcpCER では、単語の区間を token の文字数で分けます。分けた区間を ref はそのまま、hyp は前後に collar 秒だけ広げて使います。<code>cer_space="count"</code> で数える単語の間の空白は、前の単語に属します。MeetEval 0.4.3 には tcpCER が無いので、tmolus が決めた扱いです。</li>
+    <li>話者ごとの token の列は、時刻の単位の始まりの順に並べ直します。単位は、単語の時刻を持つ発話では単語、持たない発話では発話です。始まりが同じなら発話の入力の順、単語の順です。同じ話者の発話が時間で重なるとき、MeetEval が単語ごとの segment を <code>start_time</code> で並べ直すのと同じ順になります。</li>
+    <li>同じ側で、単語の時刻を持つ segment と持たない segment は混ぜられ、segment ごとに実測か推定かが決まります。MeetEval の strategy は側ごとに 1 つなので、この混ざった入力は MeetEval では再現できません。</li>
+  </ul>
+  <p>signature には <code>timing=ref:&lt;値&gt;,hyp:&lt;値&gt;</code> の項目を出します。側ごとに、<code>words</code> を持つ segment のうち単語の時刻を持つものが無ければ <code>segment</code>、すべてなら <code>word</code>、一部なら <code>mixed</code> です。<code>mixed</code> は MeetEval で再現できない入力の印です。</p>
   <div class="def">ref の token と hyp の token は、ref の区間と hyp の範囲が重なるときだけ、一致または置換として対応できる。端がちょうど接するだけの場合は重なりと見なさない。削除と挿入は常に選べる。</div>
   <p>文字数は、正規化して tokenize した後の token の code point の数です。tcpCER では token が 1 文字なので、発話の区間を等分します。分けた位置は分数になるので、マイクロ秒を分母で割った有理数のまま持ち、比べるときは分母を掛け合わせます（U7）。この積を 128 bit の整数に収めるため、時刻と collar は ±2<sup>60</sup> マイクロ秒（約 3.6 万年）まで、1 発話の文字数は 2<sup>31</sup> までとし、超えたら error にします。</p>
   <p>内訳の選び方は MeetEval 0.4.3 の <code>time_constrained_levenshtein_distance_with_alignment</code> と同じです。終点から後ろへたどり、結べる組の一致または置換の cost が削除と挿入の両方より小さければ一致または置換、そうでなく削除が挿入より小さければ削除、それ以外は挿入を選びます。話者の対応は cp 系と同じく、誤りの総数が最小になる 1 対 1 の対応です（Hungarian 法）。</p>
@@ -488,7 +522,7 @@ ES2004a 1 0.00 1049.72</code></pre>
   </table>
   </div>
   <h3>5.7 signature</h3>
-<pre><code>tcpCER | tok=char | norm=nfkc | collar=5.0s | tmolus 0.1.0
+<pre><code>tcpCER | tok=char | norm=nfkc | collar=5.0s | timing=ref:segment,hyp:segment | tmolus 0.1.0
 DER    | collar=0.50s(±0.25s) | overlap=include | uem=extent | tmolus 0.1.0</code></pre>
   <p>項目の順は固定します。結果に影響する設定は、既定値のままでも必ず出します。</p>
 </section>

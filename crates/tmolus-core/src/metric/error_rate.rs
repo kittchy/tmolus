@@ -106,19 +106,21 @@ impl ErrorRate {
 }
 
 /// text の指標の signature を作る。`prefix` は `cp` のように指標の名前の前に付ける文字列。
-/// `collar` は tcp 系だけが渡す。
+/// `time` は tcp 系だけが渡す、collar と単語の時刻の使い方（`segment`・`word`・`mixed`）。
 pub(super) fn text_signature(
     prefix: &str,
     normalizer: Normalizer,
     tokenizer: Tokenizer,
-    collar: Option<Time>,
+    time: Option<(Time, &str)>,
 ) -> String {
     let (name, tok) = match tokenizer {
         Tokenizer::Word => ("WER", "word"),
         Tokenizer::Char(CerSpace::Ignore) => ("CER", "char"),
         Tokenizer::Char(CerSpace::Count) => ("CER", "char+space"),
     };
-    let collar = collar.map_or_else(String::new, |c| format!(" | collar={}s", secs(c)));
+    let collar = time.map_or_else(String::new, |(c, timing)| {
+        format!(" | collar={}s | timing={timing}", secs(c))
+    });
     format!(
         "{prefix}{name} | tok={tok} | norm={}{collar} | tmolus {}",
         normalizer.name(),

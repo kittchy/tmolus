@@ -14,7 +14,7 @@ use crate::align::{AlignedOp, AlignedToken, SessionAlignment, TokenAt};
 use crate::assign::Assignment;
 use crate::io::validate::Warning;
 use crate::model::{Counts, Op, Segment, Time};
-use crate::text::{Normalizer, Tokenizer, Vocab, tokenize};
+use crate::text::{Normalizer, Tokenizer, Vocab, tokenize_words};
 use crate::{Error, Result};
 
 /// 指標が入力に求める key。
@@ -131,6 +131,12 @@ pub trait Metric: Send + Sync {
     /// 結果に影響する設定を表す 1 行。項目の順は固定し、既定値のままでも出す
     fn signature(&self) -> String;
 
+    /// 入力に応じて変わる項目も含めた signature を返す。既定の実装は [`Metric::signature`] を返す
+    fn signature_for(&self, reference: &[Segment], hypothesis: &[Segment]) -> String {
+        let _ = (reference, hypothesis);
+        self.signature()
+    }
+
     /// 1 session を採点する
     ///
     /// # Errors
@@ -167,6 +173,9 @@ pub(crate) struct Stream {
     pub ids: Vec<u32>,
     /// token の元の位置。`ids` と同じ長さ
     pub at: Vec<TokenAt>,
+    /// token が属する、segment の中の単語の番号。単語ごとの時刻を持つ segment の token だけが持つ。
+    /// `ids` と同じ長さ
+    pub words: Vec<Option<u32>>,
 }
 
 impl Stream {
@@ -182,13 +191,14 @@ impl Stream {
             .iter()
             .map(|&i| segments.get(i).cloned().ok_or_else(|| out_of_range(i)))
             .collect::<Result<_>>()?;
-        let tokens = tokenize(&ordered, normalizer, tokenizer, vocab)?;
+        let tokens = tokenize_words(&ordered, normalizer, tokenizer, vocab)?;
         let mut stream = Self {
             ids: Vec::with_capacity(tokens.len()),
             at: Vec::with_capacity(tokens.len()),
+            words: Vec::with_capacity(tokens.len()),
         };
         let mut last: Option<(u32, u32)> = None;
-        for t in tokens {
+        for (t, word) in tokens {
             let token = match last {
                 Some((seg, n)) if seg == t.segment => n + 1,
                 _ => 0,
@@ -203,6 +213,7 @@ impl Stream {
                 u32::try_from(original).map_err(|_| Error::Format("too many segments".into()))?;
             stream.ids.push(t.id);
             stream.at.push(TokenAt { segment, token });
+            stream.words.push(word);
         }
         Ok(stream)
     }
