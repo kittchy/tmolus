@@ -1,6 +1,6 @@
 # DER（話者分離）
 
-main の版で使えます（0.1.0 には入っていません）。`speaker`、`start_time`、`end_time` があれば、`words` は要りません。
+0.2.0 から使えます。`speaker`、`start_time`、`end_time` があれば、`words` は要りません。RTTM も入力にできます。
 
 ```python
 result = tmolus.evaluate(ref, hyp, metrics=["der"], der_collar_width=0.5)
@@ -10,6 +10,8 @@ print(result["der"])  # DerScore(rate=..., miss=..., false_alarm=..., confusion=
 ```sh
 tmolus score ref.seglst.json hyp.seglst.json --metrics der --der-collar-width 0.5
 ```
+
+`report` も同じ option を受け、miss・false alarm・confusion の位置を timeline に描きます（[使い方](usage.md#cli)）。
 
 - miss、false alarm、confusion、total は「話者 × 秒」です。2 人が同時に話した 1 秒は 2 秒と数えます。
 - 時間は frame に区切らず、発話の端の時刻で厳密に足します。
@@ -25,6 +27,8 @@ collar の意味は、ツールによって 2 倍違います。tmolus は pyann
 話者の対応は、collar と重なりを外した後の範囲で決めます（pyannote.metrics と同じ）。md-eval は外す前の範囲で決めるので、対応が入れ替わる入力では数字がずれることがあります。
 
 同じ話者の発話どうしが重なる入力（読み込み時に警告が出ます）では、重なった時間を発話の数だけ数えます（pyannote.metrics と同じ。md-eval は 1 回と数えます）。`exclude` のときはその時間を外します。
+
+長さ 0 の発話は無視します（pyannote.metrics と同じ）。md-eval は、その境界にも collar を作ります。
 
 ## 評価区間（UEM）
 
@@ -46,4 +50,4 @@ result = tmolus.evaluate(
 - md-eval は UEM が無いと ref の発話の範囲だけを採点するので、ref の範囲の外にある hyp の発話を false alarm に数えません。md-eval と比べるときは、両方に同じ UEM を渡してください。
 - UEM は DER だけに効きます。DER を選ばずに渡すと error です。
 
-signature には全幅と片側の両方と、評価区間の取り方（UEM を渡したら `uem=given`、無ければ `uem=extent`）を出します（例: `DER | collar=0.50s(±0.25s) | overlap=include | uem=extent | tmolus 0.1.0`）。
+signature には全幅と片側の両方と、評価区間の取り方（UEM を渡したら `uem=given`、無ければ `uem=extent`）を出します（例: `DER | collar=0.50s(±0.25s) | overlap=include | uem=extent | tmolus 0.2.0`）。

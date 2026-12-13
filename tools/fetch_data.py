@@ -1,19 +1,24 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["lhotse==2.0.1"]
+# dependencies = ["lhotse==2.0.1", "huggingface-hub==2.7.0"]
 # ///
 """評価用の公開データを取得し、参照を SegLST と RTTM で書き出す。
 
 使い方:
     uv run tools/fetch_data.py meeteval
     uv run tools/fetch_data.py ami --meetings ES2004a IS1009a
+    HF_TOKEN=... uv run tools/fetch_data.py voxconverse
 
 - meeteval: MeetEval v0.4.3 の example_files を tests/parity/meeteval/ に取り直す
 - ami: AMI の Mix-Headset 音声と参照を data/ami/ に置く。音声は commit しない
+- voxconverse: VoxConverse test の参照と pyannote 3.1 の公開仮説の RTTM を
+  tests/parity/voxconverse/ に取り直す。音声は取らない
 """
 
 import argparse
+import hashlib
 import json
+import os
 import shutil
 import urllib.request
 from pathlib import Path
@@ -50,6 +55,21 @@ AMI_SETUP_URL = (
     "https://raw.githubusercontent.com/pyannote/AMI-diarization-setup/"
     "67c2d539286e89f68952d5dcf83912bd9f01dfae"
 )
+
+# VoxConverse の参照。v0.3 の修正が入った master の commit を固定する
+VOXCONVERSE_URL = (
+    "https://raw.githubusercontent.com/joonson/voxconverse/24bf60be297701cd7e4ef18550c6d390c1b87365"
+)
+# pyannote/speaker-diarization-3.1 が公開している VoxConverse test の推論結果。
+# gated なので token が要る
+PYANNOTE31_REPO = "pyannote/speaker-diarization-3.1"
+PYANNOTE31_VOXCONVERSE_FILE = (
+    "reproducible_research/VoxConverse.SpeakerDiarization.Benchmark.test.rttm"
+)
+# 既定の session の仮説を切り出した結果の sha256。公開 file が差し替わったら気づけるようにする
+PYANNOTE31_VOXCONVERSE_SHA256 = "14a682b77ce0a407ec12af987077b7d963df3c645cbbe1fe784b4dac92729609"
+# 公開仮説の file の先頭にある、2〜20 分・話者 4〜13 人の 5 session
+VOXCONVERSE_SESSIONS = ["aepyx", "aggyz", "aiqwk", "aorju", "auzru"]
 
 
 def download(url: str, dest: Path) -> None:
@@ -122,6 +142,36 @@ def fetch_ami(out: Path, meetings: list[str]) -> None:
         download(f"{AMI_SETUP_URL}/uems/{split}/{meeting}.uem", mdir / "ref.uem")
 
 
+def fetch_voxconverse(out: Path, sessions: list[str], token: str) -> None:
+    """VoxConverse test の参照と pyannote 3.1 の仮説から sessions を切り出し、out に書く。"""
+    ref = []
+    for session in sessions:
+        with urllib.request.urlopen(f"{VOXCONVERSE_URL}/test/{session}.rttm") as res:
+            # file の末尾に改行が無くても、次の session の行とつながらないようにする
+            ref.append(res.read().decode().rstrip("\n") + "\n")
+    write_text(out / "ref.rttm", "".join(ref))
+
+    from huggingface_hub import hf_hub_download
+
+    # token は Hugging Face の host にだけ送る。urllib はリダイレクト先にも Authorization を送る
+    path = hf_hub_download(PYANNOTE31_REPO, PYANNOTE31_VOXCONVERSE_FILE, token=token)
+    lines = Path(path).read_text(encoding="utf-8").splitlines(keepends=True)
+    # 公開 file の行の順を保ったまま、session を切り出す
+    hyp = "".join(line for line in lines if line.split()[1:2] and line.split()[1] in sessions)
+    if sessions == VOXCONVERSE_SESSIONS:
+        digest = hashlib.sha256(hyp.encode()).hexdigest()
+        if digest != PYANNOTE31_VOXCONVERSE_SHA256:
+            raise SystemExit(f"pyannote 3.1 の仮説の sha256 が違います: {digest}")
+    write_text(out / "pyannote31.rttm", hyp)
+
+
+def write_text(dest: Path, text: str) -> None:
+    """text を dest に書く。"""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(text, encoding="utf-8")
+    print(f"put  {dest}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="dataset", required=True)
@@ -144,11 +194,25 @@ def main() -> None:
     # 既定は AMI-diarization-setup の test.mini.txt にある 1 会議
     ami.add_argument("--meetings", nargs="+", default=["ES2004a"])
 
+    vc = sub.add_parser("voxconverse", help="VoxConverse test の参照と pyannote 3.1 の仮説")
+    vc.add_argument(
+        "--parity-dir",
+        type=Path,
+        default=DEFAULT_PARITY_DIR,
+        help="突き合わせ data の directory。この下の voxconverse/ に置く",
+    )
+    vc.add_argument("--sessions", nargs="+", default=VOXCONVERSE_SESSIONS)
+
     args = parser.parse_args()
     if args.dataset == "meeteval":
         fetch_meeteval(args.parity_dir / "meeteval")
-    else:
+    elif args.dataset == "ami":
         fetch_ami(args.data_dir / "ami", args.meetings)
+    else:
+        token = os.environ.get("HF_TOKEN")
+        if not token:
+            raise SystemExit("HF_TOKEN が要ります。pyannote/speaker-diarization-3.1 は gated です")
+        fetch_voxconverse(args.parity_dir / "voxconverse", args.sessions, token)
 
 
 if __name__ == "__main__":

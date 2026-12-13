@@ -14,7 +14,7 @@ result = tmolus.evaluate(
     metrics=["cer", "cpcer"],
 )
 print(result["cpcer"].rate)  # 0.3114754098360656 (overall)
-print(result["cpcer"].signature)  # cpCER | tok=char | norm=none | tmolus 0.1.0
+print(result["cpcer"].signature)  # cpCER | tok=char | norm=none | tmolus 0.2.0
 for s in result.sessions:  # per-session breakdown
     print(s["session_id"], s["cpcer"]["rate"], s["cpcer"]["assignment"])
 print(result.warnings)  # things worth knowing that did not stop scoring (list of str)
@@ -23,7 +23,7 @@ tmolus.cer("きょうはいい天気", "きょうはいい天気だ")
 # Score(rate=0.125, errors=1, n=8, substitutions=0, deletions=0, insertions=1)
 ```
 
-- `metrics` in `evaluate` accepts `"wer"`, `"cer"`, `"cpwer"` and `"cpcer"`.
+- `metrics` in `evaluate` accepts `"wer"`, `"cer"`, `"cpwer"`, `"cpcer"`, `"tcpwer"`, `"tcpcer"`, `"orcwer"`, `"orccer"`, `"greedy-orcwer"`, `"greedy-orccer"` and `"der"`. The tcp metrics need `collar` ([below](#time-constrained-metrics-tcpwer--tcpcer)); ORC-WER is [below](#scoring-without-speaker-labels-orc-wer); DER is described in [DER](der.md).
 - The overall value (`result["cpcer"]`) is the rate after summing the counts of all sessions.
 - The speaker mapping (ref speaker → hyp speaker) appears only in the per-session breakdown of cp metrics. `unmatched_ref` and `unmatched_hyp` list speakers without a counterpart.
 - `result.to_dict()` returns a `dict` with `{"metrics", "sessions", "warnings"}`, and `result.to_json()` returns the same as JSON.
@@ -55,8 +55,8 @@ metric    rate  errors   n  sub  del  ins
 cer      8.20%       5  61    2    2    1
 cpcer   31.15%      19  61    2    9    8
 
-cer    CER | tok=char | norm=none | tmolus 0.1.0
-cpcer  cpCER | tok=char | norm=none | tmolus 0.1.0
+cer    CER | tok=char | norm=none | tmolus 0.2.0
+cpcer  cpCER | tok=char | norm=none | tmolus 0.2.0
 ```
 
 `--per-session` adds a row per session. `--format json` prints JSON.
@@ -72,7 +72,7 @@ mtg-002   cpCER 9.4%   (S 1 / D 1 / I 1 / N 32)
  0.0s C  [t→T]hebudgetisready{+.+}
  2.6s D  great[-,-]sendittome
 
-cpCER | tok=char | norm=none | tmolus 0.1.0
+cpCER | tok=char | norm=none | tmolus 0.2.0
 ```
 
 `[a→b]` is a substitution, `[-a-]` a deletion and `{+a+}` an insertion. `--session` shows one session, and `--format json` prints JSON.
@@ -81,7 +81,7 @@ cpCER | tok=char | norm=none | tmolus 0.1.0
 $ tmolus report examples/ref.seglst.json examples/hyp.seglst.json --metric cpcer -o report.html
 ```
 
-`report` writes the session list, the frequent substitutions, a timeline and the alignment into a single HTML file. The timeline puts the utterances on one lane per speaker and overlays the DER miss, false alarm and confusion as bands. It appears only when every utterance has a speaker and times. Pass the DER settings with the same `--der-collar-width`, `--der-overlap` and `--uem` as `score`. Open the file to view it; it makes no network requests. If a segment has `audio_path`, the report plays each utterance from that path, relative to the HTML file. An `audio_path` that is a URL such as `http://` is not used, because it would be a network request. If the audio cannot be opened, drop the file onto the page. The page is in English; `--language ja` (`language="ja"` in Python) switches it to Japanese. In Python, `tmolus.report(ref, hyp, metric="cpcer")` returns the same HTML as a string.
+`report` writes the session list, the frequent substitutions, a timeline and the alignment into a single HTML file. The timeline puts the utterances on one lane per speaker and overlays the DER miss, false alarm and confusion as bands. It appears only when every utterance has a speaker and times. Pass the DER settings with the same `--der-collar-width`, `--der-overlap` and `--uem` as `score`. Open the file to view it; it makes no network requests. If a segment has `audio_path`, the report plays each utterance from that path, relative to the HTML file. An `audio_path` that is a URL such as `http://` is not used, because it would be a network request. If the audio cannot be opened, drop the file onto the page. With audio, clicking an utterance or a band in the timeline plays from there, and a vertical line marks the playback position. The page is in English; `--language ja` (`language="ja"` in Python) switches it to Japanese. In Python, `tmolus.report(ref, hyp, metric="cpcer")` returns the same HTML as a string.
 
 ```console
 $ tmolus report ref.seglst.json hyp_a.seglst.json hyp_b.seglst.json --metric cpcer -o compare.html
@@ -90,10 +90,41 @@ $ tmolus report ref.seglst.json hyp_a.seglst.json hyp_b.seglst.json --metric cpc
 With two hyps, the HTML compares them. You can narrow it down to errors that only one hyp makes, and it shows the difference in error rate (B − A) with its confidence interval. In Python, pass the second hyp as `hyp_b=`. The comparison has no timeline.
 
 ```console
+$ tmolus report ref.seglst.json hyp.seglst.json --metric cpcer -o report.html --embed-audio errors
+```
+
+`--embed-audio errors` (`embed_audio="errors"` in Python) cuts only the utterances with errors and the DER error regions out of the WAV files and embeds them in the HTML. Share the single HTML file and others can listen to the errors without the audio files. `audio_path` is resolved relative to the folder of `-o`. In Python, pass the base folder as `audio_dir=` (the current directory if omitted). Only PCM and float WAV files can be embedded; an unreadable audio file is an error. For 16 kHz mono, each minute of embedded audio adds about 2.6 MB to the HTML.
+
+```console
 $ tmolus convert examples/ref.seglst.json ref.jsonl
 ```
 
 `convert` converts between SegLST and JSONL, running the same validation as when reading.
+
+## Time-constrained metrics (tcpWER / tcpCER)
+
+tcpWER and tcpCER add one rule to cpWER and cpCER: a ref token and a hyp token can be matched or substituted only if their times overlap. They need `speaker`, `start_time` and `end_time`, and `--collar` (Python: `collar=`) is required.
+
+```console
+$ tmolus score examples/ref.seglst.json examples/hyp.seglst.json --metrics cpcer,tcpcer --collar 5
+metric    rate  errors   n  sub  del  ins
+cpcer   31.15%      19  61    2    9    8
+tcpcer  31.15%      19  61    2    9    8
+
+cpcer   cpCER | tok=char | norm=none | tmolus 0.2.0
+tcpcer  tcpCER | tok=char | norm=none | collar=5.0s | timing=ref:segment,hyp:segment | tmolus 0.2.0
+```
+
+Token times are estimated as in MeetEval's default. Segments with [per-word timings](formats.md#per-word-timings) use those instead.
+
+| Side | Token time (estimated) | Token time (per-word timings) |
+| --- | --- | --- |
+| ref | The utterance span, split in proportion to token length | The word span |
+| hyp | The center of the same split span, widened by the collar on each side | The word span, widened by the collar on each side |
+
+- tcpWER counts match MeetEval 0.4.3's tcpWER. MeetEval has no tcpCER; tcpCER splits the span into equal parts per character.
+- `--collar` only affects the tcp metrics. DER uses `--der-collar-width`.
+- `timing` in the signature shows, per side, whether times were estimated (`segment`), taken from per-word timings (`word`), or a mix (`mixed`, which MeetEval cannot reproduce).
 
 ## Scoring without speaker labels (ORC-WER)
 
@@ -106,9 +137,9 @@ cpcer          31.15%      19  61    2    9    8
 orccer          8.20%       5  61    2    2    1
 greedy-orccer   8.20%       5  61    2    2    1
 
-cpcer          cpCER | tok=char | norm=none | tmolus 0.1.0
-orccer         orcCER | tok=char | norm=none | tmolus 0.1.0
-greedy-orccer  greedy-orcCER | tok=char | norm=none | tmolus 0.1.0
+cpcer          cpCER | tok=char | norm=none | tmolus 0.2.0
+orccer         orcCER | tok=char | norm=none | tmolus 0.2.0
+greedy-orccer  greedy-orcCER | tok=char | norm=none | tmolus 0.2.0
 ```
 
 | Metric | Assignment | Cost |
@@ -134,7 +165,7 @@ $ tmolus score examples/ref.seglst.json examples/hyp.seglst.json --metrics cpcer
 metric    rate               ci  errors   n  sub  del  ins
 cpcer   31.15%  [9.38%, 55.17%]      19  61    2    9    8
 
-cpcer  cpCER | tok=char | norm=none | tmolus 0.1.0
+cpcer  cpCER | tok=char | norm=none | tmolus 0.2.0
 ci: percentile bootstrap over sessions, confidence=0.95, resamples=1000, seed=12345
 ```
 
@@ -145,7 +176,7 @@ $ tmolus compare examples/ref.seglst.json examples/hyp.seglst.json examples/ref.
 metric   hyp A  hyp B     B - A           ci (B - A)
 cpcer   31.15%  0.00%  -31.15pt  [-55.17pt, -9.38pt]
 
-cpcer  cpCER | tok=char | norm=none | tmolus 0.1.0
+cpcer  cpCER | tok=char | norm=none | tmolus 0.2.0
 ci: paired percentile bootstrap over sessions, confidence=0.95, resamples=1000, seed=12345
 ```
 

@@ -1,5 +1,6 @@
 //! 集計、signature、alignment の出力。
 
+pub mod audio;
 pub mod html;
 
 use std::collections::{BTreeMap, HashSet};

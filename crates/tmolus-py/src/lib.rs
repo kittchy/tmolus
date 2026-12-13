@@ -17,7 +17,7 @@ use tmolus::metric::{
     check_collar_is_used,
 };
 use tmolus::model::{Segment, Words};
-use tmolus::report::html::{self, Language};
+use tmolus::report::html::{self, EmbedAudio, Language};
 use tmolus::report::{self, AlignReport};
 use tmolus::text::{CerSpace, Normalizer};
 
@@ -332,7 +332,7 @@ fn align(
 /// `hyp_b` を渡すと、`hypothesis` を A として 2 つの hyp を比べる HTML にする。差の信頼区間は
 /// `compare` の既定と同じ設定（1000 回、95%、種 12345）で求める。
 #[pyfunction]
-#[pyo3(signature = (reference, hypothesis, *, metric, hyp_b = None, normalizer = None, cer_space = "ignore", collar = None, title = None, language = "en", der_collar_width = 0.0, der_overlap = "include", uem = None))]
+#[pyo3(signature = (reference, hypothesis, *, metric, hyp_b = None, normalizer = None, cer_space = "ignore", collar = None, title = None, language = "en", der_collar_width = 0.0, der_overlap = "include", uem = None, embed_audio = None, audio_dir = None))]
 #[pyo3(name = "report")]
 #[allow(
     clippy::too_many_arguments,
@@ -352,8 +352,13 @@ fn report_html(
     der_collar_width: f64,
     der_overlap: &str,
     uem: Option<&Bound<'_, PyAny>>,
+    embed_audio: Option<&str>,
+    audio_dir: Option<PathBuf>,
 ) -> PyResult<String> {
     let language: Language = language.parse().map_err(to_py_err)?;
+    let embed_audio: Option<EmbedAudio> =
+        embed_audio.map(str::parse).transpose().map_err(to_py_err)?;
+    let audio_dir = audio_dir.as_deref();
     let a = align_report(
         py, reference, hypothesis, metric, normalizer, cer_space, collar,
     )?;
@@ -363,13 +368,22 @@ fn report_html(
             title,
             language,
             der: Some(&der),
+            embed_audio,
+            audio_dir,
         };
         return py.detach(|| html::render(&a, options)).map_err(to_py_err);
     };
     let b = align_report(py, reference, hyp_b, metric, normalizer, cer_space, collar)?;
     let bootstrap =
         Bootstrap::new(DEFAULT_RESAMPLES, DEFAULT_CONFIDENCE, DEFAULT_SEED).map_err(to_py_err)?;
-    py.detach(|| html::render_comparison(&a, &b, &bootstrap, title, language))
+    let options = html::Options {
+        title,
+        language,
+        der: None,
+        embed_audio,
+        audio_dir,
+    };
+    py.detach(|| html::render_comparison(&a, &b, &bootstrap, options))
         .map_err(to_py_err)
 }
 

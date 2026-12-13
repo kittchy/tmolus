@@ -2,10 +2,10 @@
 
 Tools count differently even on the same input. The table below lists differences checked against each tool's official source code and documentation.
 
-| | tmolus 0.1.0 | jiwer 4.0.0 | MeetEval 0.4.3 | ESPnet (`asr.sh` in v.202612) |
+| | tmolus 0.2.0 | jiwer 4.0.0 | MeetEval 0.4.3 | ESPnet (`asr.sh` in v.202612) |
 | --- | --- | --- | --- | --- |
-| Metrics | WER, CER, cpWER, cpCER | WER, CER (also MER, WIL, WIP) | WER, cpWER, ORC WER, MIMO WER, tcpWER and more. No CER | WER, CER, TER (BPE tokens) |
-| Speakers | cp metrics map speakers one-to-one per session (Hungarian method) | Not handled | cp metrics map speakers one-to-one per session (tmolus follows this) | Not handled. For multi-speaker separation models, picks the best permutation of outputs and refs per utterance |
+| Metrics | WER, CER, cpWER, cpCER, tcpWER, tcpCER, DER | WER, CER (also MER, WIL, WIP) | WER, cpWER, ORC WER, MIMO WER, tcpWER and more. No CER | WER, CER, TER (BPE tokens) |
+| Speakers | cp and tcp metrics map speakers one-to-one per session (Hungarian method) | Not handled | cp metrics map speakers one-to-one per session (tmolus follows this) | Not handled. For multi-speaker separation models, picks the best permutation of outputs and refs per utterance |
 | Alignment cost (match, insertion, deletion, substitution) | 0, 1, 1, 1 | 0, 1, 1, 1 (rapidfuzz Levenshtein) | 0, 1, 1, 1 (kaldialign) | 0, 3, 3, 4 (sclite) |
 | Word splitting | All whitespace per `str.isspace` | ASCII space only (consecutive spaces collapse to one) | `str.split()` (all whitespace) | Re-split with `str.split()` and joined with ASCII spaces |
 | Spaces in CER | Not counted by default. With `count`, each is counted except at both ends | Each is counted except at both ends | ― | Counted as one `<space>` token between words. Consecutive spaces collapse to one |
@@ -17,7 +17,9 @@ Where tmolus matches other tools exactly:
 
 - **jiwer**: WER and CER (`cer_space="count"`) counts, checked in [`tests/parity/jiwer/`](../../tests/parity/jiwer).
 - **MeetEval**: cpWER counts, breakdown and speaker mapping, checked in [`tests/parity/meeteval-cpwer/`](../../tests/parity/meeteval-cpwer) with MeetEval's examples and one AMI meeting.
+- **MeetEval**: tcpWER counts, breakdown and speaker mapping, checked in [`tests/parity/meeteval-tcpwer/`](../../tests/parity/meeteval-tcpwer) with the same inputs plus inputs with per-word timings.
 - **MeetEval**: ORC-WER (`orcwer`, `greedy-orcwer`) counts, breakdown and per-segment assignment, checked in [`tests/parity/meeteval-orcwer/`](../../tests/parity/meeteval-orcwer). The AMI meeting is checked only with `greedy-orcwer`, because the exact `orcwer` cannot be computed for it by MeetEval either.
+- **pyannote.metrics 4.3.0 and md-eval**: DER miss, false alarm and confusion, checked in [`tests/parity/der/`](../../tests/parity/der). All cases match pyannote.metrics. md-eval is compared only on the cases that avoid the differences listed in [DER](der.md), AMI ES2004a included, and those match.
 
 Cases that do not match, and why, are listed under "Known differences" in [`tests/parity/README.md`](../../tests/parity/README.md#分かっている差) (Japanese). The main ones:
 

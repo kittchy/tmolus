@@ -14,8 +14,9 @@ CI は JSON と比べるだけで、相手のツールは入れません。
 | `meeteval-cpwer/` | MeetEval 0.4.3 | `cases.json`（`meeteval/` と `ami/` の SegLST を指す） | `expected.json` | 自作。repo と同じ MIT OR Apache-2.0 |
 | `meeteval-tcpwer/` | MeetEval 0.4.3 | `cases.json`（`meeteval/`、`ami/`、`meeteval-tcpwer/` の SegLST を指す）、`word.*.seglst.json`（単語時刻つき） | `expected.json` | 自作。repo と同じ MIT OR Apache-2.0 |
 | `meeteval-orcwer/` | MeetEval 0.4.3 | `cases.json`（`meeteval/`、`ami/`、`examples/`、`meeteval-orcwer/` の SegLST を指す）、`random.*.seglst.json`（乱数） | `expected.json` | 自作。repo と同じ MIT OR Apache-2.0 |
-| `der/` | pyannote.metrics 4.3.0、md-eval-22.pl | `cases.json`（`der/`、`meeteval/`、`ami/` の RTTM と UEM を指す）、`*.rttm`、`*.uem` | `expected.pyannote.json`、`expected.md-eval.json` | 自作。repo と同じ MIT OR Apache-2.0 |
+| `der/` | pyannote.metrics 4.3.0、md-eval-22.pl | `cases.json`（`der/`、`meeteval/`、`ami/`、`voxconverse/` の RTTM と UEM を指す）、`*.rttm`、`*.uem` | `expected.pyannote.json`、`expected.md-eval.json` | 自作。repo と同じ MIT OR Apache-2.0 |
 | `ami/` | MeetEval 0.4.3、pyannote.metrics 4.3.0、md-eval-22.pl | `<会議>/ref.*`、`<会議>/vibevoice.*`（SegLST、RTTM、UEM） | `meeteval-cpwer/expected.json`（cpWER）、`meeteval-tcpwer/expected.json`（tcpWER） | AMI Meeting Corpus から変換（CC BY 4.0）と、pyannote/AMI-diarization-setup（Apache-2.0）。詳細は `ami/README.md` |
+| `voxconverse/` | pyannote.metrics 4.3.0 | `ref.rttm`、`pyannote31.rttm`（5 session） | `der/expected.pyannote.json` | VoxConverse（CC BY 4.0）と、pyannote/speaker-diarization-3.1 の公開推論結果（MIT）。詳細は `voxconverse/README.md` |
 
 ## 期待値の作り方
 
@@ -141,7 +142,7 @@ MeetEval は単語の無い segment にも stream の名前を入れますが、
 期待値は session ごとに `miss`、`false_alarm`、`confusion`、`total`（ref の発話時間の合計）を秒で持ちます。
 test はこの 4 つを比べます。許容差は pyannote.metrics が 1 マイクロ秒、md-eval が 10 マイクロ秒（md-eval は小数 6 桁で出力する）です。
 
-入力は次の 5 組です。それぞれ UEM の有無 × collar 0・0.5 秒 × include・exclude を採点します。
+入力は次の 6 組です。それぞれ UEM の有無 × collar 0・0.5 秒 × include・exclude を採点します。`voxconverse/` は UEM が無いので、UEM なしだけです。
 
 | 入力 | 確かめること |
 | --- | --- |
@@ -150,12 +151,13 @@ test はこの 4 つを比べます。許容差は pyannote.metrics が 1 マイ
 | `meeteval/*.rttm` | session が 2 つ。長さ 0 の発話を含む |
 | `ami/ES2004a/` | 実際の会議。UEM は `ref.uem` と 2 区間の `der/ami-two-spans.uem` |
 | `der/random.*` | 乱数で作った 3 session。同じ話者の発話どうしの重なりを含む |
+| `voxconverse/` | AMI 以外の多人数の会話（討論・ニュース）。5 session、話者 4〜13 人。仮説は pyannote 3.1 の公開推論結果 |
 
 pyannote.metrics には全 case を渡します。pyannote.core と scipy の版も固定し、`expected.pyannote.json` の `dependencies` に残します。RTTM の 1 行を 1 つの track にするので、同じ話者の発話どうしの重なりも残ります。
 
 md-eval は次の理由で一部の case だけと比べます（`md_eval` が `true` の case）。
 
-- UEM が無いと ref の発話の範囲だけを採点する（DD 5.6）。UEM のある case だけを比べる
+- UEM が無いと ref の発話の範囲だけを採点する（DD 5.6）。UEM のある case だけを比べる。`voxconverse/` は UEM が無いので比べない
 - 同じ話者の発話どうしの重なりを 1 回と数える（DD 5.6）。`der/random.*` は比べない
 - 長さ 0 の発話の境界にも collar を作る（DD 5.6）。`der/zero.*` は比べない。`meeteval/ref.rttm` にも 0 秒の長さ 0 の発話があるが、UEM（1〜4.5 秒）の外なので collar が採点に効かず、比べている
 - 話者の対応を collar と `-1` を適用する前の範囲で決める（DD 5.6）。対応が入れ替わる入力は case に入れていない
