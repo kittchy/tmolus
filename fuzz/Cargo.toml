@@ -1,0 +1,71 @@
+[package]
+name = "tmolus-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+tmolus = { path = "../crates/tmolus-core" }
+
+# 親の workspace に入れない（nightly と libFuzzer が要るので、通常の build・CI から外す）
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "seglst"
+path = "fuzz_targets/seglst.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "jsonl"
+path = "fuzz_targets/jsonl.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "stm"
+path = "fuzz_targets/stm.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rttm"
+path = "fuzz_targets/rttm.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ctm"
+path = "fuzz_targets/ctm.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lhotse"
+path = "fuzz_targets/lhotse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "uem"
+path = "fuzz_targets/uem.rs"
+test = false
+doc = false
+bench = false

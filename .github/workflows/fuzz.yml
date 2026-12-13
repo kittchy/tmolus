@@ -1,0 +1,49 @@
+name: Fuzz
+
+# 入力の読み込みが panic しないことを、各 fuzz target を短時間回して確かめる。必須チェックにはしない
+on:
+  pull_request:
+    paths:
+      - "crates/tmolus-core/**"
+      - "fuzz/**"
+      - ".github/workflows/fuzz.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # 1 target あたりの秒数
+  FUZZ_SECONDS: 30
+
+jobs:
+  fuzz:
+    name: Fuzz (input parsers)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # cargo-fuzz は libFuzzer の sanitizer の flag に nightly が要る
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      - run: cargo install cargo-fuzz --locked
+      - name: Run each target
+        run: |
+          for target in $(cargo fuzz list); do
+            echo "::group::$target"
+            mkdir -p "fuzz/corpus/$target"
+            cargo fuzz run "$target" "fuzz/corpus/$target" "fuzz/seeds/$target" \
+              -- -max_total_time="$FUZZ_SECONDS"
+            echo "::endgroup::"
+          done
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts/
