@@ -285,6 +285,33 @@ tmolus と数字が一致するもの:
 [eval_perm_free_error.py](https://github.com/espnet/espnet/blob/v.202612/egs2/TEMPLATE/asr1/pyscripts/utils/eval_perm_free_error.py)、
 [sclite の文書](https://github.com/usnistgov/SCTK/blob/master/doc/sclite.htm)
 
+## 速さ
+
+MeetEval 0.4.3 と同じ入力で、cpWER と tcpWER の実行時間を測りました。tmolus は main の版（tcpWER は 0.1.0 に入っていません）です。
+
+| 入力 | 指標 | MeetEval API | tmolus API | MeetEval CLI | tmolus CLI |
+| --- | --- | --: | --: | --: | --: |
+| ES2004a x1 (2,615 語) | cpWER | 31.9 ms | 40.6 ms | 422.6 ms | 43.0 ms |
+| ES2004a x1 (2,615 語) | tcpWER | 49.7 ms | 3.8 ms | 461.4 ms | 5.5 ms |
+| ES2004a x4 (10,460 語) | cpWER | 358.8 ms | 639.4 ms | 695.3 ms | 642.4 ms |
+| ES2004a x4 (10,460 語) | tcpWER | 278.1 ms | 12.7 ms | 663.8 ms | 16.0 ms |
+| ES2004a x16 (41,840 語) | cpWER | 5.22 s | 2.78 s | 5.61 s | 2.78 s |
+| ES2004a x16 (41,840 語) | tcpWER | 1.87 s | 36.5 ms | 2.36 s | 47.5 ms |
+
+- **tcpWER** は、どの長さでも tmolus が速いです（API で 13〜51 倍）。
+- **cpWER** は、x1・x4 では MeetEval が速く（API で 1.3〜1.8 倍）、x16 では tmolus が約 1.9 倍速いです。
+- **CLI** は、MeetEval では Python の起動と import に毎回約 0.4 秒かかります。
+- 誤り数と ref の単語数は、すべての行で両者が一致しています。
+
+測り方:
+
+- 入力は AMI ES2004a の参照と VibeVoice-ASR の仮説（[`tests/parity/ami/ES2004a/`](tests/parity/ami/ES2004a)）。xN は、この会議を時刻をずらして N 回並べた 1 session です。正規化はしていません。
+- tcpWER の collar は 5 秒。MeetEval の時刻の推定は既定のままです。
+- API は file の path を渡してから結果が返るまで、CLI は process の起動から終了までの時間です。1 回空回ししてから 5 回測った中央値です。
+- machine: Intel Xeon @ 2.30GHz（cloud の VM、4 論理 core）、Linux、Python 3.13。tmolus は commit `b6b73ec` を release build しました。
+
+`uv run --reinstall-package tmolus tools/bench.py` で同じ表を作れます（手順は [`tools/README.md`](tools/README.md)）。
+
 ## 0.1.0 に無いもの
 
 次のものは、まだありません。設計は [PRD](docs/prd.html) と [DD](docs/dd.html) にあります。
