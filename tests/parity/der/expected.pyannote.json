@@ -701,6 +701,166 @@
           "total": 7.410000000000002
         }
       ]
+    },
+    {
+      "id": "voxconverse/uem=none/collar=0.0/include",
+      "sessions": [
+        {
+          "session_id": "aepyx",
+          "miss": 5.790000000000029,
+          "false_alarm": 6.54900000000004,
+          "confusion": 5.742000000000005,
+          "total": 148.29
+        },
+        {
+          "session_id": "aggyz",
+          "miss": 0.8239999999999625,
+          "false_alarm": 5.969999999999959,
+          "confusion": 16.54199999999997,
+          "total": 249.55999999999997
+        },
+        {
+          "session_id": "aiqwk",
+          "miss": 3.0910000000000046,
+          "false_alarm": 10.430000000000028,
+          "confusion": 12.819999999999965,
+          "total": 177.73999999999995
+        },
+        {
+          "session_id": "aorju",
+          "miss": 19.9759999999998,
+          "false_alarm": 48.71799999999965,
+          "confusion": 51.29099999999899,
+          "total": 1071.6699999999987
+        },
+        {
+          "session_id": "auzru",
+          "miss": 3.78900000000003,
+          "false_alarm": 7.603999999999828,
+          "confusion": 4.208999999999996,
+          "total": 508.77000000000004
+        }
+      ]
+    },
+    {
+      "id": "voxconverse/uem=none/collar=0.0/exclude",
+      "sessions": [
+        {
+          "session_id": "aepyx",
+          "miss": 2.400000000000043,
+          "false_alarm": 6.54900000000004,
+          "confusion": 5.742000000000005,
+          "total": 141.51000000000002
+        },
+        {
+          "session_id": "aggyz",
+          "miss": 0.3039999999999736,
+          "false_alarm": 5.969999999999959,
+          "confusion": 16.54199999999997,
+          "total": 244.87999999999994
+        },
+        {
+          "session_id": "aiqwk",
+          "miss": 1.1589999999999883,
+          "false_alarm": 10.430000000000028,
+          "confusion": 12.521999999999977,
+          "total": 173.27999999999994
+        },
+        {
+          "session_id": "aorju",
+          "miss": 18.576999999999572,
+          "false_alarm": 48.71799999999965,
+          "confusion": 50.606999999998905,
+          "total": 1066.1899999999982
+        },
+        {
+          "session_id": "auzru",
+          "miss": 2.0739999999999412,
+          "false_alarm": 7.603999999999828,
+          "confusion": 4.208999999999996,
+          "total": 502.7099999999999
+        }
+      ]
+    },
+    {
+      "id": "voxconverse/uem=none/collar=0.5/include",
+      "sessions": [
+        {
+          "session_id": "aepyx",
+          "miss": 2.8799999999999955,
+          "false_alarm": 3.588000000000006,
+          "confusion": 4.455000000000003,
+          "total": 131.17
+        },
+        {
+          "session_id": "aggyz",
+          "miss": 0.0,
+          "false_alarm": 0.12399999999999523,
+          "confusion": 12.216999999999974,
+          "total": 231.58999999999997
+        },
+        {
+          "session_id": "aiqwk",
+          "miss": 1.5130000000000194,
+          "false_alarm": 1.1199999999999983,
+          "confusion": 9.117999999999967,
+          "total": 155.73999999999995
+        },
+        {
+          "session_id": "aorju",
+          "miss": 13.272000000000176,
+          "false_alarm": 26.083999999999556,
+          "confusion": 40.79199999999917,
+          "total": 1026.5699999999988
+        },
+        {
+          "session_id": "auzru",
+          "miss": 1.7260000000000204,
+          "false_alarm": 2.8149999999999054,
+          "confusion": 2.287999999999954,
+          "total": 488.8899999999999
+        }
+      ]
+    },
+    {
+      "id": "voxconverse/uem=none/collar=0.5/exclude",
+      "sessions": [
+        {
+          "session_id": "aepyx",
+          "miss": 0.5500000000000114,
+          "false_alarm": 3.588000000000006,
+          "confusion": 4.455000000000003,
+          "total": 126.51000000000002
+        },
+        {
+          "session_id": "aggyz",
+          "miss": 0.0,
+          "false_alarm": 0.12399999999999523,
+          "confusion": 12.216999999999974,
+          "total": 228.54999999999995
+        },
+        {
+          "session_id": "aiqwk",
+          "miss": 0.8310000000000031,
+          "false_alarm": 1.1199999999999983,
+          "confusion": 9.069999999999979,
+          "total": 154.27999999999997
+        },
+        {
+          "session_id": "aorju",
+          "miss": 13.173000000000016,
+          "false_alarm": 26.083999999999556,
+          "confusion": 40.68199999999916,
+          "total": 1025.1899999999987
+        },
+        {
+          "session_id": "auzru",
+          "miss": 1.5460000000000136,
+          "false_alarm": 2.8149999999999054,
+          "confusion": 2.287999999999954,
+          "total": 488.0899999999999
+        }
+      ]
     }
   ]
 }
