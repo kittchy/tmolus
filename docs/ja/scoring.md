@@ -51,4 +51,4 @@ cpCER | tok=char+space | norm=nfkc+lower | tmolus 0.1.0
 | `norm` | 正規化。`none`、`+` でつないだ名前、関数なら `custom` |
 | 最後 | tmolus の版 |
 
-指標の定義は [DD 5 章](dd.html#metrics) にあります。
+指標の定義は [DD 5 章](../dd.html#metrics) にあります。

@@ -1,7 +1,6 @@
 # 使い方
 
-
-下の例は、repo の [`examples/`](../examples) にある 2 session の入力で動きます。
+下の例は、repo の [`examples/`](../../examples) にある 2 session の入力で動きます。
 `mtg-001` は、hyp が 3 つ目の発話（A の「資料は送ります」）を別の話者 `spk1` にしている例です。文字はほぼ合っているので CER は低く、話者の取り違えで cpCER が上がります。
 
 ## Python
@@ -46,7 +45,7 @@ print(next(op for op in a.ops if op["op"] != "match"))  # 最初の誤り
 # {'op': 'sub', 'ref': [0, 14], 'hyp': [0, 14], 'ref_token': 'っ', 'hyp_token': 'か'}
 ```
 
-`ref` と `hyp` の組は、session の中での segment の番号（入力の順）と、その segment の中での token の番号です。形式の詳細は [DD 8 章](dd.html#align-json) にあります。
+`ref` と `hyp` の組は、session の中での segment の番号（入力の順）と、その segment の中での token の番号です。形式の詳細は [DD 8 章](../dd.html#align-json) にあります。
 
 ## CLI
 
