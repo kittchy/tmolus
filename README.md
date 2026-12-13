@@ -94,8 +94,6 @@ MeetEval 0.4.3 と同じ入力で、cpWER と tcpWER の実行時間を測りま
 | ES2004a x16 (41,840 語) | cpWER | 6.13 s | 454.4 ms | 6.59 s | 462.3 ms |
 | ES2004a x16 (41,840 語) | tcpWER | 2.19 s | 48.2 ms | 2.78 s | 58.4 ms |
 
-- **tcpWER** は、どの長さでも tmolus が速いです（API で 13〜45 倍）。
-- **cpWER** も、どの長さでも tmolus が速いです（API で 6〜13 倍）。
 - **CLI** は、MeetEval では Python の起動と import に毎回約 0.4 秒かかります。
 - 誤り数と ref の単語数は、API と CLI のすべての行で両者が一致しています。
 
