@@ -531,7 +531,10 @@ DER    | collar=0.50s(±0.25s) | overlap=include | uem=extent | tmolus 0.1.0</co
   <h2>6. Python API</h2>
 <pre><code>def load(path, *, format=None) -&gt; Segments
 def evaluate(ref, hyp, *, metrics, normalizer="none", collar=None, cer_space="ignore",
-             der_collar_width=0.0, der_overlap="include", uem=None, jobs=None) -&gt; Result
+             der_collar_width=0.0, der_overlap="include", uem=None, jobs=None,
+             bootstrap=None, confidence=None, seed=None) -&gt; Result
+def compare(ref, hyp_a, hyp_b, *, metrics, ...,          # 指標の引数は evaluate と同じ
+            bootstrap=1000, confidence=0.95, seed=12345) -&gt; Comparison
 def align(ref, hyp, *, metric, normalizer="none", cer_space="ignore", collar=None) -&gt; Alignments
 def wer(ref, hyp, *, normalizer="none") -&gt; Score      # 文字列か文字列の list
 def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></pre>
@@ -625,7 +628,10 @@ def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></
 <pre><code>tmolus score   &lt;ref&gt; &lt;hyp&gt; --metrics cer,tcpcer,der [--collar 5] [--normalizer nfkc]
                               [--cer-space count] [--der-collar-width 0.5] [--der-overlap exclude]
                               [--uem FILE] [--ref-format FORMAT] [--hyp-format FORMAT]
-                              [--per-session] [--format table|json]
+                              [--per-session] [--bootstrap N [--confidence 0.95] [--seed 12345]]
+                              [--format table|json]
+tmolus compare &lt;ref&gt; &lt;hyp_a&gt; &lt;hyp_b&gt; --metrics ...（score と同じ指標の引数）
+                              [--bootstrap 1000] [--confidence 0.95] [--seed 12345] [--format table|json]
 tmolus align   &lt;ref&gt; &lt;hyp&gt; --metric cpcer [--session ID] [--only-errors]
                               [--color auto|always|never] [--format text|json]
 tmolus convert &lt;in&gt; &lt;out&gt;  [--from FORMAT] [--to FORMAT]</code></pre>
@@ -711,6 +717,15 @@ tmolus convert &lt;in&gt; &lt;out&gt;  [--from FORMAT] [--to FORMAT]</code></pre
     <tr><td>分母が 0 の回</td><td>選び直した session の ref の token 数（DER は発話時間）が 0 の回は外します。すべての回が 0 なら区間を返しません</td></tr>
     <tr><td>出力</td><td>JSON は指標ごとに <code>interval: {low, high, confidence, resamples, seed}</code>。区間が無いときの <code>low</code>・<code>high</code> は <code>null</code>。表は rate の次に <code>ci</code> 列を置き、最後に求め方の 1 行を足します。Python は <code>Score.interval</code> / <code>DerScore.interval</code> が <code>(low, high)</code> か <code>None</code></td></tr>
     <tr><td>session が 1 つ</td><td>区間は <code>None</code>、警告 <code>TooFewSessions</code> を返します</td></tr>
+  </table>
+  <p>2 つのモデルの差は、新しい入口 <code>compare</code> で求めます。</p>
+  <table>
+    <tr><th>項目</th><th>決めたこと</th></tr>
+    <tr><td>指定</td><td>CLI は <code>tmolus compare ref hyp_a hyp_b --metrics ...</code>、Python は <code>compare(ref, hyp_a, hyp_b, metrics=[...])</code>。指標の引数は <code>score</code> / <code>evaluate</code> と同じ。区間はいつも求め、回数の既定は 1000</td></tr>
+    <tr><td>差</td><td>B の誤り率 − A の誤り率。B が良ければ負。選び直しの各回で、同じ session の番号の列を A と B の両方に使い、その回の差を並べて percentile 法で区間を取ります。どちらかの分母が 0 の回は外します</td></tr>
+    <tr><td>片方の hyp に無い session</td><td>ref にある session はすべて使い、無い側の hyp は空として採点します（score と同じ）。警告は <code>hyp A: </code> か <code>hyp B: </code> を付けて返します。両方に同じ警告（ref についての警告など）は 1 つにまとめます</td></tr>
+    <tr><td>出力</td><td>指標ごとに <code>difference</code>、差の <code>interval</code>、hyp ごとの全体の結果 <code>a</code>・<code>b</code>（それぞれ自分の <code>interval</code> を持つ）。表は A・B の率、差、差の区間を pt（百分率の point）で並べます。Python は <code>comparison["wer"]</code> が <code>Difference</code>（<code>difference</code>・<code>interval</code>・<code>a</code>・<code>b</code>）</td></tr>
+    <tr><td>同じ hyp どうし</td><td>どの回も差は 0 なので、区間は [0, 0]</td></tr>
   </table>
 </section>
 

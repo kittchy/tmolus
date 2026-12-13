@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyTypeError};
 use pyo3::prelude::*;
-use tmolus::bootstrap::Bootstrap;
+use tmolus::bootstrap::{Bootstrap, DEFAULT_CONFIDENCE, DEFAULT_RESAMPLES, DEFAULT_SEED};
 use tmolus::io::validate::{Side, Warning, validate};
 use tmolus::io::{self, Format};
 use tmolus::metric::{
@@ -19,7 +19,7 @@ use tmolus::model::{Segment, Words};
 use tmolus::report;
 use tmolus::text::{CerSpace, Normalizer};
 
-use crate::result::{Alignment, Alignments, DerScore, EvalResult, Score};
+use crate::result::{Alignment, Alignments, Comparison, DerScore, Difference, EvalResult, Score};
 
 create_exception!(tmolus, TmolusError, PyException, "tmolus の例外の親。");
 create_exception!(
@@ -140,46 +140,21 @@ fn evaluate(
 ) -> PyResult<EvalResult> {
     let bootstrap = Bootstrap::from_options(bootstrap, confidence, seed).map_err(to_py_err)?;
     let (norm, custom) = parse_normalizer(normalizer)?;
-    let cer_space = parse_cer_space(cer_space)?;
-    if uem.is_some() && !metrics.iter().any(|m| m == "der") {
-        return Err(ConfigError::new_err(
-            "uem can be used only when der is selected",
-        ));
-    }
-    let uem = uem.map(|u| convert::to_uem(py, u)).transpose()?;
-    // DER の引数は、DER を選んだときだけ検証する
-    let der = || {
-        let der = DerOverlap::from_name(der_overlap)
-            .and_then(|overlap| Der::new(der_collar_width, overlap))
-            .map_err(to_py_err)?;
-        Ok(match &uem {
-            Some(u) => der.with_uem(u.clone()),
-            None => der,
-        })
-    };
-    let mut selected: Vec<Box<dyn Metric>> = Vec::with_capacity(metrics.len());
-    for name in &metrics {
-        let metric = parse_metric(name, norm, cer_space, collar, der)?;
-        if selected.iter().any(|m| m.name() == metric.name()) {
-            return Err(ConfigError::new_err(format!(
-                "metric `{name}` is selected twice"
-            )));
-        }
-        selected.push(metric);
-    }
-    check_collar_is_used(collar, selected.iter().map(|m| m.name())).map_err(to_py_err)?;
-    let reference = convert::to_segments(py, reference)?;
-    let hypothesis = convert::to_segments(py, hypothesis)?;
-    let load_warnings: Vec<Warning> = reference
-        .warnings
-        .into_iter()
-        .chain(hypothesis.warnings)
-        .collect();
-    let (mut reference, mut hypothesis) = (reference.segments, hypothesis.segments);
-    if let Some(func) = custom {
-        apply_custom(func, &mut reference)?;
-        apply_custom(func, &mut hypothesis)?;
-    }
+    let selected = select_metrics(
+        py,
+        &metrics,
+        &MetricConfig {
+            normalizer: norm,
+            cer_space,
+            collar,
+            der_collar_width,
+            der_overlap,
+            uem,
+        },
+    )?;
+    let (reference, ref_warnings) = load_input(py, reference, custom)?;
+    let (hypothesis, hyp_warnings) = load_input(py, hypothesis, custom)?;
+    let load_warnings: Vec<Warning> = ref_warnings.into_iter().chain(hyp_warnings).collect();
     let mut report = py
         .detach(|| {
             let metrics: Vec<&dyn Metric> = selected.iter().map(AsRef::as_ref).collect();
@@ -192,6 +167,137 @@ fn evaluate(
         .map_err(to_py_err)?;
     report.warnings.splice(0..0, load_warnings);
     EvalResult::from_report(&report)
+}
+
+/// 同じ ref で 2 つの hyp を採点し、指標ごとに誤り率の差（B − A）と、その信頼区間を返す。
+#[pyfunction]
+#[pyo3(signature = (
+    reference,
+    hyp_a,
+    hyp_b,
+    *,
+    metrics,
+    normalizer = None,
+    cer_space = "ignore",
+    collar = None,
+    der_collar_width = 0.0,
+    der_overlap = "include",
+    uem = None,
+    bootstrap = DEFAULT_RESAMPLES,
+    confidence = DEFAULT_CONFIDENCE,
+    seed = DEFAULT_SEED,
+))]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Python の keyword 引数をそのまま受ける"
+)]
+fn compare(
+    py: Python<'_>,
+    reference: &Bound<'_, PyAny>,
+    hyp_a: &Bound<'_, PyAny>,
+    hyp_b: &Bound<'_, PyAny>,
+    metrics: Vec<String>,
+    normalizer: Option<&Bound<'_, PyAny>>,
+    cer_space: &str,
+    collar: Option<f64>,
+    der_collar_width: f64,
+    der_overlap: &str,
+    uem: Option<&Bound<'_, PyAny>>,
+    bootstrap: u32,
+    confidence: f64,
+    seed: u64,
+) -> PyResult<Comparison> {
+    let bootstrap = Bootstrap::new(bootstrap, confidence, seed).map_err(to_py_err)?;
+    let (norm, custom) = parse_normalizer(normalizer)?;
+    let selected = select_metrics(
+        py,
+        &metrics,
+        &MetricConfig {
+            normalizer: norm,
+            cer_space,
+            collar,
+            der_collar_width,
+            der_overlap,
+            uem,
+        },
+    )?;
+    let (reference, ref_warnings) = load_input(py, reference, custom)?;
+    let (hyp_a, a_warnings) = load_input(py, hyp_a, custom)?;
+    let (hyp_b, b_warnings) = load_input(py, hyp_b, custom)?;
+    let mut comparison = py
+        .detach(|| {
+            let metrics: Vec<&dyn Metric> = selected.iter().map(AsRef::as_ref).collect();
+            report::compare(&reference, &hyp_a, &hyp_b, &metrics, &bootstrap)
+        })
+        .map_err(to_py_err)?;
+    for (warnings, loaded) in [
+        (&mut comparison.a.warnings, a_warnings),
+        (&mut comparison.b.warnings, b_warnings),
+    ] {
+        warnings.splice(0..0, ref_warnings.iter().cloned().chain(loaded));
+    }
+    Comparison::from_core(&comparison)
+}
+
+/// 指標を作るための、`evaluate` と `compare` に共通の引数。
+struct MetricConfig<'a, 'py> {
+    normalizer: Normalizer,
+    cer_space: &'a str,
+    collar: Option<f64>,
+    der_collar_width: f64,
+    der_overlap: &'a str,
+    uem: Option<&'a Bound<'py, PyAny>>,
+}
+
+/// 指標の名前から指標を作る。
+fn select_metrics(
+    py: Python<'_>,
+    metrics: &[String],
+    config: &MetricConfig<'_, '_>,
+) -> PyResult<Vec<Box<dyn Metric>>> {
+    let cer_space = parse_cer_space(config.cer_space)?;
+    if config.uem.is_some() && !metrics.iter().any(|m| m == "der") {
+        return Err(ConfigError::new_err(
+            "uem can be used only when der is selected",
+        ));
+    }
+    let uem = config.uem.map(|u| convert::to_uem(py, u)).transpose()?;
+    // DER の引数は、DER を選んだときだけ検証する
+    let der = || {
+        let der = DerOverlap::from_name(config.der_overlap)
+            .and_then(|overlap| Der::new(config.der_collar_width, overlap))
+            .map_err(to_py_err)?;
+        Ok(match &uem {
+            Some(u) => der.with_uem(u.clone()),
+            None => der,
+        })
+    };
+    let mut selected: Vec<Box<dyn Metric>> = Vec::with_capacity(metrics.len());
+    for name in metrics {
+        let metric = parse_metric(name, config.normalizer, cer_space, config.collar, der)?;
+        if selected.iter().any(|m| m.name() == metric.name()) {
+            return Err(ConfigError::new_err(format!(
+                "metric `{name}` is selected twice"
+            )));
+        }
+        selected.push(metric);
+    }
+    check_collar_is_used(config.collar, selected.iter().map(|m| m.name())).map_err(to_py_err)?;
+    Ok(selected)
+}
+
+/// 入力を segment にし、関数の normalizer があれば当てる。読み込み時の警告も返す。
+fn load_input(
+    py: Python<'_>,
+    obj: &Bound<'_, PyAny>,
+    custom: Option<&Bound<'_, PyAny>>,
+) -> PyResult<(Vec<Segment>, Vec<Warning>)> {
+    let loaded = convert::to_segments(py, obj)?;
+    let mut segments = loaded.segments;
+    if let Some(func) = custom {
+        apply_custom(func, &mut segments)?;
+    }
+    Ok((segments, loaded.warnings))
 }
 
 /// ref と hyp の alignment を、session ごとに元の segment の位置に戻して返す。
@@ -406,8 +512,9 @@ fn apply_custom(func: &Bound<'_, PyAny>, segments: &mut [Segment]) -> PyResult<(
 mod _tmolus {
     #[pymodule_export]
     use super::{
-        Alignment, Alignments, ConfigError, DerScore, EvalResult, FormatError, MissingKeyError,
-        Score, Segments, TmolusError, align, cer, evaluate, load, wer,
+        Alignment, Alignments, Comparison, ConfigError, DerScore, Difference, EvalResult,
+        FormatError, MissingKeyError, Score, Segments, TmolusError, align, cer, compare, evaluate,
+        load, wer,
     };
 
     use pyo3::prelude::*;
