@@ -1,6 +1,6 @@
 ---
 name: tmolus-review
-description: tmolus の pull request をレビューし、GitHub に日本語でコメントする。GitHub Actions の Claude PR Review workflow から呼ばれる。手元で「この PR をレビューして」と言われたときにも使う。
+description: tmolus の pull request をレビューし、GitHub に日本語でコメントする。「この PR をレビューして」と言われたときに使う。
 ---
 
 # tmolus の PR レビュー
@@ -39,9 +39,6 @@ pull request の差分を読み、下の観点で問題を探して GitHub に�
 
 - すべて日本語で書く
 - 重要度の高い指摘を優先する。細かい好みの指摘は控える
-- 特定の行への指摘は `mcp__github_inline_comment__create_inline_comment`（`confirmed: true` を付ける）で書く
+- 特定の行への指摘は `gh api repos/{owner}/{repo}/pulls/<番号>/comments`（`commit_id`・`path`・`line`・`body` を渡す）で書く
 - 全体の所感は `gh pr comment` で 1 件だけ書く。問題が無ければその旨を短く書く
-- 全体の所感の最後の行には、判定を次のどちらかの形で必ず書く。review-loop skill がこの行で終わりを判定する
-  - `判定: 指摘なし`
-  - `判定: 指摘あり（N 件）`（N は今回の行コメントの件数）
 - GitHub へのコメントだけを出力とし、レビュー本文をメッセージとして返さない
