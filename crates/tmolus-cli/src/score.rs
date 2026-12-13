@@ -9,8 +9,8 @@ use tmolus::bootstrap::{Bootstrap, ConfidenceInterval};
 use tmolus::io::{self, validate::Warning};
 use tmolus::metric::OrcAlgorithm::{Exact, Greedy};
 use tmolus::metric::{
-    CpErrorRate, Der, DerOverlap, DerScore, ErrorRate, Metric, OrcErrorRate, SessionScore,
-    TcpErrorRate, check_collar_is_used,
+    CpErrorRate, Der, DerOverlap, DerScore, ErrorRate, Jer, JerScore, Metric, OrcErrorRate,
+    SessionScore, TcpErrorRate, check_collar_is_used,
 };
 use tmolus::model::Counts;
 use tmolus::model::Segment;
@@ -73,16 +73,16 @@ pub(crate) struct MetricOptions {
     der: DerOptions,
 }
 
-/// DER の設定の引数。`score`・`compare` と `report` で共有する。
+/// DER と JER の設定の引数。`score`・`compare` と `report` で共有する。
 #[derive(Debug, clap::Args)]
 pub(crate) struct DerOptions {
-    /// DER の collar の全幅（秒）。ref の発話の境界の前後に半分ずつを採点から外す
+    /// DER と JER の collar の全幅（秒）。ref の発話の境界の前後に半分ずつを採点から外す
     #[arg(long, default_value_t = 0.0)]
     der_collar_width: f64,
-    /// DER で、ref の発話が重なる時間を採点するか。exclude は同じ話者の発話どうしの重なりも外す
+    /// DER と JER で、ref の発話が重なる時間を採点するか。exclude は同じ話者の発話どうしの重なりも外す
     #[arg(long, value_enum, default_value = "include")]
     der_overlap: DerOverlapArg,
-    /// DER の評価区間（UEM）の file。無ければ、session ごとに ref と hyp の発話がある範囲の全体を採点する
+    /// DER と JER の評価区間（UEM）の file。無ければ、session ごとに ref と hyp の発話がある範囲の全体を採点する
     #[arg(long, value_name = "FILE")]
     pub(crate) uem: Option<PathBuf>,
 }
@@ -123,6 +123,7 @@ pub(crate) enum MetricArg {
     GreedyOrcwer,
     GreedyOrccer,
     Der,
+    Jer,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -260,11 +261,15 @@ impl MetricOptions {
     pub(crate) fn build(&self) -> Result<Vec<Box<dyn Metric>>, Box<dyn std::error::Error>> {
         let args = self;
         let normalizer = parse_normalizer(&args.normalizer);
-        if args.der.uem.is_some() && !args.metrics.contains(&MetricArg::Der) {
+        let uses_der = args
+            .metrics
+            .iter()
+            .any(|m| matches!(m, MetricArg::Der | MetricArg::Jer));
+        if args.der.uem.is_some() && !uses_der {
             Cli::command()
                 .error(
                     ErrorKind::ArgumentConflict,
-                    "--uem can be used only with --metrics der",
+                    "--uem can be used only with --metrics der or jer",
                 )
                 .exit()
         }
@@ -278,8 +283,8 @@ impl MetricOptions {
                 selected.push(*m);
             }
         }
-        // DER の引数は、DER を選んだときだけ検証する
-        let der = if selected.contains(&MetricArg::Der) {
+        // DER と JER の引数は、どちらかを選んだときだけ検証する
+        let der = if uses_der {
             Some(args.der.build()?)
         } else {
             None
@@ -303,6 +308,7 @@ impl MetricOptions {
                         Box::new(OrcErrorRate::orccer(normalizer, cer_space, Greedy))
                     }
                     MetricArg::Der => Box::new(der.clone().unwrap_or_default()),
+                    MetricArg::Jer => Box::new(Jer::new(der.clone().unwrap_or_default())),
                 }
             })
             .collect();
@@ -351,12 +357,22 @@ fn der_row(name: &str, d: &DerScore) -> Vec<String> {
     ]
 }
 
-/// 指標ごとの表と、各指標の signature を返す。text の指標と DER は列が違うので、表を分ける。
+/// JER の 1 行。
+fn jer_row(name: &str, j: &JerScore) -> Vec<String> {
+    vec![
+        name.to_owned(),
+        format_rate(j.rate()),
+        j.speakers.len().to_string(),
+    ]
+}
+
+/// 指標ごとの表と、各指標の signature を返す。text の指標・DER・JER は列が違うので、表を分ける。
 /// 信頼区間を求めたときは、rate の次に区間の列を置く。session ごとの行の区間は `-` にする。
 fn to_table(report: &Report, per_session: bool) -> String {
     let with_ci = report.metrics.iter().any(|m| m.interval.is_some());
     let mut text_rows: Vec<Vec<String>> = Vec::new();
     let mut der_rows: Vec<Vec<String>> = Vec::new();
+    let mut jer_rows: Vec<Vec<String>> = Vec::new();
     for m in &report.metrics {
         let finish = |mut row: Vec<String>, id: &str, ci: Option<&ConfidenceInterval>| {
             if with_ci {
@@ -371,6 +387,7 @@ fn to_table(report: &Report, per_session: bool) -> String {
         match &m.total {
             Total::Text(c) => text_rows.push(finish(text_row(&m.name, c), "(all)", ci)),
             Total::Der(d) => der_rows.push(finish(der_row(&m.name, d), "(all)", ci)),
+            Total::Jer(j) => jer_rows.push(finish(jer_row(&m.name, j), "(all)", ci)),
         }
         if per_session {
             for (id, score) in &m.sessions {
@@ -379,6 +396,7 @@ fn to_table(report: &Report, per_session: bool) -> String {
                         text_rows.push(finish(text_row(&m.name, &t.counts), id, None));
                     }
                     SessionScore::Der(d) => der_rows.push(finish(der_row(&m.name, d), id, None)),
+                    SessionScore::Jer(j) => jer_rows.push(finish(jer_row(&m.name, j), id, None)),
                 }
             }
         }
@@ -399,6 +417,10 @@ fn to_table(report: &Report, per_session: bool) -> String {
     if !der_rows.is_empty() {
         let header = header(&["metric", "rate", "miss", "fa", "confusion", "total"]);
         tables.push(table(&header, &der_rows, per_session));
+    }
+    if !jer_rows.is_empty() {
+        let header = header(&["metric", "rate", "speakers"]);
+        tables.push(table(&header, &jer_rows, per_session));
     }
     let mut out = tables.join("\n");
     out += "\n";

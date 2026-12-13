@@ -569,7 +569,7 @@ mod tests {
         };
         match metric.score(&ctx).unwrap() {
             SessionScore::Text(t) => t,
-            SessionScore::Der(_) => unreachable!("ORC は text の指標"),
+            _ => unreachable!("ORC は text の指標"),
         }
     }
 

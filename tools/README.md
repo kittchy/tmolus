@@ -8,6 +8,7 @@
 | `infer_vibevoice.py` | VibeVoice-ASR で仮説の SegLST・RTTM を書く。GPU 向け |
 | `infer_pyannote_whisper.py` | pyannote と Whisper で仮説の SegLST・RTTM を書く。CPU でも動く |
 | `bench.py` | cpWER・tcpWER を MeetEval 0.4.3 と、DER を pyannote.metrics 4.3.0 と、実行時間を比べる |
+| `report_samples.py` | README と GitHub Pages に載せる `tmolus report` の例を作り、screenshot を撮る |
 
 音声と仮説は `data/` に置き、commit しません（`.gitignore` 済み）。
 
@@ -79,6 +80,10 @@ uv run --reinstall-package tmolus tools/bench.py
 - 入力は `tests/parity/ami/ES2004a/` です。`--scales 1,4,16` で会議を並べる回数を、`--repeat` で測る回数を変えられます
 - API と CLI のどれかで、値が相手のツールと食い違ったら、測るのをやめて止まります
 - 結果は README に貼れる markdown の表で出ます。CI では動かしません
+
+## 手順: README の report の例を作り直す
+
+`.claude/skills/report-samples/SKILL.md` に書いてあります。GitHub Pages の HTML は、main に入るたびに `.github/workflows/pages.yml` が同じ script で作ります。
 
 ## 出典と license
 

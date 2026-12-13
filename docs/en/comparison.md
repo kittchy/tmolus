@@ -19,7 +19,8 @@ Where tmolus matches other tools exactly:
 - **MeetEval**: cpWER counts, breakdown and speaker mapping, checked in [`tests/parity/meeteval-cpwer/`](../../tests/parity/meeteval-cpwer) with MeetEval's examples and one AMI meeting.
 - **MeetEval**: tcpWER counts, breakdown and speaker mapping, checked in [`tests/parity/meeteval-tcpwer/`](../../tests/parity/meeteval-tcpwer) with the same inputs plus inputs with per-word timings.
 - **MeetEval**: ORC-WER (`orcwer`, `greedy-orcwer`) counts, breakdown and per-segment assignment, checked in [`tests/parity/meeteval-orcwer/`](../../tests/parity/meeteval-orcwer). The AMI meeting is checked only with `greedy-orcwer`, because the exact `orcwer` cannot be computed for it by MeetEval either.
-- **pyannote.metrics 4.3.0 and md-eval**: DER miss, false alarm and confusion, checked in [`tests/parity/der/`](../../tests/parity/der). All cases match pyannote.metrics. md-eval is compared only on the cases that avoid the differences listed in [DER](der.md), AMI ES2004a included, and those match.
+- **pyannote.metrics 4.3.0 and md-eval**: DER miss, false alarm and confusion, checked in [`tests/parity/der/`](../../tests/parity/der). All cases match pyannote.metrics. md-eval is compared only on the cases that avoid the differences listed in [DER and JER](der.md), AMI ES2004a included, and those match.
+- **pyannote.metrics 4.3.0 (JER)**: the number of ref speakers and the sum of per-speaker rates, on the same cases in [`tests/parity/der/`](../../tests/parity/der). All cases match.
 
 Cases that do not match, and why, are listed under "Known differences" in [`tests/parity/README.md`](../../tests/parity/README.md#分かっている差) (Japanese). The main ones:
 

@@ -54,6 +54,6 @@ tcpWER | tok=word | norm=none | collar=5.0s | timing=ref:segment,hyp:word | tmol
 | `timing` | tcp 系だけ。側ごとの token の時刻の求め方（[使い方](usage.md#時刻を見る指標tcpwer--tcpcer)） |
 | 最後 | tmolus の版 |
 
-DER の signature の欄は [DER](der.md) にあります。
+DER と JER の signature の欄は [DER と JER](der.md) にあります。
 
 指標の定義は [DD 5 章](../dd.html#metrics) にあります。

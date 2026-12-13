@@ -861,6 +861,82 @@
           "total": 488.0899999999999
         }
       ]
+    },
+    {
+      "id": "examples/uem=none/collar=0.0/include",
+      "sessions": [
+        {
+          "session_id": "mtg-001",
+          "miss": 0.6,
+          "false_alarm": 0.0,
+          "confusion": 2.3,
+          "total": 7.4
+        },
+        {
+          "session_id": "mtg-002",
+          "miss": 0.3000000000000007,
+          "false_alarm": 0.0,
+          "confusion": 0.0,
+          "total": 4.8
+        }
+      ]
+    },
+    {
+      "id": "examples/uem=none/collar=0.0/exclude",
+      "sessions": [
+        {
+          "session_id": "mtg-001",
+          "miss": 0.6,
+          "false_alarm": 0.0,
+          "confusion": 2.3,
+          "total": 7.4
+        },
+        {
+          "session_id": "mtg-002",
+          "miss": 0.3000000000000007,
+          "false_alarm": 0.0,
+          "confusion": 0.0,
+          "total": 4.8
+        }
+      ]
+    },
+    {
+      "id": "examples/uem=none/collar=0.5/include",
+      "sessions": [
+        {
+          "session_id": "mtg-001",
+          "miss": 0.0,
+          "false_alarm": 0.0,
+          "confusion": 2.0,
+          "total": 5.9
+        },
+        {
+          "session_id": "mtg-002",
+          "miss": 0.0,
+          "false_alarm": 0.0,
+          "confusion": 0.0,
+          "total": 3.8000000000000003
+        }
+      ]
+    },
+    {
+      "id": "examples/uem=none/collar=0.5/exclude",
+      "sessions": [
+        {
+          "session_id": "mtg-001",
+          "miss": 0.0,
+          "false_alarm": 0.0,
+          "confusion": 2.0,
+          "total": 5.9
+        },
+        {
+          "session_id": "mtg-002",
+          "miss": 0.0,
+          "false_alarm": 0.0,
+          "confusion": 0.0,
+          "total": 3.8000000000000003
+        }
+      ]
     }
   ]
 }

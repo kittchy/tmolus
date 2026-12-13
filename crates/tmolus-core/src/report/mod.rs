@@ -13,17 +13,19 @@ use crate::align::{AlignedOp, AlignedToken, SessionAlignment};
 use crate::assign::Assignment;
 use crate::bootstrap::{Bootstrap, ConfidenceInterval};
 use crate::io::validate::{self, Side, Warning};
-use crate::metric::{DerScore, Metric, SessionContext, SessionScore};
+use crate::metric::{DerScore, JerScore, Metric, SessionContext, SessionScore};
 use crate::model::{Counts, Segment};
 use crate::{Error, Result};
 
 /// 全 session を合算した結果。件数を足してから率を求める。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Total {
     /// text の指標の件数の合計
     Text(Counts),
     /// DER の時間の合計
     Der(DerScore),
+    /// JER の、全 session の ref の話者。率は話者ごとの誤り率の平均
+    Jer(JerScore),
 }
 
 impl Total {
@@ -32,6 +34,7 @@ impl Total {
         match self {
             Self::Text(c) => c.rate(),
             Self::Der(d) => d.rate(),
+            Self::Jer(j) => j.rate(),
         }
     }
 }
@@ -402,8 +405,34 @@ pub fn der_json(d: &DerScore) -> Map<String, Value> {
     map
 }
 
+/// JER を JSON の object にする。`rate` と話者の数 `speaker_count` を持ち、`per_speaker` なら
+/// ref の話者ごとの `speakers`（`reference`、`hypothesis`、`rate`、`intersection`・`union`（秒））も持つ。
+/// CLI と Python の結果で同じ形にするために共有する。
+pub fn jer_json(j: &JerScore, per_speaker: bool) -> Map<String, Value> {
+    let mut map = Map::new();
+    map.insert("rate".into(), j.rate().into());
+    map.insert("speaker_count".into(), j.speakers.len().into());
+    if per_speaker {
+        let speakers: Vec<Value> = j
+            .speakers
+            .iter()
+            .map(|s| {
+                serde_json::json!({
+                    "reference": s.reference,
+                    "hypothesis": s.hypothesis,
+                    "rate": s.rate(),
+                    "intersection": s.intersection.as_secs_f64(),
+                    "union": s.union.as_secs_f64(),
+                })
+            })
+            .collect();
+        map.insert("speakers".into(), speakers.into());
+    }
+    map
+}
+
 /// 1 session の結果を JSON の object にする。text の指標は件数と（cp 系・tcp 系なら）話者の対応、
-/// （ORC 系なら）segment ごとの hyp の話者 `segment_assignment`、DER は時間を持つ。
+/// （ORC 系なら）segment ごとの hyp の話者 `segment_assignment`、DER は時間、JER は話者ごとの値を持つ。
 pub fn session_score_json(score: &SessionScore) -> Map<String, Value> {
     match score {
         SessionScore::Text(t) => {
@@ -417,14 +446,16 @@ pub fn session_score_json(score: &SessionScore) -> Map<String, Value> {
             map
         }
         SessionScore::Der(d) => der_json(d),
+        SessionScore::Jer(j) => jer_json(j, true),
     }
 }
 
-/// 全 session の合計を JSON の object にする。
+/// 全 session の合計を JSON の object にする。JER は話者ごとの値を持たない。
 pub fn total_json(total: &Total) -> Map<String, Value> {
     match total {
         Total::Text(c) => counts_json(c),
         Total::Der(d) => der_json(d),
+        Total::Jer(j) => jer_json(j, false),
     }
 }
 
@@ -599,21 +630,19 @@ fn run_parallel<T: Send>(
 /// session ごとの結果を合算する。
 fn total<'a>(scores: impl Iterator<Item = &'a SessionScore>) -> Total {
     let mut counts = Counts::default();
-    let mut der = DerScore::default();
-    let mut is_der = false;
+    let mut der: Option<DerScore> = None;
+    let mut jer: Option<JerScore> = None;
     for score in scores {
         match score {
             SessionScore::Text(t) => counts += t.counts,
-            SessionScore::Der(d) => {
-                is_der = true;
-                der += *d;
-            }
+            SessionScore::Der(d) => *der.get_or_insert_with(DerScore::default) += *d,
+            SessionScore::Jer(j) => *jer.get_or_insert_with(JerScore::default) += j.clone(),
         }
     }
-    if is_der {
-        Total::Der(der)
-    } else {
-        Total::Text(counts)
+    match (der, jer) {
+        (Some(d), _) => Total::Der(d),
+        (None, Some(j)) => Total::Jer(j),
+        (None, None) => Total::Text(counts),
     }
 }
 
@@ -639,14 +668,14 @@ mod tests {
     fn counts(score: &SessionScore) -> Counts {
         match score {
             SessionScore::Text(t) => t.counts,
-            SessionScore::Der(_) => unreachable!(),
+            _ => unreachable!(),
         }
     }
 
     fn total_counts(report: &MetricReport) -> Counts {
         match report.total {
             Total::Text(c) => c,
-            Total::Der(_) => unreachable!(),
+            _ => unreachable!(),
         }
     }
 
