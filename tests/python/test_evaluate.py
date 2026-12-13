@@ -361,6 +361,7 @@ def test_bootstrap_equal_rates_give_zero_width() -> None:
         {"confidence": 0.9},
         {"bootstrap": 10, "confidence": 1.0},
         {"bootstrap": 0},
+        {"bootstrap": 4294967295},
     ],
 )
 def test_bootstrap_argument_errors(kwargs: dict) -> None:

@@ -712,6 +712,7 @@ fn bootstrap_argument_errors_exit_with_2() {
         &["--metrics", "wer", "--confidence", "0.9"],
         &["--metrics", "wer", "--bootstrap", "0"],
         &["--metrics", "wer", "--bootstrap", "10", "--confidence", "1"],
+        &["--metrics", "wer", "--bootstrap", "4294967295"],
     ] {
         let output = score(args);
         assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");

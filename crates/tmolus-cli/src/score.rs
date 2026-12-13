@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use clap::ValueEnum;
 use serde_json::{Value, json};
-use tmolus::bootstrap::{Bootstrap, ConfidenceInterval, DEFAULT_CONFIDENCE, DEFAULT_SEED};
+use tmolus::bootstrap::{Bootstrap, ConfidenceInterval};
 use tmolus::io::{self};
 use tmolus::metric::{
     CpErrorRate, Der, DerOverlap, DerScore, ErrorRate, Metric, SessionScore, TcpErrorRate,
@@ -60,12 +60,12 @@ pub struct ScoreArgs {
     /// 全体の誤り率の信頼区間を、session を選び直す bootstrap で求める。値は選び直す回数（例: 1000）
     #[arg(long, value_name = "N")]
     bootstrap: Option<u32>,
-    /// 信頼区間の信頼水準。0 より大きく 1 より小さい値
-    #[arg(long, default_value_t = DEFAULT_CONFIDENCE, requires = "bootstrap")]
-    confidence: f64,
-    /// bootstrap の乱数の種。同じ種なら同じ区間になる
-    #[arg(long, default_value_t = DEFAULT_SEED, requires = "bootstrap")]
-    seed: u64,
+    /// 信頼区間の信頼水準。0 より大きく 1 より小さい値。省略すると 0.95
+    #[arg(long)]
+    confidence: Option<f64>,
+    /// bootstrap の乱数の種。同じ種なら同じ区間になる。省略すると 12345
+    #[arg(long)]
+    seed: Option<u64>,
     /// 出力の形式
     #[arg(long, value_enum, default_value = "table")]
     format: OutputFormat,
@@ -173,13 +173,10 @@ pub fn run(args: &ScoreArgs) -> Result<(), Box<dyn std::error::Error>> {
             )
             .exit()
     }
-    let bootstrap = args
-        .bootstrap
-        .map(|n| Bootstrap::new(n, args.confidence, args.seed))
-        .transpose()
+    let bootstrap = Bootstrap::from_options(args.bootstrap, args.confidence, args.seed)
         .unwrap_or_else(|e| {
             Cli::command()
-                .error(ErrorKind::ValueValidation, format!("--bootstrap: {e}"))
+                .error(ErrorKind::ArgumentConflict, format!("--bootstrap: {e}"))
                 .exit()
         });
     let ref_format = read_format(&args.reference, args.ref_format, "--ref-format");

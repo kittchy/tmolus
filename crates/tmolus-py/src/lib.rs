@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyTypeError};
 use pyo3::prelude::*;
-use tmolus::bootstrap::{Bootstrap, DEFAULT_CONFIDENCE, DEFAULT_SEED};
+use tmolus::bootstrap::Bootstrap;
 use tmolus::io::validate::{Side, Warning, validate};
 use tmolus::io::{self, Format};
 use tmolus::metric::{
@@ -138,22 +138,7 @@ fn evaluate(
     confidence: Option<f64>,
     seed: Option<u64>,
 ) -> PyResult<EvalResult> {
-    let bootstrap = match bootstrap {
-        Some(n) => Some(
-            Bootstrap::new(
-                n,
-                confidence.unwrap_or(DEFAULT_CONFIDENCE),
-                seed.unwrap_or(DEFAULT_SEED),
-            )
-            .map_err(to_py_err)?,
-        ),
-        None if confidence.is_some() || seed.is_some() => {
-            return Err(ConfigError::new_err(
-                "confidence and seed can be used only with bootstrap",
-            ));
-        }
-        None => None,
-    };
+    let bootstrap = Bootstrap::from_options(bootstrap, confidence, seed).map_err(to_py_err)?;
     let (norm, custom) = parse_normalizer(normalizer)?;
     let cer_space = parse_cer_space(cer_space)?;
     if uem.is_some() && !metrics.iter().any(|m| m == "der") {

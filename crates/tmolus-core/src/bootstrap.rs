@@ -14,6 +14,9 @@ pub const DEFAULT_SEED: u64 = 12345;
 /// 信頼水準の既定値。
 pub const DEFAULT_CONFIDENCE: f64 = 0.95;
 
+/// 選び直す回数の上限。区間を貯める領域を確保できる大きさに抑える。
+pub const MAX_RESAMPLES: u32 = 1_000_000;
+
 /// bootstrap の設定。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Bootstrap {
@@ -27,13 +30,13 @@ impl Bootstrap {
     ///
     /// # Errors
     ///
-    /// `resamples` が 0 のとき、`confidence` が 0 より大きく 1 より小さい有限の値でないときは
-    /// [`Error::Config`] を返す。
+    /// `resamples` が 0 か [`MAX_RESAMPLES`] より大きいとき、`confidence` が 0 より大きく
+    /// 1 より小さい値でないときは [`Error::Config`] を返す。
     pub fn new(resamples: u32, confidence: f64, seed: u64) -> Result<Self> {
-        if resamples == 0 {
-            return Err(Error::Config(
-                "bootstrap resamples must be at least 1".into(),
-            ));
+        if resamples == 0 || resamples > MAX_RESAMPLES {
+            return Err(Error::Config(format!(
+                "bootstrap resamples must be between 1 and {MAX_RESAMPLES}, got {resamples}"
+            )));
         }
         if !(confidence > 0.0 && confidence < 1.0) {
             return Err(Error::Config(format!(
@@ -45,6 +48,32 @@ impl Bootstrap {
             confidence,
             seed,
         })
+    }
+
+    /// 利用者が渡した省略可能な引数から設定を作る。`resamples` が無ければ `None` を返す。
+    /// `confidence` と `seed` を省いたときは [`DEFAULT_CONFIDENCE`] と [`DEFAULT_SEED`] を使う。
+    ///
+    /// # Errors
+    ///
+    /// `resamples` が無いのに `confidence` か `seed` があるときは [`Error::Config`] を返す。
+    /// ほかは [`Bootstrap::new`] と同じ。
+    pub fn from_options(
+        resamples: Option<u32>,
+        confidence: Option<f64>,
+        seed: Option<u64>,
+    ) -> Result<Option<Self>> {
+        match resamples {
+            Some(n) => Self::new(
+                n,
+                confidence.unwrap_or(DEFAULT_CONFIDENCE),
+                seed.unwrap_or(DEFAULT_SEED),
+            )
+            .map(Some),
+            None if confidence.is_some() || seed.is_some() => Err(Error::Config(
+                "confidence and seed can be used only with bootstrap".into(),
+            )),
+            None => Ok(None),
+        }
     }
 
     /// 選び直す回数
@@ -312,8 +341,23 @@ mod tests {
     }
 
     #[test]
+    fn options_fill_defaults_and_need_resamples() {
+        assert_eq!(Bootstrap::from_options(None, None, None), Ok(None));
+        assert_eq!(
+            Bootstrap::from_options(Some(10), None, None),
+            Ok(Some(
+                Bootstrap::new(10, DEFAULT_CONFIDENCE, DEFAULT_SEED).unwrap()
+            ))
+        );
+        assert!(Bootstrap::from_options(None, Some(0.9), None).is_err());
+        assert!(Bootstrap::from_options(None, None, Some(1)).is_err());
+    }
+
+    #[test]
     fn rejects_bad_config() {
         assert!(Bootstrap::new(0, 0.95, 1).is_err());
+        assert!(Bootstrap::new(MAX_RESAMPLES + 1, 0.95, 1).is_err());
+        assert!(Bootstrap::new(MAX_RESAMPLES, 0.95, 1).is_ok());
         assert!(Bootstrap::new(10, 1.0, 1).is_err());
         assert!(Bootstrap::new(10, 0.0, 1).is_err());
         assert!(Bootstrap::new(10, f64::NAN, 1).is_err());
