@@ -5,9 +5,7 @@ use std::path::PathBuf;
 
 use clap::ValueEnum;
 use tmolus::bootstrap::{Bootstrap, DEFAULT_CONFIDENCE, DEFAULT_RESAMPLES, DEFAULT_SEED};
-use tmolus::io::validate::Warning;
 use tmolus::report::html::{self, Language};
-use tmolus::report::label_warnings;
 
 use crate::align::{AlignInput, load_and_align};
 use crate::warning_message;
@@ -59,21 +57,15 @@ pub fn run(args: &ReportArgs) -> Result<(), Box<dyn std::error::Error>> {
             let mut input = args.input.clone();
             input.hypothesis.clone_from(hyp_b);
             let b = load_and_align(&input, None)?;
-            for (hyp, w) in label_warnings(&a.warnings, &b.warnings) {
+            for (hyp, w) in html::comparison_warnings(&a, &b) {
                 match hyp {
                     Some(h) => eprintln!(
                         "tmolus: warning: hyp {}: {}",
                         h.to_uppercase(),
-                        warning_message(w, false)
+                        warning_message(&w, false)
                     ),
-                    None => eprintln!("tmolus: warning: {}", warning_message(w, true)),
+                    None => eprintln!("tmolus: warning: {}", warning_message(&w, true)),
                 }
-            }
-            if a.sessions.len() < 2 {
-                let w = Warning::TooFewSessions {
-                    sessions: a.sessions.len(),
-                };
-                eprintln!("tmolus: warning: {}", warning_message(&w, true));
             }
             let bootstrap = Bootstrap::new(DEFAULT_RESAMPLES, DEFAULT_CONFIDENCE, DEFAULT_SEED)?;
             html::render_comparison(&a, &b, &bootstrap, title, language)?

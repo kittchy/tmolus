@@ -3,6 +3,7 @@
 //! 結果を JSON（[`data`]）にして、雛形の HTML（CSS と JS を含む）に埋め込む。描画は browser の JS が行い、
 //! 外部への通信はしない。
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value};
@@ -250,24 +251,39 @@ pub fn comparison_data(
         }
     }
 
-    let mut warnings: Vec<Value> = label_warnings(&a.warnings, &b.warnings)
+    let warnings: Vec<Value> = comparison_warnings(a, b)
         .into_iter()
         .map(|(hyp, w)| match hyp {
             Some(h) => format!("hyp {}: {w}", h.to_uppercase()).into(),
             None => w.to_string().into(),
         })
         .collect();
-    if a.sessions.len() < 2 {
-        warnings.push(
-            Warning::TooFewSessions {
-                sessions: a.sessions.len(),
-            }
-            .to_string()
-            .into(),
-        );
-    }
     map.insert("warnings".into(), warnings.into());
     Ok(map)
+}
+
+/// 2 つの hyp を比べるときの警告を、どちらの hyp のものか（`"a"` か `"b"`、両方なら `None`）と組にして返す。
+///
+/// 並びは [`label_warnings`] と同じ。session が 2 つ未満なら、差の信頼区間を求めないので
+/// [`Warning::TooFewSessions`] を `None` で最後に足す。
+pub fn comparison_warnings<'w>(
+    a: &'w AlignReport,
+    b: &'w AlignReport,
+) -> Vec<(Option<&'static str>, Cow<'w, Warning>)> {
+    let mut out: Vec<(Option<&'static str>, Cow<'w, Warning>)> =
+        label_warnings(&a.warnings, &b.warnings)
+            .into_iter()
+            .map(|(hyp, w)| (hyp, Cow::Borrowed(w)))
+            .collect();
+    if a.sessions.len() < 2 {
+        out.push((
+            None,
+            Cow::Owned(Warning::TooFewSessions {
+                sessions: a.sessions.len(),
+            }),
+        ));
+    }
+    out
 }
 
 /// 比べる表示の 1 行。A と B の行の番号（`lines` の添字）と、片方だけの誤りの操作の番号
@@ -729,6 +745,24 @@ mod tests {
         assert!(warnings[0].starts_with("hyp B: "), "{warnings:?}");
         assert!(warnings.last().unwrap().contains("at least 2 sessions"));
         assert!(data["comparison"]["interval"]["low"].is_null());
+    }
+
+    #[test]
+    fn comparison_warnings_label_hyps_and_add_too_few_sessions() {
+        let reference = [seg("m1", "A", 0.0, "はい")];
+        let hyp_a = [seg("m1", "x", 0.0, "はい")];
+        let hyp_b: [Segment; 0] = [];
+        let a = cpcer_report(&reference, &hyp_a);
+        let b = cpcer_report(&reference, &hyp_b);
+        let warnings = comparison_warnings(&a, &b);
+        assert!(matches!(
+            warnings[0],
+            (Some("b"), ref w) if matches!(**w, Warning::MissingHypSession { .. })
+        ));
+        assert!(matches!(
+            warnings.last(),
+            Some((None, w)) if matches!(**w, Warning::TooFewSessions { sessions: 1 })
+        ));
     }
 
     #[test]
