@@ -78,21 +78,28 @@ cpcer  cpCER | tok=char | norm=none | tmolus 0.1.0
 
 ## 速さ
 
-MeetEval 0.4.3 と同じ入力で、cpWER と tcpWER の実行時間を測りました（tmolus は main の版）。測り方は [他のツールとの違い](docs/comparison.md#速さ) にあります。
+同じ入力で、cpWER・tcpWER を MeetEval 0.4.3 と、DER を pyannote.metrics 4.3.0 と比べました（tmolus は main の版）。測り方は [他のツールとの違い](docs/comparison.md#速さ) にあります。
 
 | 入力 | 指標 | MeetEval API | tmolus API | MeetEval CLI | tmolus CLI |
 | --- | --- | --: | --: | --: | --: |
-| ES2004a x1 (2,615 語) | cpWER | 33.2 ms | 47.8 ms | 499.5 ms | 42.8 ms |
-| ES2004a x1 (2,615 語) | tcpWER | 48.0 ms | 3.7 ms | 484.1 ms | 5.8 ms |
-| ES2004a x4 (10,460 語) | cpWER | 365.8 ms | 642.8 ms | 751.1 ms | 643.4 ms |
-| ES2004a x4 (10,460 語) | tcpWER | 303.8 ms | 13.9 ms | 700.2 ms | 17.0 ms |
-| ES2004a x16 (41,840 語) | cpWER | 5.19 s | 2.81 s | 5.64 s | 2.76 s |
-| ES2004a x16 (41,840 語) | tcpWER | 2.02 s | 35.9 ms | 2.52 s | 51.0 ms |
+| ES2004a x1 (2,615 語) | cpWER | 31.2 ms | 40.2 ms | 414.6 ms | 43.3 ms |
+| ES2004a x1 (2,615 語) | tcpWER | 49.7 ms | 3.8 ms | 501.8 ms | 6.9 ms |
+| ES2004a x4 (10,460 語) | cpWER | 365.4 ms | 642.6 ms | 749.1 ms | 650.7 ms |
+| ES2004a x4 (10,460 語) | tcpWER | 302.2 ms | 13.9 ms | 731.4 ms | 19.0 ms |
+| ES2004a x16 (41,840 語) | cpWER | 5.30 s | 2.75 s | 5.52 s | 2.74 s |
+| ES2004a x16 (41,840 語) | tcpWER | 2.09 s | 38.5 ms | 2.18 s | 49.0 ms |
 
-- **tcpWER** は、どの長さでも tmolus が速いです（API で 13〜56 倍）。
-- **cpWER** は、x1・x4 では MeetEval が速く（API で 1.4〜1.8 倍）、x16 では tmolus が約 1.9 倍速いです。
+| 入力 | pyannote.metrics API | tmolus API | tmolus CLI |
+| --- | --: | --: | --: |
+| ES2004a x1 (260 発話) | 103.3 ms | 0.7 ms | 2.3 ms |
+| ES2004a x4 (1,040 発話) | 1.30 s | 1.7 ms | 4.5 ms |
+| ES2004a x16 (4,160 発話) | 18.18 s | 5.8 ms | 8.9 ms |
+
+- **tcpWER** は、どの長さでも tmolus が速いです（API で 13〜54 倍）。
+- **cpWER** は、x1・x4 では MeetEval が速く（API で 1.3〜1.8 倍）、x16 では tmolus が約 1.9 倍速いです。
+- **DER** は、tmolus が API で 140 倍以上速いです。pyannote.metrics は発話が増えると時間が大きく伸びます。
 - **CLI** は、MeetEval では Python の起動と import に毎回約 0.4 秒かかります。
-- 誤り数と ref の単語数は、API と CLI のすべての行で両者が一致しています。
+- 値はすべての行で一致しています（cpWER・tcpWER は誤り数と ref の単語数、DER は誤り率）。
 
 ## ドキュメント
 
