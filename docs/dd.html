@@ -672,7 +672,7 @@ def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></
     <li>警告は、両方の hyp にあるものはそのまま、片方だけのものには <code>hyp A: </code> か <code>hyp B: </code> を付けます。</li>
     <li>画面は、session 一覧に A・B の誤り率と差を並べ（既定は差の大きい順）、alignment は組にした行を A、B の順に出します。「B だけの誤り（A は正しい）」「A だけの誤り（B は正しい）」で行を絞り込め、片方だけの誤りは枠で囲みます。</li>
   </ul>
-  <p>音声は、行の持ち主の segment の <code>audio_path</code>（無ければ同じ session で最初に見つかる <code>audio_path</code>）を、HTML の場所からの相対 path としてそのまま使い、<code>#t=開始,終了</code> で区間を再生します。開けないときは、画面に file を drop するか選ぶと、file 名が同じ <code>audio_path</code> の代わりに使います。file が 1 つなら、名前が違ってもすべての発話に使います。</p>
+  <p>音声は、行の持ち主の segment の <code>audio_path</code>（無ければ同じ session で最初に見つかる <code>audio_path</code>）を、HTML の場所からの相対 path として使い、<code>#t=開始,終了</code> で区間を再生します。path は <code>\</code> を <code>/</code> に直し、要素ごとに encode します。scheme つきの URL と <code>//</code> で始まる path は外部への通信になるので使いません（CSP も <code>media-src 'self' blob:</code>）。開けないときは、画面に file を drop するか選ぶと、file 名が同じ <code>audio_path</code> の代わりに使います。file が 1 つなら、名前が違ってもすべての発話に使います。</p>
 </section>
 
 <section id="cli">

@@ -755,5 +755,8 @@ mod tests {
         for needle in ["http://", "https://", "src=\"//", "@import", "fetch("] {
             assert!(!TEMPLATE.contains(needle), "{needle} in report.html");
         }
+        assert!(TEMPLATE.contains("default-src 'none'"));
+        assert!(TEMPLATE.contains("media-src 'self' blob:"));
+        assert!(!TEMPLATE.contains("media-src *"));
     }
 }

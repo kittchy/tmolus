@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- 外部への通信をさせない。音声だけは利用者の file（相対 path か drop した file）を読む -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src * blob:; img-src data:">
+<!-- 外部への通信をさせない。音声は HTML と同じ場所の file（相対 path）か、渡された file（blob）だけを読む -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src 'self' blob:; img-src data:">
 <title>tmolus report</title>
 <style>
 :root {
@@ -435,15 +435,21 @@ caption { text-align: left; font-weight: 600; }
     document.getElementById("alignment-heading").scrollIntoView({ block: "start" });
   }
 
+  /** 使える audio_path か。URL（scheme つきや // で始まるもの）は外部への通信になるので使わない */
+  const usablePath = (p) => typeof p === "string" && p !== "" && !/^([a-z][a-z0-9+.-]+:|\/\/)/i.test(p);
+
   /** 行の音声。持ち主の segment の audio_path、無ければ session の中で最初に見つかる audio_path */
   function audioPath(session, owner) {
     const own = owner && owner.extra && owner.extra.audio_path;
-    if (typeof own === "string" && own) return own;
+    if (usablePath(own)) return own;
     for (const seg of [...session.segments.ref, ...session.segments.hyp]) {
-      if (typeof seg.extra.audio_path === "string" && seg.extra.audio_path) return seg.extra.audio_path;
+      if (usablePath(seg.extra.audio_path)) return seg.extra.audio_path;
     }
     return null;
   }
+
+  /** path を URL にする。`\` を `/` に直し、要素ごとに encode して `#` や `?` を file 名の一部として扱う */
+  const pathUrl = (p) => p.replace(/\\/g, "/").split("/").map(encodeURIComponent).join("/");
 
   /** hyp A（`which` が "a"）か hyp B の結果。ref の segment は共通 */
   function system(s, which) {
@@ -531,7 +537,7 @@ caption { text-align: left; font-weight: 600; }
 
   function play(path, start, end) {
     last = { path, start, end };
-    const url = dropped.get(baseName(path)) || dropped.get("*") || path;
+    const url = dropped.get(baseName(path)) || dropped.get("*") || pathUrl(path);
     const range = end === null ? `${start}` : `${start},${end}`;
     stopAt = end;
     audio.src = `${url}#t=${range}`;
@@ -548,6 +554,7 @@ caption { text-align: left; font-weight: 600; }
 
   function addFiles(files) {
     const list = [...files];
+    dropped.delete("*");
     for (const f of list) dropped.set(f.name, URL.createObjectURL(f));
     // file が 1 つなら、名前が違っても全部の音声として使う
     if (list.length === 1) dropped.set("*", dropped.get(list[0].name));
