@@ -78,6 +78,18 @@ cpCER | tok=char | norm=none | tmolus 0.1.0
 `[a→b]` is a substitution, `[-a-]` a deletion and `{+a+}` an insertion. `--session` shows one session, and `--format json` prints JSON.
 
 ```console
+$ tmolus report examples/ref.seglst.json examples/hyp.seglst.json --metric cpcer -o report.html
+```
+
+`report` writes the session list, the alignment and frequent substitutions to one HTML file. Opening the file is enough, and it makes no network requests. If a segment has `audio_path`, the report plays the utterance from that path, relative to the HTML file. An `audio_path` that is a URL such as `http://` is not used, because it would make a network request. If the audio cannot be opened, you can drop the file onto the page. The page is in English; `--language ja` (Python: `language="ja"`) switches it to Japanese. In Python, `tmolus.report(ref, hyp, metric="cpcer")` returns the same HTML as a string.
+
+```console
+$ tmolus report ref.seglst.json hyp_a.seglst.json hyp_b.seglst.json --metric cpcer -o compare.html
+```
+
+With two hyps, the HTML compares them. You can narrow it down to errors that only one hyp makes, and it shows the difference in error rate (B − A) with its confidence interval. In Python, pass the second hyp as `hyp_b=`.
+
+```console
 $ tmolus convert examples/ref.seglst.json ref.jsonl
 ```
 
