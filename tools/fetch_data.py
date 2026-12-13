@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["lhotse==2.0.1"]
+# dependencies = ["lhotse==2.0.1", "huggingface-hub==2.7.0"]
 # ///
 """評価用の公開データを取得し、参照を SegLST と RTTM で書き出す。
 
@@ -62,8 +62,8 @@ VOXCONVERSE_URL = (
 )
 # pyannote/speaker-diarization-3.1 が公開している VoxConverse test の推論結果。
 # gated なので token が要る
-PYANNOTE31_VOXCONVERSE_URL = (
-    "https://huggingface.co/pyannote/speaker-diarization-3.1/resolve/main/"
+PYANNOTE31_REPO = "pyannote/speaker-diarization-3.1"
+PYANNOTE31_VOXCONVERSE_FILE = (
     "reproducible_research/VoxConverse.SpeakerDiarization.Benchmark.test.rttm"
 )
 # 既定の session の仮説を切り出した結果の sha256。公開 file が差し替わったら気づけるようにする
@@ -151,11 +151,11 @@ def fetch_voxconverse(out: Path, sessions: list[str], token: str) -> None:
             ref.append(res.read().decode().rstrip("\n") + "\n")
     write_text(out / "ref.rttm", "".join(ref))
 
-    request = urllib.request.Request(
-        PYANNOTE31_VOXCONVERSE_URL, headers={"Authorization": f"Bearer {token}"}
-    )
-    with urllib.request.urlopen(request) as res:
-        lines = res.read().decode().splitlines(keepends=True)
+    from huggingface_hub import hf_hub_download
+
+    # token は Hugging Face の host にだけ送る。urllib はリダイレクト先にも Authorization を送る
+    path = hf_hub_download(PYANNOTE31_REPO, PYANNOTE31_VOXCONVERSE_FILE, token=token)
+    lines = Path(path).read_text(encoding="utf-8").splitlines(keepends=True)
     # 公開 file の行の順を保ったまま、session を切り出す
     hyp = "".join(line for line in lines if line.split()[1:2] and line.split()[1] in sessions)
     if sessions == VOXCONVERSE_SESSIONS:
