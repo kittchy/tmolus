@@ -262,17 +262,8 @@ fn select_metrics(
             "uem can be used only when der is selected",
         ));
     }
-    let uem = config.uem.map(|u| convert::to_uem(py, u)).transpose()?;
     // DER の引数は、DER を選んだときだけ検証する
-    let der = || {
-        let der = DerOverlap::from_name(config.der_overlap)
-            .and_then(|overlap| Der::new(config.der_collar_width, overlap))
-            .map_err(to_py_err)?;
-        Ok(match &uem {
-            Some(u) => der.with_uem(u.clone()),
-            None => der,
-        })
-    };
+    let der = || build_der(py, config.der_collar_width, config.der_overlap, config.uem);
     let mut selected: Vec<Box<dyn Metric>> = Vec::with_capacity(metrics.len());
     for name in metrics {
         let metric = parse_metric(name, config.normalizer, cer_space, config.collar, der)?;
@@ -285,6 +276,22 @@ fn select_metrics(
     }
     check_collar_is_used(config.collar, selected.iter().map(|m| m.name())).map_err(to_py_err)?;
     Ok(selected)
+}
+
+/// DER の引数から DER を作る。
+fn build_der(
+    py: Python<'_>,
+    der_collar_width: f64,
+    der_overlap: &str,
+    uem: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Der> {
+    let der = DerOverlap::from_name(der_overlap)
+        .and_then(|overlap| Der::new(der_collar_width, overlap))
+        .map_err(to_py_err)?;
+    Ok(match uem {
+        Some(u) => der.with_uem(convert::to_uem(py, u)?),
+        None => der,
+    })
 }
 
 /// 入力を segment にし、関数の normalizer があれば当てる。読み込み時の警告も返す。
@@ -324,7 +331,7 @@ fn align(
 /// `hyp_b` を渡すと、`hypothesis` を A として 2 つの hyp を比べる HTML にする。差の信頼区間は
 /// `compare` の既定と同じ設定（1000 回、95%、種 12345）で求める。
 #[pyfunction]
-#[pyo3(signature = (reference, hypothesis, *, metric, hyp_b = None, normalizer = None, cer_space = "ignore", collar = None, title = None, language = "en"))]
+#[pyo3(signature = (reference, hypothesis, *, metric, hyp_b = None, normalizer = None, cer_space = "ignore", collar = None, title = None, language = "en", der_collar_width = 0.0, der_overlap = "include", uem = None))]
 #[pyo3(name = "report")]
 #[allow(
     clippy::too_many_arguments,
@@ -341,13 +348,22 @@ fn report_html(
     collar: Option<f64>,
     title: Option<&str>,
     language: &str,
+    der_collar_width: f64,
+    der_overlap: &str,
+    uem: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<String> {
     let language: Language = language.parse().map_err(to_py_err)?;
     let a = align_report(
         py, reference, hypothesis, metric, normalizer, cer_space, collar,
     )?;
     let Some(hyp_b) = hyp_b else {
-        return Ok(py.detach(|| html::render(&a, title, language)));
+        let der = build_der(py, der_collar_width, der_overlap, uem)?;
+        let options = html::Options {
+            title,
+            language,
+            der: Some(&der),
+        };
+        return py.detach(|| html::render(&a, options)).map_err(to_py_err);
     };
     let b = align_report(py, reference, hyp_b, metric, normalizer, cer_space, collar)?;
     let bootstrap =

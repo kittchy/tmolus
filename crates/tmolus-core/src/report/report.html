@@ -70,6 +70,30 @@ button.play:disabled { opacity: .3; cursor: default; }
 .player audio { height: 32px; }
 .player.dragging { outline: 3px dashed var(--accent); outline-offset: -6px; }
 .player .status { flex: 1; min-width: 200px; }
+/* timeline。左に行の名前、右に横へ scroll する時間軸 */
+.timeline { display: grid; grid-template-columns: 150px 1fr; border: 1px solid var(--line); border-radius: 6px; }
+.tl-labels { border-right: 1px solid var(--line); }
+.tl-scroll { overflow-x: auto; }
+.tl-track { position: relative; }
+.tl-row, .tl-label { height: 22px; border-bottom: 1px solid var(--line); }
+.tl-row { position: relative; }
+.tl-label { padding: 0 8px; line-height: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.tl-label .side { font-size: 11px; color: var(--muted); }
+.tl-row.axis, .tl-label.axis { height: 20px; }
+.tl-tick { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--line); padding-left: 3px;
+  font-size: 11px; color: var(--muted); white-space: nowrap; }
+.tl-block { position: absolute; top: 3px; bottom: 3px; min-width: 2px; border-radius: 2px; padding: 0; cursor: pointer; }
+.tl-block:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; z-index: 1; }
+.tl-seg { border: 1px solid var(--muted); background: var(--panel); }
+.tl-seg.hyp { border-color: var(--accent); }
+.tl-seg.err { box-shadow: inset 0 -4px var(--del-bd); }
+/* DER の帯。行の名前に加え、色と模様でも区別する */
+.tl-der { border: 0; }
+.tl-der.miss { background: var(--del-bd); }
+.tl-der.false_alarm { background: repeating-linear-gradient(135deg, var(--ins-bd) 0 3px, var(--ins-bg) 3px 6px); }
+.tl-der.confusion { background: var(--sub-bg); border: 1px dashed var(--sub-bd); }
+.tl-der.excluded { background: var(--line); cursor: default; }
+.line.focus { background: var(--panel); box-shadow: inset 3px 0 var(--accent); }
 .hidden { display: none !important; }
 /* 2 つの hyp を比べるとき。片方だけの誤りは太い枠で示す */
 .op.only { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -77,6 +101,7 @@ button.play:disabled { opacity: .3; cursor: default; }
 .pair .line { border-bottom: none; grid-template-columns: 64px 170px 28px 1fr; }
 .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 8px 24px; }
 caption { text-align: left; font-weight: 600; }
+#signature { white-space: pre-line; }
 </style>
 </head>
 <body>
@@ -107,6 +132,20 @@ caption { text-align: left; font-weight: 600; }
         <p><button type="button" id="confusions-b-more" class="play hidden"></button></p>
       </div>
     </div>
+  </section>
+
+  <section aria-labelledby="timeline-heading" id="timeline-section" class="hidden">
+    <h2 id="timeline-heading" data-t="timeline"></h2>
+    <p class="muted" data-t="timelineHelp"></p>
+    <div class="toolbar">
+      <strong id="timeline-session"></strong>
+      <span id="der-summary" class="muted"></span>
+      <button type="button" class="play" id="zoom-out" data-t="zoomOut"></button>
+      <button type="button" class="play" id="zoom-in" data-t="zoomIn"></button>
+      <button type="button" class="play" id="zoom-fit" data-t="zoomFit"></button>
+    </div>
+    <div class="muted" id="der-assignment"></div>
+    <div class="timeline" id="timeline"></div>
   </section>
 
   <section aria-labelledby="alignment-heading">
@@ -182,6 +221,17 @@ caption { text-align: left; font-weight: 600; }
       filterAOnly: "Errors only in A (B is right)",
       onlyHere: "Error only in this hyp",
       compareHelp: "Outlined errors are spots that the other hyp got right.",
+      timeline: "Timeline",
+      timelineHelp: "Utterances per speaker lane, with DER errors as bands on top. Click an utterance or a band to jump to its alignment.",
+      miss: "Miss",
+      falseAlarm: "False alarm",
+      confusion: "Confusion",
+      excluded: "Not scored",
+      hasErrors: "has errors",
+      derAssignment: "Speaker mapping for DER (ref → hyp): ",
+      zoomIn: "Zoom in",
+      zoomOut: "Zoom out",
+      zoomFit: "Fit",
     },
     ja: {
       sessions: "session",
@@ -223,6 +273,17 @@ caption { text-align: left; font-weight: 600; }
       filterAOnly: "A だけの誤り（B は正しい）",
       onlyHere: "この hyp だけの誤り",
       compareHelp: "枠で囲んだ誤りは、もう片方の hyp では正しい箇所です。",
+      timeline: "timeline",
+      timelineHelp: "話者ごとの行に発話を並べ、上に DER の誤りを帯で重ねます。発話か帯を選ぶと、その alignment へ移ります。",
+      miss: "miss（未検出）",
+      falseAlarm: "false alarm（誤検出）",
+      confusion: "confusion（話者の取り違え）",
+      excluded: "採点しない時間",
+      hasErrors: "誤りあり",
+      derAssignment: "DER の話者の対応 (ref → hyp): ",
+      zoomIn: "拡大",
+      zoomOut: "縮小",
+      zoomFit: "全体",
     },
   };
   const tr = messages[data.language] || messages.en;
@@ -256,7 +317,9 @@ caption { text-align: left; font-weight: 600; }
   // 見出し
   document.title = data.title;
   document.getElementById("title").textContent = data.title;
-  document.getElementById("signature").textContent = data.signature;
+  // tcp 系の signature は hyp の時刻の単位を含むので、A と B で違えば両方を出す
+  document.getElementById("signature").textContent = cmp && cmp.signature_b !== data.signature
+    ? `A: ${data.signature}\nB: ${cmp.signature_b}` : data.signature;
   const t = data.total;
   const stat = (label, value, note) => el("div", {},
     el("div", { class: "muted" }, label), el("div", { class: "big" }, value),
@@ -285,6 +348,7 @@ caption { text-align: left; font-weight: 600; }
       stat(tr.insertions, t.insertions),
       stat(refCount, t.n),
       stat(tr.sessions, data.sessions.length),
+      data.der ? stat("DER", pct(data.der.total.rate)) : null,
     );
   }
   if (data.warnings.length > 0) {
@@ -431,8 +495,10 @@ caption { text-align: left; font-weight: 600; }
     selected = session;
     history.replaceState(null, "", "#session=" + encodeURIComponent(session.session_id));
     renderSessions();
+    renderTimeline();
     renderAlignment();
-    document.getElementById("alignment-heading").scrollIntoView({ block: "start" });
+    const heading = data.der ? "timeline-heading" : "alignment-heading";
+    document.getElementById(heading).scrollIntoView({ block: "start" });
   }
 
   /** 使える audio_path か。URL（scheme つきや // で始まるもの）は外部への通信になるので使わない */
@@ -517,15 +583,180 @@ caption { text-align: left; font-weight: 600; }
       const a = system(s, "a");
       document.getElementById("alignment-counts").textContent = `${countsText(a.counts)} · ${refCount} ${a.counts.n}`;
       document.getElementById("assignment").textContent = assignmentText(a.alignment);
-      for (const line of s.lines) {
+      for (const [index, line] of s.lines.entries()) {
         const ops = a.alignment.ops.slice(line.start, line.end);
         if (onlyErrors.checked && ops.every((o) => o.op === "match")) continue;
-        rows.push(lineRow(s, a, line, null));
+        const row = lineRow(s, a, line, null);
+        row.id = "line-" + index;
+        rows.push(row);
       }
     }
     if (rows.length === 0) rows.push(el("div", { class: "muted" }, tr.noLines));
     box.replaceChildren(...rows);
   }
+
+  // timeline。1 秒あたりの px。null なら幅に合わせる。shownPxPerSec は今の表示の値
+  let pxPerSec = null;
+  let shownPxPerSec = 1;
+  const timelineBox = document.getElementById("timeline");
+
+  /** 文字列を code point の順に比べる。core（Rust の文字列の順）と同じ順にするため */
+  function byCodePoint(a, b) {
+    const x = [...a], y = [...b];
+    for (let i = 0; i < Math.min(x.length, y.length); i++) {
+      const d = x[i].codePointAt(0) - y[i].codePointAt(0);
+      if (d !== 0) return d;
+    }
+    return x.length - y.length;
+  }
+
+  /** 時刻を m:ss か h:mm:ss で書く */
+  function clock(t) {
+    const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = Math.floor(t % 60);
+    const mm = h > 0 ? String(m).padStart(2, "0") : String(m);
+    return (h > 0 ? h + ":" : "") + mm + ":" + String(sec).padStart(2, "0");
+  }
+
+  /** session の中で、側（ref / hyp）と segment の番号ごとの誤りの数 */
+  function segmentErrors(s) {
+    const errors = { ref: new Map(), hyp: new Map() };
+    for (const o of s.alignment.ops) {
+      if (o.op === "match") continue;
+      if (o.ref) errors.ref.set(o.ref[0], (errors.ref.get(o.ref[0]) || 0) + 1);
+      if (o.hyp) errors.hyp.set(o.hyp[0], (errors.hyp.get(o.hyp[0]) || 0) + 1);
+    }
+    return errors;
+  }
+
+  /** alignment の行へ移る。誤りのある行だけを出しているときに隠れた行なら、絞り込みを外す */
+  function goToLine(index) {
+    if (index < 0) return;
+    const s = selected;
+    const line = s.lines[index];
+    const ops = s.alignment.ops.slice(line.start, line.end);
+    if (onlyErrors.checked && ops.every((o) => o.op === "match")) {
+      onlyErrors.checked = false;
+      renderAlignment();
+    }
+    const row = document.getElementById("line-" + index);
+    if (!row) return;
+    for (const old of document.querySelectorAll(".line.focus")) old.classList.remove("focus");
+    row.classList.add("focus");
+    row.scrollIntoView({ block: "center" });
+  }
+
+  /** segment を持ち主とする行、無ければその segment の token を含む最初の行 */
+  function lineOfSegment(s, side, index) {
+    const own = s.lines.findIndex((l) => l.side === side && l.segment === index);
+    if (own >= 0) return own;
+    return s.lines.findIndex((l) => s.alignment.ops.slice(l.start, l.end).some((o) => o[side] && o[side][0] === index));
+  }
+
+  /** 時間の区間と重なる発話を持ち主とする最初の行 */
+  function lineAtTime(s, start, end) {
+    return s.lines.findIndex((l) => {
+      const seg = s.segments[l.side][l.segment];
+      return seg && seg.start_time !== null && seg.start_time < end && seg.end_time > start;
+    });
+  }
+
+  function renderTimeline() {
+    const s = selected;
+    const section = document.getElementById("timeline-section");
+    section.classList.toggle("hidden", !s || !s.der);
+    if (!s || !s.der) return;
+    const der = s.der;
+    document.getElementById("timeline-session").textContent = s.session_id;
+    document.getElementById("der-summary").textContent =
+      `DER ${pct(der.score.rate)} · ${tr.miss} ${secs(der.score.miss)} · ${tr.falseAlarm} ${secs(der.score.false_alarm)}`
+      + ` · ${tr.confusion} ${secs(der.score.confusion)}`;
+    document.getElementById("der-assignment").textContent =
+      tr.derAssignment + Object.entries(der.assignment).map(([r, h]) => `${r} → ${h}`).join(", ")
+      + (der.unmatched_ref.length ? ` · ${tr.unmatchedRef}${der.unmatched_ref.join(", ")}` : "")
+      + (der.unmatched_hyp.length ? ` · ${tr.unmatchedHyp}${der.unmatched_hyp.join(", ")}` : "");
+
+    let duration = 1;
+    for (const seg of [...s.segments.ref, ...s.segments.hyp]) duration = Math.max(duration, seg.end_time);
+    for (const r of der.regions) duration = Math.max(duration, r.end);
+    const scroll = el("div", { class: "tl-scroll" });
+    timelineBox.replaceChildren(el("div", { class: "tl-labels" }), scroll);
+    const fit = Math.max(1, timelineBox.clientWidth - 152) / duration;
+    // 幅に合わせた値より小さくせず、track が大きくなりすぎないよう 1 秒 1000px で止める
+    const px = pxPerSec === null ? fit : Math.min(Math.max(pxPerSec, fit), Math.max(fit, 1000));
+    shownPxPerSec = px;
+    const x = (t) => (t * px).toFixed(1) + "px";
+    const w = (a, b) => Math.max(2, (b - a) * px).toFixed(1) + "px";
+
+    const labels = [];
+    const rows = [];
+    // 時間軸。目盛りの間隔は 60px 以上になる最小の値
+    const step = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600].find((v) => v * px >= 60) || 3600;
+    const ticks = [];
+    for (let t = 0; t <= duration; t += step) ticks.push(el("span", { class: "tl-tick", style: `left:${x(t)}` }, clock(t)));
+    labels.push(el("div", { class: "tl-label axis" }));
+    rows.push(el("div", { class: "tl-row axis" }, ticks));
+
+    // DER の帯。採点しない時間の行は、その時間があるときだけ出す
+    const bands = [["miss", tr.miss], ["false_alarm", tr.falseAlarm], ["confusion", tr.confusion]];
+    if (der.regions.some((r) => r.kind === "excluded")) bands.push(["excluded", tr.excluded]);
+    for (const [kind, label] of bands) {
+      const blocks = der.regions.filter((r) => r.kind === kind).map((r) => {
+        const text = `${label} ${secs(r.start)}–${secs(r.end)}` + (r.count > 1 ? ` ×${r.count}` : "");
+        const style = `left:${x(r.start)};width:${w(r.start, r.end)}`;
+        if (kind === "excluded") return el("span", { class: "tl-block tl-der excluded", style, title: text });
+        return el("button", {
+          type: "button", class: "tl-block tl-der " + kind, style, title: text, "aria-label": text,
+          onclick: () => goToLine(lineAtTime(s, r.start, r.end)),
+        });
+      });
+      labels.push(el("div", { class: "tl-label", title: label }, label));
+      rows.push(el("div", { class: "tl-row" }, blocks));
+    }
+
+    // 話者の行。ref の話者の下に、DER で対応した hyp の話者を置く
+    const speakers = (side) => [...new Set(s.segments[side].map((seg) => seg.speaker))].sort(byCodePoint);
+    const lanes = [];
+    const hypLeft = new Set(speakers("hyp"));
+    for (const r of speakers("ref")) {
+      lanes.push(["ref", r]);
+      const h = der.assignment[r];
+      if (h !== undefined && hypLeft.has(h)) { lanes.push(["hyp", h]); hypLeft.delete(h); }
+    }
+    for (const h of hypLeft) lanes.push(["hyp", h]);
+    const errors = segmentErrors(s);
+    for (const [side, speaker] of lanes) {
+      const blocks = [];
+      s.segments[side].forEach((seg, index) => {
+        if (seg.speaker !== speaker || seg.start_time === null) return;
+        const n = errors[side].get(index) || 0;
+        const text = `${speaker} (${side}) ${secs(seg.start_time)}–${secs(seg.end_time)}`
+          + (n > 0 ? ` · ${tr.hasErrors}` : "") + (seg.words ? `: ${seg.words}` : "");
+        blocks.push(el("button", {
+          type: "button", class: `tl-block tl-seg ${side}` + (n > 0 ? " err" : ""),
+          style: `left:${x(seg.start_time)};width:${w(seg.start_time, seg.end_time)}`,
+          title: text, "aria-label": text, onclick: () => goToLine(lineOfSegment(s, side, index)),
+        }));
+      });
+      labels.push(el("div", { class: "tl-label", title: speaker }, speaker, " ", el("span", { class: "side" }, side)));
+      rows.push(el("div", { class: "tl-row" }, blocks));
+    }
+    timelineBox.firstChild.replaceChildren(...labels);
+    scroll.append(el("div", { class: "tl-track", style: `width:${x(duration)}` }, rows));
+  }
+  /** 拡大・縮小する。`factor` が null なら幅に合わせる */
+  function zoom(factor) {
+    pxPerSec = factor === null ? null : shownPxPerSec * factor;
+    renderTimeline();
+  }
+  let resizeTimer = null;
+  window.addEventListener("resize", () => {
+    if (pxPerSec !== null) return;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(renderTimeline, 150);
+  });
+  document.getElementById("zoom-in").addEventListener("click", () => zoom(2));
+  document.getElementById("zoom-out").addEventListener("click", () => zoom(0.5));
+  document.getElementById("zoom-fit").addEventListener("click", () => zoom(null));
 
   // 音声。audio_path は HTML の場所からの相対 path としてそのまま使う
   const audio = document.getElementById("audio");
@@ -584,6 +815,7 @@ caption { text-align: left; font-weight: 600; }
   const fromHash = decodeURIComponent((location.hash.match(/^#session=(.*)$/) || [])[1] || "");
   selected = data.sessions.find((s) => s.session_id === fromHash) || sortedSessions()[0] || null;
   renderSessions();
+  renderTimeline();
   renderAlignment();
 })();
 </script>

@@ -8,12 +8,16 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value};
 
-use super::{AlignReport, alignment_json, counts_json, interval_json, label_warnings};
+use super::{
+    AlignReport, alignment_json, assignment_json, counts_json, der_json, interval_json,
+    label_warnings,
+};
 use crate::align::{AlignedOp, Line, SessionAlignment};
 use crate::bootstrap::{Bootstrap, ConfidenceInterval};
 use crate::io::validate::{Side, Warning};
-use crate::metric::{SessionScore, TextScore};
+use crate::metric::{Der, DerScore, DerTimeline, Metric, SessionContext, SessionScore, TextScore};
 use crate::model::{Counts, Segment};
+use crate::timeline::RegionKind;
 use crate::{Error, Result};
 
 /// HTML の雛形。`DATA_PLACEHOLDER` の所に結果の JSON を入れる。
@@ -64,17 +68,30 @@ impl std::str::FromStr for Language {
     }
 }
 
+/// [`render`] と [`data`] の設定。
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Options<'a> {
+    /// 画面の見出しと browser の tab に出す文字列。`None` なら `tmolus report`
+    pub title: Option<&'a str>,
+    /// 画面の文言の言語
+    pub language: Language,
+    /// timeline に重ねる DER の設定。`None`、または話者か時刻の無い segment があるときは timeline を出さない
+    pub der: Option<&'a Der>,
+}
+
 /// alignment の結果から、1 つの file で開ける HTML を作る。
 ///
-/// `title` は画面の見出しと browser の tab に出す。`None` なら `tmolus report` にする。
-/// 画面の文言は `language` で選ぶ。
-pub fn render(report: &AlignReport, title: Option<&str>, language: Language) -> String {
-    embed(data(report, title, language))
+/// # Errors
+///
+/// DER の計算に失敗したとき（終わりが始まりより前の発話など）は、その [`Error`] を返す。
+pub fn render(report: &AlignReport, options: Options<'_>) -> Result<String> {
+    Ok(embed(data(report, options)?))
 }
 
 /// 同じ ref に対する 2 つの hyp（A と B）の alignment から、比べる HTML を作る。
 ///
-/// 引数の意味は [`render`] と同じ。差の信頼区間は `bootstrap` の設定で求める。
+/// `title` と `language` は [`Options`] と同じ。差の信頼区間は `bootstrap` の設定で求める。
+/// timeline（DER）は出さない。
 ///
 /// # Errors
 ///
@@ -107,29 +124,65 @@ fn embed(data: Map<String, Value>) -> String {
 /// - `title`、`metric`、`signature`
 /// - `separator`: token をつなぐ文字列。単語の指標は空白、文字の指標は空
 /// - `total`: 全 session の件数（[`counts_json`] の形）
-/// - `sessions`: session ごとの `session_id`、`counts`、`alignment`（DD 8 章の形）、`lines`、`segments`
+/// - `sessions`: session ごとの `session_id`、`counts`、`alignment`（DD 8 章の形）、`lines`、`segments`、`der`
 /// - `confusions`: 置換の組（続く置換はまとめる）と回数。多い順
+/// - `der`: DER の `signature` と全 session の `total`（[`der_json`] の形）。timeline を出さないときは `null`
 /// - `warnings`: 警告の文言
-pub fn data(report: &AlignReport, title: Option<&str>, language: Language) -> Map<String, Value> {
+///
+/// # Errors
+///
+/// DER の計算に失敗したときは、その [`Error`] を返す。
+pub fn data(report: &AlignReport, options: Options<'_>) -> Result<Map<String, Value>> {
+    let Options {
+        title,
+        language,
+        der,
+    } = options;
     let separator = report.token_separator();
     let mut total = Counts::default();
     for a in &report.sessions {
         total += a.counts;
     }
+    let der = timeline_der(report, der);
+    let timelines: Vec<Option<DerTimeline>> = report
+        .sessions
+        .iter()
+        .map(|a| {
+            der.map(|d| {
+                d.timeline(&SessionContext {
+                    session_id: &a.session_id,
+                    reference: &a.reference,
+                    hypothesis: &a.hypothesis,
+                })
+            })
+            .transpose()
+        })
+        .collect::<Result<_>>()?;
     let sessions: Vec<Value> = report
         .sessions
         .iter()
-        .map(|a| Value::Object(session_json(report, a)))
+        .zip(&timelines)
+        .map(|(a, t)| Value::Object(session_json(report, a, t.as_ref())))
         .collect();
     let confusions: Vec<Value> = confusions(&report.sessions, separator)
         .into_iter()
         .map(confusion_json)
         .collect();
-    let warnings: Vec<Value> = report
-        .warnings
-        .iter()
-        .map(|w| w.to_string().into())
-        .collect();
+    let warnings = warnings(report, der);
+    let der_summary = match der {
+        Some(d) => {
+            let mut total = DerScore::default();
+            for t in timelines.iter().flatten() {
+                total += t.score;
+            }
+            let mut map = Map::new();
+            map.insert("signature".into(), d.signature().into());
+            map.insert("total".into(), der_json(&total).into());
+            Value::Object(map)
+        }
+        None => Value::Null,
+    };
+    let warnings: Vec<Value> = warnings.iter().map(|w| w.to_string().into()).collect();
 
     let mut map = Map::new();
     map.insert("schema".into(), SCHEMA_VERSION.into());
@@ -145,7 +198,65 @@ pub fn data(report: &AlignReport, title: Option<&str>, language: Language) -> Ma
     map.insert("total".into(), counts_json(&total).into());
     map.insert("sessions".into(), sessions.into());
     map.insert("confusions".into(), confusions.into());
+    map.insert("der".into(), der_summary);
     map.insert("warnings".into(), warnings.into());
+    Ok(map)
+}
+/// timeline に使う DER。話者と時刻がすべての segment にあるときだけ `der` を返す。
+fn timeline_der<'a>(report: &AlignReport, der: Option<&'a Der>) -> Option<&'a Der> {
+    der.filter(|_| {
+        report.sessions.iter().all(|a| {
+            a.reference.iter().chain(&a.hypothesis).all(|seg| {
+                seg.speaker.is_some() && seg.start_time.is_some() && seg.end_time.is_some()
+            })
+        })
+    })
+}
+
+/// HTML に出す警告。alignment の警告に、timeline の DER の警告（UEM に無い session など）を足す。
+/// CLI が標準 error に出す警告と HTML の警告をそろえるために公開する。
+pub fn warnings(report: &AlignReport, der: Option<&Der>) -> Vec<Warning> {
+    let mut warnings = report.warnings.clone();
+    if let Some(d) = timeline_der(report, der) {
+        let ids: Vec<&str> = report
+            .sessions
+            .iter()
+            .map(|a| a.session_id.as_str())
+            .collect();
+        for w in d.session_warnings(&ids) {
+            if !warnings.contains(&w) {
+                warnings.push(w);
+            }
+        }
+    }
+    warnings
+}
+
+/// 1 session の DER の JSON。`score`（[`der_json`] の形）、話者の対応（[`assignment_json`] の形）、
+/// `regions`（`kind`・`start`・`end`・`count`。kind は `miss`、`false_alarm`、`confusion`、`excluded`）。
+fn der_timeline_json(t: &DerTimeline) -> Map<String, Value> {
+    let regions: Vec<Value> = t
+        .regions
+        .iter()
+        .map(|r| {
+            let kind = match r.kind {
+                RegionKind::Miss => "miss",
+                RegionKind::FalseAlarm => "false_alarm",
+                RegionKind::Confusion => "confusion",
+                RegionKind::Excluded => "excluded",
+            };
+            let mut map = Map::new();
+            map.insert("kind".into(), kind.into());
+            map.insert("start".into(), r.span.start.as_secs_f64().into());
+            map.insert("end".into(), r.span.end.as_secs_f64().into());
+            map.insert("count".into(), r.count.into());
+            Value::Object(map)
+        })
+        .collect();
+    let mut map = Map::new();
+    map.insert("score".into(), der_json(&t.score).into());
+    map.extend(assignment_json(&t.assignment));
+    map.insert("regions".into(), regions.into());
     map
 }
 
@@ -153,7 +264,7 @@ pub fn data(report: &AlignReport, title: Option<&str>, language: Language) -> Ma
 ///
 /// A の結果を [`data`] の形で持ち、次の key を足す。`warnings` は両方の警告で、片方だけの警告には
 /// `hyp A: ` か `hyp B: ` を付ける。
-/// - `comparison`: B の全体の件数 `total_b`、B の置換の組 `confusions_b`、誤り率の差（B − A）
+/// - `comparison`: B の signature `signature_b`、B の全体の件数 `total_b`、B の置換の組 `confusions_b`、誤り率の差（B − A）
 ///   `difference`、差の信頼区間 `interval`（対応のある bootstrap、[`interval_json`] の形）
 /// - `sessions` の各要素の `b`: B の `counts`、`alignment`、`lines`、hyp の `segments`
 /// - `sessions` の各要素の `rows`: A と B の行の組（[`pair_rows`]）
@@ -184,7 +295,12 @@ pub fn comparison_data(
             "cannot compare alignments of different sessions".into(),
         ));
     }
-    let mut map = data(a, title, language);
+    let options = Options {
+        title,
+        language,
+        der: None,
+    };
+    let mut map = data(a, options)?;
     let separator = a.token_separator();
 
     let scores = |r: &AlignReport| -> Vec<SessionScore> {
@@ -213,6 +329,7 @@ pub fn comparison_data(
         _ => None,
     };
     let mut comparison = Map::new();
+    comparison.insert("signature_b".into(), b.signature.clone().into());
     comparison.insert("total_b".into(), counts_json(&total_b).into());
     comparison.insert(
         "confusions_b".into(),
@@ -231,8 +348,9 @@ pub fn comparison_data(
             let Value::Object(session) = value else {
                 continue;
             };
-            let mut side_b = session_json(b, y);
+            let mut side_b = session_json(b, y, None);
             side_b.remove("session_id");
+            side_b.remove("der");
             if let Some(Value::Object(segments)) = side_b.remove("segments") {
                 side_b.insert(
                     "segments".into(),
@@ -345,7 +463,9 @@ fn spots(line: &Line) -> Vec<(Spot, usize)> {
 
 /// A と B の行を組にする。
 ///
-/// ref の行は同じ ref の segment どうしを組にし、ref の同じ token（token の間への挿入は同じ間の何個目か）
+/// ref の行は、同じ ref の segment で先頭の ref の token も同じ行どうしを組にする（tcp 系では 1 つの
+/// segment が時刻の順で複数の行に割れることがあるが、ref の並びは A と B で同じなので割れ方もそろう）。
+/// 組にした行では、ref の同じ token（token の間への挿入は同じ間の何個目か）
 /// を比べて片方だけの誤りを求める。どちらの ref の segment にも入らない挿入の行（hyp の行）は
 /// 相手と組にせず、その誤りをすべて片方だけの誤りとする。
 /// 並びは A の行の順を基に、B にしか無い行を B の中で直前にある行の後ろに入れる。
@@ -362,12 +482,18 @@ pub fn pair_rows(a: &SessionAlignment, b: &SessionAlignment) -> Vec<Row> {
             .collect()
     };
     let (offset_a, offset_b) = (offsets(a), offsets(b));
-    let ref_line = |l: &Line| (l.side == Side::Reference).then_some(l.segment);
-    let b_by_segment: HashMap<u32, usize> = b
+    // ref の行の key。segment の番号と、行の先頭の ref の token の番号
+    let ref_line = |l: &Line| {
+        (l.side == Side::Reference)
+            .then(|| l.ops.iter().find_map(AlignedOp::reference))
+            .flatten()
+            .map(|r| (l.segment, r.at.token))
+    };
+    let b_by_key: HashMap<(u32, u32), usize> = b
         .lines
         .iter()
         .enumerate()
-        .filter_map(|(i, l)| ref_line(l).map(|seg| (seg, i)))
+        .filter_map(|(i, l)| ref_line(l).map(|key| (key, i)))
         .collect();
 
     let mut rows: Vec<Row> = Vec::new();
@@ -389,7 +515,7 @@ pub fn pair_rows(a: &SessionAlignment, b: &SessionAlignment) -> Vec<Row> {
     };
     for (i, line) in a.lines.iter().enumerate() {
         let partner = ref_line(line)
-            .and_then(|seg| b_by_segment.get(&seg).copied())
+            .and_then(|key| b_by_key.get(&key).copied())
             .filter(|&j| !used_b[j]);
         let Some(j) = partner else {
             rows.push(Row {
@@ -442,7 +568,12 @@ fn confusion_json((reference, hypothesis, count): (String, String, u64)) -> Valu
 }
 
 /// 1 session の JSON。`lines` の `start`・`end` は `alignment.ops` の添字の範囲（end は含まない）。
-fn session_json(report: &AlignReport, a: &SessionAlignment) -> Map<String, Value> {
+/// `der` は timeline の DER（出さないときは `None`）。
+fn session_json(
+    report: &AlignReport,
+    a: &SessionAlignment,
+    der: Option<&DerTimeline>,
+) -> Map<String, Value> {
     let mut start = 0;
     let lines: Vec<Value> = a
         .lines
@@ -471,6 +602,10 @@ fn session_json(report: &AlignReport, a: &SessionAlignment) -> Map<String, Value
     );
     map.insert("lines".into(), lines.into());
     map.insert("segments".into(), segments.into());
+    map.insert(
+        "der".into(),
+        der.map_or(Value::Null, |t| der_timeline_json(t).into()),
+    );
     map
 }
 
@@ -543,8 +678,8 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
-    use crate::metric::{CpErrorRate, ErrorRate};
-    use crate::model::Time;
+    use crate::metric::{CpErrorRate, ErrorRate, TcpErrorRate};
+    use crate::model::{Span, Time, TimedWord, Words};
     use crate::report::align;
     use crate::text::{CerSpace, Normalizer};
 
@@ -575,11 +710,12 @@ mod tests {
             seg("m1", "x", 0.0, "資料を強要します"),
             seg("m2", "x", 0.0, "はい"),
         ];
-        let data = data(
-            &cpcer_report(&reference, &hypothesis),
-            Some("t"),
-            Language::Ja,
-        );
+        let options = Options {
+            title: Some("t"),
+            language: Language::Ja,
+            der: None,
+        };
+        let data = data(&cpcer_report(&reference, &hypothesis), options).unwrap();
         assert_eq!(data["schema"], 1);
         assert_eq!(data["language"], "ja");
         assert_eq!(data["title"], "t");
@@ -597,6 +733,51 @@ mod tests {
         assert_eq!(m1["lines"][0]["end"], 8);
         assert_eq!(m1["segments"]["ref"][0]["speaker"], "A");
         assert_eq!(m1["segments"]["hyp"][0]["words"], "資料を強要します");
+        assert!(data["der"].is_null());
+        assert!(m1["der"].is_null());
+    }
+
+    #[test]
+    fn der_timeline_is_added_when_times_and_speakers_exist() {
+        // ref は A が 0〜1 秒、B が 2〜3 秒。hyp は x が両方を話したことにする
+        let reference = [seg("m1", "A", 0.0, "はい"), seg("m1", "B", 2.0, "いいえ")];
+        let hypothesis = [seg("m1", "x", 0.0, "はい"), seg("m1", "x", 2.0, "いいえ")];
+        let der = Der::default();
+        let options = Options {
+            der: Some(&der),
+            ..Options::default()
+        };
+        let data = data(&cpcer_report(&reference, &hypothesis), options).unwrap();
+        assert!(
+            data["der"]["signature"]
+                .as_str()
+                .unwrap()
+                .starts_with("DER")
+        );
+        assert_eq!(data["der"]["total"]["confusion"], 1.0);
+        let m1 = &data["sessions"][0]["der"];
+        assert_eq!(m1["assignment"]["A"], "x");
+        assert_eq!(m1["unmatched_ref"][0], "B");
+        assert_eq!(m1["regions"][0]["kind"], "confusion");
+        assert_eq!(m1["regions"][0]["start"], 2.0);
+        assert_eq!(m1["regions"][0]["end"], 3.0);
+    }
+
+    #[test]
+    fn der_timeline_is_skipped_without_times() {
+        let mut reference = seg("m1", "A", 0.0, "はい");
+        reference.start_time = None;
+        let hypothesis = [seg("m1", "x", 0.0, "はい")];
+        let metric = ErrorRate::cer(Normalizer::NONE, CerSpace::Ignore);
+        let report = align(&[reference], &hypothesis, &metric, None).unwrap();
+        let der = Der::default();
+        let options = Options {
+            der: Some(&der),
+            ..Options::default()
+        };
+        let data = data(&report, options).unwrap();
+        assert!(data["der"].is_null());
+        assert!(data["sessions"][0]["der"].is_null());
     }
 
     #[test]
@@ -611,7 +792,7 @@ mod tests {
             seg("m1", "A", 2.0, "強要"),
             seg("m1", "A", 4.0, "明日"),
         ];
-        let data = data(&cpcer_report(&reference, &hypothesis), None, Language::En);
+        let data = data(&cpcer_report(&reference, &hypothesis), Options::default()).unwrap();
         let confusions = data["confusions"].as_array().unwrap();
         assert_eq!(confusions.len(), 2);
         assert_eq!(confusions[0]["ref"], "共有");
@@ -627,7 +808,7 @@ mod tests {
         let hypothesis = [seg("m1", "A", 0.0, "sent a file now")];
         let metric = ErrorRate::wer(Normalizer::NONE);
         let report = align(&reference, &hypothesis, &metric, None).unwrap();
-        let data = data(&report, None, Language::default());
+        let data = data(&report, Options::default()).unwrap();
         assert_eq!(data["language"], "en");
         assert_eq!(data["separator"], " ");
         assert_eq!(data["confusions"][0]["ref"], "send the");
@@ -638,7 +819,7 @@ mod tests {
     fn render_embeds_data_without_closing_the_script() {
         let reference = [seg("m1", "A", 0.0, "</script><b>")];
         let hypothesis = [seg("m1", "A", 0.0, "</script>")];
-        let html = render(&cpcer_report(&reference, &hypothesis), None, Language::En);
+        let html = render(&cpcer_report(&reference, &hypothesis), Options::default()).unwrap();
         assert!(!html.contains(DATA_PLACEHOLDER));
         assert_eq!(html.matches("</script>").count(), 2);
         assert!(html.contains("\\u003c/script>"));
@@ -673,6 +854,53 @@ mod tests {
         assert_eq!((rows[1].a, rows[1].b), (Some(1), Some(1)));
         assert!(rows[1].a_only.is_empty());
         assert!(rows[1].b_only.is_empty());
+    }
+
+    #[test]
+    fn pair_rows_pairs_each_part_of_a_split_ref_segment() {
+        // 同じ話者の発話が時間で重なり、単語の時刻の順に並べるので、1 つ目の ref の segment が 2 行に割れる
+        let timed = |speaker: &str, words: &[(&str, f64)]| {
+            let words: Vec<TimedWord> = words
+                .iter()
+                .map(|&(word, start)| TimedWord {
+                    word: word.into(),
+                    span: Span {
+                        start: Time::from_secs_f64(start).unwrap(),
+                        end: Time::from_secs_f64(start + 0.5).unwrap(),
+                    },
+                })
+                .collect();
+            Segment {
+                start_time: words.iter().map(|w| w.span.start).min(),
+                end_time: words.iter().map(|w| w.span.end).max(),
+                words: Some(Words::Timed(words)),
+                ..seg("m1", speaker, 0.0, "")
+            }
+        };
+        let reference = [
+            timed("A", &[("a", 0.0), ("b", 1.0), ("c", 3.0), ("d", 4.0)]),
+            timed("A", &[("x", 2.0)]),
+        ];
+        // A も B も最後の単語を同じように誤る
+        let hyp = [timed(
+            "A",
+            &[("a", 0.0), ("b", 1.0), ("x", 2.0), ("c", 3.0), ("z", 4.0)],
+        )];
+        let metric = TcpErrorRate::tcpwer(Normalizer::NONE, Some(0.0)).unwrap();
+        let a = align(&reference, &hyp, &metric, None).unwrap();
+        let b = align(&reference, &hyp, &metric, None).unwrap();
+        let session = &a.sessions[0];
+        let ref0_lines = session
+            .lines
+            .iter()
+            .filter(|l| l.side == Side::Reference && l.segment == 0)
+            .count();
+        assert_eq!(ref0_lines, 2, "{:?}", session.lines);
+        for row in pair_rows(session, &b.sessions[0]) {
+            assert_eq!(row.a, row.b);
+            assert!(row.a_only.is_empty(), "{row:?}");
+            assert!(row.b_only.is_empty(), "{row:?}");
+        }
     }
 
     #[test]
@@ -716,6 +944,7 @@ mod tests {
         let data = comparison_data(&a, &b, &bootstrap(), None, Language::En).unwrap();
         assert_eq!(data["total"]["substitutions"], 1);
         let c = &data["comparison"];
+        assert_eq!(c["signature_b"], data["signature"]);
         assert_eq!(c["total_b"]["errors"], 0);
         assert!(c["confusions_b"].as_array().unwrap().is_empty());
         assert!(c["difference"].as_f64().unwrap() < 0.0);

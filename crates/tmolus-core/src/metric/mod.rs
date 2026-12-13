@@ -6,7 +6,7 @@ mod error_rate;
 mod tcp;
 
 pub use cp::CpErrorRate;
-pub use der::{Der, DerOverlap};
+pub use der::{Der, DerOverlap, DerTimeline};
 pub use error_rate::ErrorRate;
 pub use tcp::{TcpErrorRate, check_collar_is_used};
 
@@ -91,6 +91,16 @@ pub struct DerScore {
     pub confusion: Time,
     /// ref の発話時間の合計
     pub total: Time,
+}
+
+impl std::ops::AddAssign for DerScore {
+    fn add_assign(&mut self, other: Self) {
+        let add = |a: Time, b: Time| Time::from_micros(a.as_micros().saturating_add(b.as_micros()));
+        self.miss = add(self.miss, other.miss);
+        self.false_alarm = add(self.false_alarm, other.false_alarm);
+        self.confusion = add(self.confusion, other.confusion);
+        self.total = add(self.total, other.total);
+    }
 }
 
 impl DerScore {

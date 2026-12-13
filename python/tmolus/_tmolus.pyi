@@ -312,6 +312,9 @@ def report(
     collar: float | None = None,
     title: str | None = None,
     language: Literal["en", "ja"] = "en",
+    der_collar_width: float = 0.0,
+    der_overlap: _DerOverlap = "include",
+    uem: _Uem | None = None,
 ) -> str:
     """ref と hyp の alignment を、1 つの file で開ける HTML の文字列にして返す。
 
@@ -319,6 +322,9 @@ def report(
     音声は segment の `audio_path` を HTML の場所からの相対 path として参照する。
     警告は HTML の中に出す。`title` を省略すると見出しは "tmolus report"。
     画面の文言は `language` で選ぶ。既定は英語。
+    話者と時刻がすべての発話にあれば、話者ごとの timeline に DER の miss・false alarm・confusion を
+    重ねて出す。DER の設定 `der_collar_width`、`der_overlap`、`uem` は `evaluate` と同じ。
+    `hyp_b` を渡したときは timeline を出さない。
 
     `hyp_b` を渡すと、`hypothesis` を A として 2 つの hyp を比べる HTML にする。片方だけの誤りに
     絞り込め、誤り率の差 (B - A) と `compare` の既定と同じ設定の信頼区間を出す。
