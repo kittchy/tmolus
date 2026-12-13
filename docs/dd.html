@@ -701,6 +701,17 @@ tmolus convert &lt;in&gt; &lt;out&gt;  [--from FORMAT] [--to FORMAT]</code></pre
     <li>結果には、区間、繰り返しの回数、乱数の種を載せます。種を固定すれば同じ区間が出ます。</li>
   </ul>
   <p class="note">session が少ないと区間は広くなります。session が 1 つしかないときは計算せず、その旨を返します。</p>
+  <p>1 つのモデルの区間は、指定したときだけ求めます。</p>
+  <table>
+    <tr><th>項目</th><th>決めたこと</th></tr>
+    <tr><td>指定</td><td>CLI は <code>score --bootstrap N [--confidence 0.95] [--seed 12345]</code>、Python は <code>evaluate(..., bootstrap=N, confidence=None, seed=None)</code>。<code>--confidence</code> と <code>--seed</code> は <code>--bootstrap</code> と一緒のときだけ使えます。回数は 1〜1,000,000 です</td></tr>
+    <tr><td>既定</td><td>信頼水準 0.95、種 12345（sacreBLEU の bootstrap と同じ既定）</td></tr>
+    <tr><td>区間</td><td>percentile 法。選び直した誤り率を並べ、(1 − 信頼水準) / 2 と 1 − (1 − 信頼水準) / 2 の分位点を線形補間で取ります（numpy の既定と同じ）</td></tr>
+    <tr><td>乱数</td><td>core に書いた SplitMix64。外部 crate の乱数は版が変わると同じ種でも値が変わるので使いません。session の番号は Lemire の方法で偏りなく選びます</td></tr>
+    <tr><td>分母が 0 の回</td><td>選び直した session の ref の token 数（DER は発話時間）が 0 の回は外します。すべての回が 0 なら区間を返しません</td></tr>
+    <tr><td>出力</td><td>JSON は指標ごとに <code>interval: {low, high, confidence, resamples, seed}</code>。区間が無いときの <code>low</code>・<code>high</code> は <code>null</code>。表は rate の次に <code>ci</code> 列を置き、最後に求め方の 1 行を足します。Python は <code>Score.interval</code> / <code>DerScore.interval</code> が <code>(low, high)</code> か <code>None</code></td></tr>
+    <tr><td>session が 1 つ</td><td>区間は <code>None</code>、警告 <code>TooFewSessions</code> を返します</td></tr>
+  </table>
 </section>
 
 <section id="ext">

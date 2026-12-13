@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyTypeError};
 use pyo3::prelude::*;
+use tmolus::bootstrap::Bootstrap;
 use tmolus::io::validate::{Side, Warning, validate};
 use tmolus::io::{self, Format};
 use tmolus::metric::{
@@ -114,6 +115,9 @@ fn load(py: Python<'_>, path: PathBuf, format: Option<&str>) -> PyResult<Segment
     der_collar_width = 0.0,
     der_overlap = "include",
     uem = None,
+    bootstrap = None,
+    confidence = None,
+    seed = None,
 ))]
 #[expect(
     clippy::too_many_arguments,
@@ -130,7 +134,11 @@ fn evaluate(
     der_collar_width: f64,
     der_overlap: &str,
     uem: Option<&Bound<'_, PyAny>>,
+    bootstrap: Option<u32>,
+    confidence: Option<f64>,
+    seed: Option<u64>,
 ) -> PyResult<EvalResult> {
+    let bootstrap = Bootstrap::from_options(bootstrap, confidence, seed).map_err(to_py_err)?;
     let (norm, custom) = parse_normalizer(normalizer)?;
     let cer_space = parse_cer_space(cer_space)?;
     if uem.is_some() && !metrics.iter().any(|m| m == "der") {
@@ -175,7 +183,11 @@ fn evaluate(
     let mut report = py
         .detach(|| {
             let metrics: Vec<&dyn Metric> = selected.iter().map(AsRef::as_ref).collect();
-            report::evaluate(&reference, &hypothesis, &metrics)
+            let mut report = report::evaluate(&reference, &hypothesis, &metrics)?;
+            if let Some(b) = &bootstrap {
+                report.bootstrap(b);
+            }
+            Ok::<_, tmolus::Error>(report)
         })
         .map_err(to_py_err)?;
     report.warnings.splice(0..0, load_warnings);

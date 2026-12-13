@@ -5,13 +5,14 @@ use std::path::PathBuf;
 
 use clap::ValueEnum;
 use serde_json::{Value, json};
+use tmolus::bootstrap::{Bootstrap, ConfidenceInterval};
 use tmolus::io::{self};
 use tmolus::metric::{
     CpErrorRate, Der, DerOverlap, DerScore, ErrorRate, Metric, SessionScore, TcpErrorRate,
     check_collar_is_used,
 };
 use tmolus::model::Counts;
-use tmolus::report::{self, Report, Total, session_score_json, total_json};
+use tmolus::report::{self, Report, Total, interval_json, session_score_json, total_json};
 use tmolus::text::{CerSpace, Normalizer};
 use tmolus::uem::Uem;
 
@@ -56,6 +57,15 @@ pub struct ScoreArgs {
     /// session ごとの結果も出す
     #[arg(long)]
     per_session: bool,
+    /// 全体の誤り率の信頼区間を、session を選び直す bootstrap で求める。値は選び直す回数（例: 1000）
+    #[arg(long, value_name = "N")]
+    bootstrap: Option<u32>,
+    /// 信頼区間の信頼水準。0 より大きく 1 より小さい値。省略すると 0.95
+    #[arg(long)]
+    confidence: Option<f64>,
+    /// bootstrap の乱数の種。同じ種なら同じ区間になる。省略すると 12345
+    #[arg(long)]
+    seed: Option<u64>,
     /// 出力の形式
     #[arg(long, value_enum, default_value = "table")]
     format: OutputFormat,
@@ -163,6 +173,12 @@ pub fn run(args: &ScoreArgs) -> Result<(), Box<dyn std::error::Error>> {
             )
             .exit()
     }
+    let bootstrap = Bootstrap::from_options(args.bootstrap, args.confidence, args.seed)
+        .unwrap_or_else(|e| {
+            Cli::command()
+                .error(ErrorKind::ArgumentConflict, format!("--bootstrap: {e}"))
+                .exit()
+        });
     let ref_format = read_format(&args.reference, args.ref_format, "--ref-format");
     let hyp_format = read_format(&args.hypothesis, args.hyp_format, "--hyp-format");
     let reference = io::load(&args.reference, Some(ref_format))?;
@@ -221,6 +237,9 @@ pub fn run(args: &ScoreArgs) -> Result<(), Box<dyn std::error::Error>> {
     check_collar(args.collar, &metrics);
 
     let mut report = report::evaluate(&reference, &hypothesis, &metrics)?;
+    if let Some(b) = &bootstrap {
+        report.bootstrap(b);
+    }
     report.warnings.splice(0..0, load_warnings);
     let output = match args.format {
         OutputFormat::Table => {
@@ -243,6 +262,14 @@ pub fn run(args: &ScoreArgs) -> Result<(), Box<dyn std::error::Error>> {
 /// 誤り率を百分率の文字列にする。率が無いときは `-` にする。
 fn format_rate(rate: Option<f64>) -> String {
     rate.map_or_else(|| "-".to_owned(), |r| format!("{:.2}%", r * 100.0))
+}
+
+/// 信頼区間を `[12.10%, 15.30%]` の形にする。区間が無いときは `-` にする。
+fn format_interval(ci: Option<&ConfidenceInterval>) -> String {
+    ci.and_then(|ci| ci.interval).map_or_else(
+        || "-".to_owned(),
+        |i| format!("[{:.2}%, {:.2}%]", i.low * 100.0, i.high * 100.0),
+    )
 }
 
 /// text の指標の 1 行。
@@ -272,39 +299,52 @@ fn der_row(name: &str, d: &DerScore) -> Vec<String> {
 }
 
 /// 指標ごとの表と、各指標の signature を返す。text の指標と DER は列が違うので、表を分ける。
+/// 信頼区間を求めたときは、rate の次に区間の列を置く。session ごとの行の区間は `-` にする。
 fn to_table(report: &Report, per_session: bool) -> String {
+    let with_ci = report.metrics.iter().any(|m| m.interval.is_some());
     let mut text_rows: Vec<Vec<String>> = Vec::new();
     let mut der_rows: Vec<Vec<String>> = Vec::new();
     for m in &report.metrics {
-        let session_col = |mut row: Vec<String>, id: &str| {
+        let finish = |mut row: Vec<String>, id: &str, ci: Option<&ConfidenceInterval>| {
+            if with_ci {
+                row.insert(2, format_interval(ci));
+            }
             if per_session {
                 row.push(id.to_owned());
             }
             row
         };
+        let ci = m.interval.as_ref();
         match &m.total {
-            Total::Text(c) => text_rows.push(session_col(text_row(&m.name, c), "(all)")),
-            Total::Der(d) => der_rows.push(session_col(der_row(&m.name, d), "(all)")),
+            Total::Text(c) => text_rows.push(finish(text_row(&m.name, c), "(all)", ci)),
+            Total::Der(d) => der_rows.push(finish(der_row(&m.name, d), "(all)", ci)),
         }
         if per_session {
             for (id, score) in &m.sessions {
                 match score {
                     SessionScore::Text(t) => {
-                        text_rows.push(session_col(text_row(&m.name, &t.counts), id));
+                        text_rows.push(finish(text_row(&m.name, &t.counts), id, None));
                     }
-                    SessionScore::Der(d) => der_rows.push(session_col(der_row(&m.name, d), id)),
+                    SessionScore::Der(d) => der_rows.push(finish(der_row(&m.name, d), id, None)),
                 }
             }
         }
     }
 
+    let header = |cols: &[&'static str]| -> Vec<&'static str> {
+        let mut cols = cols.to_vec();
+        if with_ci {
+            cols.insert(2, "ci");
+        }
+        cols
+    };
     let mut tables = Vec::new();
     if !text_rows.is_empty() {
-        let header = ["metric", "rate", "errors", "n", "sub", "del", "ins"];
+        let header = header(&["metric", "rate", "errors", "n", "sub", "del", "ins"]);
         tables.push(table(&header, &text_rows, per_session));
     }
     if !der_rows.is_empty() {
-        let header = ["metric", "rate", "miss", "fa", "confusion", "total"];
+        let header = header(&["metric", "rate", "miss", "fa", "confusion", "total"]);
         tables.push(table(&header, &der_rows, per_session));
     }
     let mut out = tables.join("\n");
@@ -317,6 +357,9 @@ fn to_table(report: &Report, per_session: bool) -> String {
         .unwrap_or(0);
     for m in &report.metrics {
         out += &format!("{:name_width$}  {}\n", m.name, m.signature);
+    }
+    if let Some(b) = report.metrics.iter().find_map(|m| m.interval) {
+        out += &format!("ci: {}\n", b.bootstrap);
     }
     out
 }
@@ -379,6 +422,9 @@ fn to_json(report: &Report, per_session: bool) -> serde_json::Result<String> {
             obj.insert("name".into(), m.name.clone().into());
             obj.insert("signature".into(), m.signature.clone().into());
             obj.extend(total_json(&m.total));
+            if let Some(ci) = &m.interval {
+                obj.insert("interval".into(), Value::Object(interval_json(ci)));
+            }
             if per_session {
                 let sessions: Vec<Value> = m
                     .sessions

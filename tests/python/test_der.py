@@ -101,3 +101,14 @@ def test_invalid_uem() -> None:
     ref = [dict(seg, words="a") for seg in REF]
     with pytest.raises(tmolus.ConfigError):
         tmolus.evaluate(ref, ref, metrics=["wer"], uem={"s": [(0, 1)]})
+
+
+def test_der_bootstrap_interval() -> None:
+    # s と t は同じ区間なので、どう選び直しても DER は 20%
+    ref = REF + [dict(seg, session_id="t") for seg in REF]
+    hyp = HYP + [dict(seg, session_id="t") for seg in HYP]
+    result = tmolus.evaluate(ref, hyp, metrics=["der"], bootstrap=100)
+    low, high = result["der"].interval
+    assert low == pytest.approx(0.2)
+    assert high == pytest.approx(0.2)
+    assert result.to_dict()["metrics"]["der"]["interval"]["resamples"] == 100
