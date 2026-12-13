@@ -2,7 +2,8 @@
 
 use std::path::PathBuf;
 
-use tmolus::report::html;
+use clap::ValueEnum;
+use tmolus::report::html::{self, Language};
 
 use crate::align::{AlignInput, load_and_align};
 use crate::warning_message;
@@ -17,6 +18,17 @@ pub struct ReportArgs {
     /// 画面の見出し。省略すると `tmolus report`
     #[arg(long)]
     title: Option<String>,
+    /// 画面の文言の言語
+    #[arg(long, value_enum, default_value = "en")]
+    language: LanguageArg,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum LanguageArg {
+    /// 英語
+    En,
+    /// 日本語
+    Ja,
 }
 
 /// file を読んで alignment を求め、HTML に書き出す。警告は標準 error にも出す。
@@ -25,7 +37,11 @@ pub fn run(args: &ReportArgs) -> Result<(), Box<dyn std::error::Error>> {
     for w in &report.warnings {
         eprintln!("tmolus: warning: {}", warning_message(w, true));
     }
-    let page = html::render(&report, args.title.as_deref());
+    let language = match args.language {
+        LanguageArg::En => Language::En,
+        LanguageArg::Ja => Language::Ja,
+    };
+    let page = html::render(&report, args.title.as_deref(), language);
     std::fs::write(&args.output, page)
         .map_err(|e| format!("cannot write {}: {e}", args.output.display()))?;
     Ok(())

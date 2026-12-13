@@ -45,12 +45,23 @@ fn examples_produce_report() {
     let dir = std::env::temp_dir().join(format!("tmolus-report-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let out = dir.join("report.html");
-    let output = report(&out, &["--metric", "cpcer", "--title", "examples"]);
+    let output = report(
+        &out,
+        &[
+            "--metric",
+            "cpcer",
+            "--title",
+            "examples",
+            "--language",
+            "ja",
+        ],
+    );
     assert_eq!(output.status.code(), Some(0), "{output:?}");
 
     let html = fs::read_to_string(&out).unwrap();
     let data = embedded(&html);
     assert_eq!(data["title"], "examples");
+    assert_eq!(data["language"], "ja");
     assert_eq!(data["metric"], "cpcer");
     let ids: Vec<&str> = data["sessions"]
         .as_array()

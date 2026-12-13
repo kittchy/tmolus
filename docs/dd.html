@@ -533,7 +533,7 @@ DER    | collar=0.50s(±0.25s) | overlap=include | uem=extent | tmolus 0.1.0</co
 def evaluate(ref, hyp, *, metrics, normalizer="none", collar=None, cer_space="ignore",
              der_collar_width=0.0, der_overlap="include", uem=None, jobs=None) -&gt; Result
 def align(ref, hyp, *, metric, normalizer="none", cer_space="ignore", collar=None) -&gt; Alignments
-def report(ref, hyp, *, metric, normalizer="none", cer_space="ignore", collar=None, title=None) -&gt; str
+def report(ref, hyp, *, metric, normalizer="none", cer_space="ignore", collar=None, title=None, language="en") -&gt; str
 def wer(ref, hyp, *, normalizer="none") -&gt; Score      # 文字列か文字列の list
 def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></pre>
   <p><code>collar</code> は tcp 系の指標を選んだときだけ必須です（U1）。指定がなければ <code>ConfigError</code> にします。tcp 系を選ばずに <code>collar</code> を渡したときも、DER の <code>der_collar_width</code> との取り違えを防ぐため <code>ConfigError</code> にします（CLI は終了 code 2）。<code>der_collar_width</code> は全幅の秒数です（U3）。</p>
@@ -624,6 +624,7 @@ def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></
 <pre><code>{
   "schema": 1,
   "generator": "tmolus 0.1.0",
+  "language": "en",
   "title": "tmolus report",
   "metric": "cpcer",
   "signature": "cpCER | tok=char | norm=none | tmolus 0.1.0",
@@ -642,12 +643,13 @@ def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></
   <ul>
     <li><code>schema</code> は形の版です。key の意味を変えたら上げます。後から足す情報（信頼区間、timeline、2 システムの比較）は key を足して載せます。</li>
     <li><code>alignment</code> は上の形式そのままです。<code>lines</code> は表示の 1 行ごとの持ち主の segment と、<code>alignment.ops</code> の添字の範囲（<code>end</code> は含まない）です。</li>
+    <li><code>language</code> は画面の文言の言語です。<code>en</code>（既定）か <code>ja</code> で、文言は雛形の JS が持ちます。</li>
     <li><code>separator</code> は token をつなぐ文字列です。単語の指標は空白、文字の指標は空です。</li>
     <li><code>segments</code> は session の segment を入力の順に並べたものです。<code>extra</code> は入力の未知の key をそのまま持ちます。</li>
     <li><code>confusions</code> は置換の組と回数で、多い順に並べます。同じ行で続く置換は 1 つの組にまとめます（例: 文字の指標の <code>共→強</code>、<code>有→要</code> は <code>共有→強要</code>）。</li>
     <li>JSON の中の <code>&lt;</code> は <code>\u003c</code> にし、発話の文字列で script 要素が閉じないようにします。</li>
   </ul>
-  <p>画面には、session 一覧（見出しで並べ替え。既定は誤り率の高い順）、よく間違える組み合わせ、選んだ session の alignment を出します。S / D / I は色に加えて CLI と同じ記号と線の形（置換は破線の枠、削除は取り消し線、挿入は二重下線）で区別します。</p>
+  <p>画面には、session 一覧（見出しで並べ替え。既定は誤り率の高い順。件数は S / D / I / N の略号でなく「置換」「削除」「挿入」「ref の単語数（文字数）」と書く）、よく間違える組み合わせ、選んだ session の alignment を出します。S / D / I は色に加えて CLI と同じ記号と線の形（置換は破線の枠、削除は取り消し線、挿入は二重下線）で区別します。</p>
   <p>音声は、行の持ち主の segment の <code>audio_path</code>（無ければ同じ session で最初に見つかる <code>audio_path</code>）を、HTML の場所からの相対 path としてそのまま使い、<code>#t=開始,終了</code> で区間を再生します。開けないときは、画面に file を drop するか選ぶと、file 名が同じ <code>audio_path</code> の代わりに使います。file が 1 つなら、名前が違ってもすべての発話に使います。</p>
 </section>
 
@@ -660,7 +662,7 @@ def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></
 tmolus align   &lt;ref&gt; &lt;hyp&gt; --metric cpcer [--session ID] [--only-errors]
                               [--color auto|always|never] [--format text|json]
 tmolus convert &lt;in&gt; &lt;out&gt;  [--from FORMAT] [--to FORMAT]
-tmolus report  &lt;ref&gt; &lt;hyp&gt; --metric cpcer -o report.html [--title TITLE]</code></pre>
+tmolus report  &lt;ref&gt; &lt;hyp&gt; --metric cpcer -o report.html [--title TITLE] [--language en|ja]</code></pre>
   <ul>
     <li>色は端末に出すときだけ付けます。pipe や file への出力では付けません。環境変数 <code>NO_COLOR</code> があれば付けません。</li>
     <li>色が無くても読めるよう、記号を併用します。<code>[a→b]</code> が置換、<code>[-a-]</code> が削除、<code>{+a+}</code> が挿入です。</li>

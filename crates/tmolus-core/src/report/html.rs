@@ -9,6 +9,7 @@ use super::{AlignReport, alignment_json, counts_json};
 use crate::align::{AlignedOp, SessionAlignment};
 use crate::io::validate::Side;
 use crate::model::{Counts, Segment};
+use crate::{Error, Result};
 
 /// HTML の雛形。`DATA_PLACEHOLDER` の所に結果の JSON を入れる。
 const TEMPLATE: &str = include_str!("report.html");
@@ -19,11 +20,51 @@ const DATA_PLACEHOLDER: &str = "\"__TMOLUS_DATA__\"";
 /// 埋め込む JSON の形の版。key の意味を変えたら上げる。
 pub const SCHEMA_VERSION: u32 = 1;
 
+/// 画面の文言の言語。既定は英語。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Language {
+    /// 英語
+    #[default]
+    En,
+    /// 日本語
+    Ja,
+}
+
+impl Language {
+    /// 言語の code（`en`、`ja`）を返す。
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::En => "en",
+            Self::Ja => "ja",
+        }
+    }
+}
+
+impl std::str::FromStr for Language {
+    type Err = Error;
+
+    /// 言語の code（`en`、`ja`）から読む。
+    ///
+    /// # Errors
+    ///
+    /// 知らない code なら [`Error::Config`] を返す。
+    fn from_str(code: &str) -> Result<Self> {
+        match code {
+            "en" => Ok(Self::En),
+            "ja" => Ok(Self::Ja),
+            _ => Err(Error::Config(format!(
+                "unknown language `{code}`: expected en or ja"
+            ))),
+        }
+    }
+}
+
 /// alignment の結果から、1 つの file で開ける HTML を作る。
 ///
 /// `title` は画面の見出しと browser の tab に出す。`None` なら `tmolus report` にする。
-pub fn render(report: &AlignReport, title: Option<&str>) -> String {
-    let data = Value::Object(data(report, title)).to_string();
+/// 画面の文言は `language` で選ぶ。
+pub fn render(report: &AlignReport, title: Option<&str>, language: Language) -> String {
+    let data = Value::Object(data(report, title, language)).to_string();
     // JSON の文字列の中の `<` を escape し、`</script>` で script 要素が閉じないようにする
     let data = data.replace('<', "\\u003c");
     match TEMPLATE.split_once(DATA_PLACEHOLDER) {
@@ -35,13 +76,14 @@ pub fn render(report: &AlignReport, title: Option<&str>) -> String {
 /// HTML に埋め込む JSON。
 ///
 /// - `schema`: 形の版（[`SCHEMA_VERSION`]）。`generator`: 作った tmolus の版
+/// - `language`: 画面の文言の言語の code（[`Language::code`]）
 /// - `title`、`metric`、`signature`
 /// - `separator`: token をつなぐ文字列。単語の指標は空白、文字の指標は空
 /// - `total`: 全 session の件数（[`counts_json`] の形）
 /// - `sessions`: session ごとの `session_id`、`counts`、`alignment`（DD 8 章の形）、`lines`、`segments`
 /// - `confusions`: 置換の組（続く置換はまとめる）と回数。多い順
 /// - `warnings`: 警告の文言
-pub fn data(report: &AlignReport, title: Option<&str>) -> Map<String, Value> {
+pub fn data(report: &AlignReport, title: Option<&str>, language: Language) -> Map<String, Value> {
     let separator = if report.metric.ends_with("wer") {
         " "
     } else {
@@ -78,6 +120,7 @@ pub fn data(report: &AlignReport, title: Option<&str>) -> Map<String, Value> {
         "generator".into(),
         format!("tmolus {}", env!("CARGO_PKG_VERSION")).into(),
     );
+    map.insert("language".into(), language.code().into());
     map.insert("title".into(), title.unwrap_or("tmolus report").into());
     map.insert("metric".into(), report.metric.clone().into());
     map.insert("signature".into(), report.signature.clone().into());
@@ -223,8 +266,13 @@ mod tests {
             seg("m1", "x", 0.0, "資料を強要します"),
             seg("m2", "x", 0.0, "はい"),
         ];
-        let data = data(&cpcer_report(&reference, &hypothesis), Some("t"));
+        let data = data(
+            &cpcer_report(&reference, &hypothesis),
+            Some("t"),
+            Language::Ja,
+        );
         assert_eq!(data["schema"], 1);
+        assert_eq!(data["language"], "ja");
         assert_eq!(data["title"], "t");
         assert_eq!(data["metric"], "cpcer");
         assert_eq!(data["separator"], "");
@@ -254,7 +302,7 @@ mod tests {
             seg("m1", "A", 2.0, "強要"),
             seg("m1", "A", 4.0, "明日"),
         ];
-        let data = data(&cpcer_report(&reference, &hypothesis), None);
+        let data = data(&cpcer_report(&reference, &hypothesis), None, Language::En);
         let confusions = data["confusions"].as_array().unwrap();
         assert_eq!(confusions.len(), 2);
         assert_eq!(confusions[0]["ref"], "共有");
@@ -270,7 +318,8 @@ mod tests {
         let hypothesis = [seg("m1", "A", 0.0, "sent a file now")];
         let metric = ErrorRate::wer(Normalizer::NONE);
         let report = align(&reference, &hypothesis, &metric, None).unwrap();
-        let data = data(&report, None);
+        let data = data(&report, None, Language::default());
+        assert_eq!(data["language"], "en");
         assert_eq!(data["separator"], " ");
         assert_eq!(data["confusions"][0]["ref"], "send the");
         assert_eq!(data["confusions"][0]["hyp"], "sent a");
@@ -280,10 +329,17 @@ mod tests {
     fn render_embeds_data_without_closing_the_script() {
         let reference = [seg("m1", "A", 0.0, "</script><b>")];
         let hypothesis = [seg("m1", "A", 0.0, "</script>")];
-        let html = render(&cpcer_report(&reference, &hypothesis), None);
+        let html = render(&cpcer_report(&reference, &hypothesis), None, Language::En);
         assert!(!html.contains(DATA_PLACEHOLDER));
         assert_eq!(html.matches("</script>").count(), 2);
         assert!(html.contains("\\u003c/script>"));
+    }
+
+    #[test]
+    fn language_reads_known_codes() {
+        assert_eq!("ja".parse::<Language>().unwrap(), Language::Ja);
+        assert_eq!("en".parse::<Language>().unwrap().code(), "en");
+        assert!(matches!("fr".parse::<Language>(), Err(Error::Config(_))));
     }
 
     #[test]

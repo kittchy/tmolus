@@ -16,7 +16,8 @@ use tmolus::metric::{
     CpErrorRate, Der, DerOverlap, ErrorRate, Metric, TcpErrorRate, check_collar_is_used,
 };
 use tmolus::model::{Segment, Words};
-use tmolus::report::{self, AlignReport, html};
+use tmolus::report::html::{self, Language};
+use tmolus::report::{self, AlignReport};
 use tmolus::text::{CerSpace, Normalizer};
 
 use crate::result::{Alignment, Alignments, DerScore, EvalResult, Score};
@@ -214,7 +215,7 @@ fn align(
 
 /// ref と hyp の alignment を、1 つの file で開ける HTML の文字列にして返す。
 #[pyfunction]
-#[pyo3(signature = (reference, hypothesis, *, metric, normalizer = None, cer_space = "ignore", collar = None, title = None))]
+#[pyo3(signature = (reference, hypothesis, *, metric, normalizer = None, cer_space = "ignore", collar = None, title = None, language = "en"))]
 #[pyo3(name = "report")]
 #[allow(
     clippy::too_many_arguments,
@@ -229,11 +230,13 @@ fn report_html(
     cer_space: &str,
     collar: Option<f64>,
     title: Option<&str>,
+    language: &str,
 ) -> PyResult<String> {
+    let language: Language = language.parse().map_err(to_py_err)?;
     let report = align_report(
         py, reference, hypothesis, metric, normalizer, cer_space, collar,
     )?;
-    Ok(py.detach(|| html::render(&report, title)))
+    Ok(py.detach(|| html::render(&report, title, language)))
 }
 
 /// `align` と `report` の共通部分。入力を読み、alignment を求める。読み込みの警告は先頭に入れる。

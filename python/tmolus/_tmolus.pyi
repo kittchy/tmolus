@@ -241,17 +241,19 @@ def report(
     cer_space: _CerSpace = "ignore",
     collar: float | None = None,
     title: str | None = None,
+    language: Literal["en", "ja"] = "en",
 ) -> str:
     """ref と hyp の alignment を、1 つの file で開ける HTML の文字列にして返す。
 
     入力と検証は `align` と同じ。session 一覧、alignment、よく間違える組み合わせを出す。
     音声は segment の `audio_path` を HTML の場所からの相対 path として参照する。
     警告は HTML の中に出す。`title` を省略すると見出しは "tmolus report"。
+    画面の文言は `language` で選ぶ。既定は英語。
 
     Raises:
         FormatError: 入力が読めない、形式が正しくない、または検証に通らない。
         MissingKeyError: 選んだ指標に必要な key が入力に無い。
-        ConfigError: 引数の値や組み合わせが不正。
+        ConfigError: 引数の値や組み合わせが不正。知らない `language` もこれになる。
     """
 
 def wer(

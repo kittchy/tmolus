@@ -35,6 +35,7 @@ def test_report_embeds_alignment_and_confusions() -> None:
     assert html.startswith("<!DOCTYPE html>")
     data = embedded(html)
     assert data["schema"] == 1
+    assert data["language"] == "en"
     assert data["title"] == "定例"
     assert data["total"]["substitutions"] == 2
     assert data["confusions"] == [{"ref": "共有", "hyp": "強要", "count": 1}]
@@ -46,3 +47,9 @@ def test_report_embeds_alignment_and_confusions() -> None:
 def test_report_needs_an_alignment_metric() -> None:
     with pytest.raises(tmolus.ConfigError):
         tmolus.report(REF, HYP, metric="der")  # type: ignore[arg-type]
+
+
+def test_report_language() -> None:
+    assert embedded(tmolus.report(REF, HYP, metric="cpcer", language="ja"))["language"] == "ja"
+    with pytest.raises(tmolus.ConfigError):
+        tmolus.report(REF, HYP, metric="cpcer", language="fr")  # type: ignore[arg-type]
