@@ -18,6 +18,25 @@ use crate::{Cli, ReadFormatArg, read_format, warning_message};
 
 #[derive(Debug, clap::Args)]
 pub struct AlignArgs {
+    #[command(flatten)]
+    input: AlignInput,
+    /// この session だけを出す
+    #[arg(long)]
+    session: Option<String>,
+    /// 誤りを含む行（JSON では誤りの操作）だけを出す
+    #[arg(long)]
+    only_errors: bool,
+    /// 色を付けるか。auto は端末に出すときだけ付け、環境変数 NO_COLOR があれば付けない
+    #[arg(long, value_enum, default_value = "auto")]
+    color: ColorArg,
+    /// 出力の形式
+    #[arg(long, value_enum, default_value = "text")]
+    format: OutputFormat,
+}
+
+/// alignment を求めるための入力と設定。`align` と `report` で共有する。
+#[derive(Debug, clap::Args)]
+pub(crate) struct AlignInput {
     /// 正解（ref）の file
     reference: PathBuf,
     /// 推定（hyp）の file
@@ -40,18 +59,6 @@ pub struct AlignArgs {
     /// tcp 系で hyp の token の時刻を前後に広げる秒数。tcp 系を選んだときは必須
     #[arg(long)]
     collar: Option<f64>,
-    /// この session だけを出す
-    #[arg(long)]
-    session: Option<String>,
-    /// 誤りを含む行（JSON では誤りの操作）だけを出す
-    #[arg(long)]
-    only_errors: bool,
-    /// 色を付けるか。auto は端末に出すときだけ付け、環境変数 NO_COLOR があれば付けない
-    #[arg(long, value_enum, default_value = "auto")]
-    color: ColorArg,
-    /// 出力の形式
-    #[arg(long, value_enum, default_value = "text")]
-    format: OutputFormat,
 }
 
 /// `--metric` で選べる指標。alignment を持つ text の指標だけを並べる。
@@ -82,49 +89,7 @@ enum OutputFormat {
 ///
 /// 警告は、text では標準 error に、JSON では `warnings` に出す。
 pub fn run(args: &AlignArgs) -> Result<(), Box<dyn std::error::Error>> {
-    let ref_format = read_format(&args.reference, args.ref_format, "--ref-format");
-    let hyp_format = read_format(&args.hypothesis, args.hyp_format, "--hyp-format");
-    let reference = io::load(&args.reference, Some(ref_format))?;
-    let hypothesis = io::load(&args.hypothesis, Some(hyp_format))?;
-    let load_warnings: Vec<_> = reference
-        .warnings
-        .into_iter()
-        .chain(hypothesis.warnings)
-        .collect();
-    let (reference, hypothesis) = (reference.segments, hypothesis.segments);
-    if let Some(id) = &args.session {
-        if !reference.iter().any(|s| &s.session_id == id) {
-            Cli::command()
-                .error(
-                    ErrorKind::InvalidValue,
-                    format!("session `{id}` is not in ref"),
-                )
-                .exit();
-        }
-    }
-
-    let normalizer = parse_normalizer(&args.normalizer);
-    let cer_space = match args.cer_space {
-        CerSpaceArg::Ignore => CerSpace::Ignore,
-        CerSpaceArg::Count => CerSpace::Count,
-    };
-    let (metric, words): (Box<dyn Metric>, bool) = match args.metric {
-        AlignMetricArg::Wer => (Box::new(ErrorRate::wer(normalizer)), true),
-        AlignMetricArg::Cer => (Box::new(ErrorRate::cer(normalizer, cer_space)), false),
-        AlignMetricArg::Cpwer => (Box::new(CpErrorRate::cpwer(normalizer)), true),
-        AlignMetricArg::Cpcer => (Box::new(CpErrorRate::cpcer(normalizer, cer_space)), false),
-        AlignMetricArg::Tcpwer => (tcp_metric(true, normalizer, cer_space, args.collar), true),
-        AlignMetricArg::Tcpcer => (tcp_metric(false, normalizer, cer_space, args.collar), false),
-    };
-    check_collar(args.collar, &[metric.as_ref()]);
-    let mut report = report::align(
-        &reference,
-        &hypothesis,
-        metric.as_ref(),
-        args.session.as_deref(),
-    )?;
-    report.warnings.splice(0..0, load_warnings);
-
+    let report = load_and_align(&args.input, args.session.as_deref())?;
     let output = match args.format {
         OutputFormat::Text => {
             for w in &report.warnings {
@@ -132,7 +97,7 @@ pub fn run(args: &AlignArgs) -> Result<(), Box<dyn std::error::Error>> {
             }
             let style = Style {
                 color: use_color(args.color),
-                separator: if words { " " } else { "" },
+                separator: report.token_separator(),
             };
             to_text(&report, args.only_errors, style)
         }
@@ -145,6 +110,53 @@ pub fn run(args: &AlignArgs) -> Result<(), Box<dyn std::error::Error>> {
         }
         _ => Ok(()),
     }
+}
+
+/// file を読んで alignment を求める。読み込みの警告は結果の `warnings` の先頭に入れる。
+///
+/// ref に無い session を `session` に渡したときと、引数の組み合わせが不正なときは、引数の誤りとして 2 で終了する。
+pub(crate) fn load_and_align(
+    input: &AlignInput,
+    session: Option<&str>,
+) -> Result<AlignReport, Box<dyn std::error::Error>> {
+    let ref_format = read_format(&input.reference, input.ref_format, "--ref-format");
+    let hyp_format = read_format(&input.hypothesis, input.hyp_format, "--hyp-format");
+    let reference = io::load(&input.reference, Some(ref_format))?;
+    let hypothesis = io::load(&input.hypothesis, Some(hyp_format))?;
+    let load_warnings: Vec<_> = reference
+        .warnings
+        .into_iter()
+        .chain(hypothesis.warnings)
+        .collect();
+    let (reference, hypothesis) = (reference.segments, hypothesis.segments);
+    if let Some(id) = session {
+        if !reference.iter().any(|s| s.session_id == id) {
+            Cli::command()
+                .error(
+                    ErrorKind::InvalidValue,
+                    format!("session `{id}` is not in ref"),
+                )
+                .exit();
+        }
+    }
+
+    let normalizer = parse_normalizer(&input.normalizer);
+    let cer_space = match input.cer_space {
+        CerSpaceArg::Ignore => CerSpace::Ignore,
+        CerSpaceArg::Count => CerSpace::Count,
+    };
+    let metric: Box<dyn Metric> = match input.metric {
+        AlignMetricArg::Wer => Box::new(ErrorRate::wer(normalizer)),
+        AlignMetricArg::Cer => Box::new(ErrorRate::cer(normalizer, cer_space)),
+        AlignMetricArg::Cpwer => Box::new(CpErrorRate::cpwer(normalizer)),
+        AlignMetricArg::Cpcer => Box::new(CpErrorRate::cpcer(normalizer, cer_space)),
+        AlignMetricArg::Tcpwer => tcp_metric(true, normalizer, cer_space, input.collar),
+        AlignMetricArg::Tcpcer => tcp_metric(false, normalizer, cer_space, input.collar),
+    };
+    check_collar(input.collar, &[metric.as_ref()]);
+    let mut report = report::align(&reference, &hypothesis, metric.as_ref(), session)?;
+    report.warnings.splice(0..0, load_warnings);
+    Ok(report)
 }
 
 /// 色を付けるかを決める。auto は、標準出力が端末で、NO_COLOR が空でない値で無いときだけ付ける。

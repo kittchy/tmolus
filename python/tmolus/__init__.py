@@ -19,6 +19,7 @@ from tmolus._tmolus import (
     compare,
     evaluate,
     load,
+    report,
     wer,
 )
 
@@ -41,5 +42,6 @@ __all__ = [
     "compare",
     "evaluate",
     "load",
+    "report",
     "wer",
 ]

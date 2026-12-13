@@ -536,6 +536,7 @@ def evaluate(ref, hyp, *, metrics, normalizer="none", collar=None, cer_space="ig
 def compare(ref, hyp_a, hyp_b, *, metrics, ...,          # 指標の引数は evaluate と同じ
             bootstrap=1000, confidence=0.95, seed=12345) -&gt; Comparison
 def align(ref, hyp, *, metric, normalizer="none", cer_space="ignore", collar=None) -&gt; Alignments
+def report(ref, hyp, *, metric, normalizer="none", cer_space="ignore", collar=None, title=None, language="en") -&gt; str
 def wer(ref, hyp, *, normalizer="none") -&gt; Score      # 文字列か文字列の list
 def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></pre>
   <p><code>collar</code> は tcp 系の指標を選んだときだけ必須です（U1）。指定がなければ <code>ConfigError</code> にします。tcp 系を選ばずに <code>collar</code> を渡したときも、DER の <code>der_collar_width</code> との取り違えを防ぐため <code>ConfigError</code> にします（CLI は終了 code 2）。<code>der_collar_width</code> は全幅の秒数です（U3）。</p>
@@ -623,6 +624,38 @@ def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></
     <li><code>ops</code> は表示の行の順に並べます。cp 系は話者の組ごとに alignment を求め、行を持ち主の segment の <code>start_time</code> の順に並べます。同時刻は ref の行を先にします。<code>start_time</code> の無い segment があれば並べ替えません。</li>
     <li>行の切り方: ref の token を持つ操作は、その ref の segment の行に入ります。挿入は、直前に hyp の token を持った操作と同じ hyp の segment にあるとき、または後ろに同じ ref の segment の操作が続くとき（発話の途中の挿入）は今の行に続けます。それ以外はその hyp の segment の行を新しく始めます。</li>
   </ul>
+  <h3 id="html-report">HTML レポート</h3>
+  <p><code>tmolus report</code>（Python は <code>report()</code>）は、1 つの HTML file を出します。core が結果を JSON にし、CSS と JS を含む雛形（<code>crates/tmolus-core/src/report/report.html</code>）の <code>&lt;script type="application/json" id="tmolus-data"&gt;</code> に埋め込みます。描画は browser の JS が行います。外部の library は使わず、Content-Security-Policy で外部への通信を止めます。</p>
+<pre><code>{
+  "schema": 1,
+  "generator": "tmolus 0.1.0",
+  "language": "en",
+  "title": "tmolus report",
+  "metric": "cpcer",
+  "signature": "cpCER | tok=char | norm=none | tmolus 0.1.0",
+  "separator": "",
+  "total": {"rate": 0.31, "errors": 19, "n": 61, "substitutions": 2, "deletions": 9, "insertions": 8},
+  "sessions": [{
+    "session_id": "mtg-001",
+    "counts": {…},
+    "alignment": {…},
+    "lines": [{"side": "ref", "segment": 0, "start": 0, "end": 17}],
+    "segments": {"ref": [{"speaker": "A", "start_time": 0.0, "end_time": 3.2, "words": "…", "extra": {"audio_path": "mtg-001.wav"}}], "hyp": […]}
+  }],
+  "confusions": [{"ref": "共有", "hyp": "強要", "count": 3}],
+  "warnings": ["…"]
+}</code></pre>
+  <ul>
+    <li><code>schema</code> は形の版です。key の意味を変えたら上げます。後から足す情報（信頼区間、timeline、2 システムの比較）は key を足して載せます。</li>
+    <li><code>alignment</code> は上の形式そのままです。<code>lines</code> は表示の 1 行ごとの持ち主の segment と、<code>alignment.ops</code> の添字の範囲（<code>end</code> は含まない）です。</li>
+    <li><code>language</code> は画面の文言の言語です。<code>en</code>（既定）か <code>ja</code> で、文言は雛形の JS が持ちます。</li>
+    <li><code>separator</code> は token をつなぐ文字列です。単語の指標は空白、文字の指標は空です。</li>
+    <li><code>segments</code> は session の segment を入力の順に並べたものです。<code>extra</code> は入力の未知の key をそのまま持ちます。</li>
+    <li><code>confusions</code> は置換の組と回数で、多い順に並べます。同じ行で続く置換は 1 つの組にまとめます（例: 文字の指標の <code>共→強</code>、<code>有→要</code> は <code>共有→強要</code>）。</li>
+    <li>JSON の中の <code>&lt;</code> は <code>\u003c</code> にし、発話の文字列で script 要素が閉じないようにします。</li>
+  </ul>
+  <p>画面には、session 一覧（見出しで並べ替え。既定は誤り率の高い順。件数は S / D / I / N の略号でなく「置換」「削除」「挿入」「ref の単語数（文字数）」と書く）、よく間違える組み合わせ、選んだ session の alignment を出します。S / D / I は色に加えて CLI と同じ記号と線の形（置換は破線の枠、削除は取り消し線、挿入は二重下線）で区別します。</p>
+  <p>音声は、行の持ち主の segment の <code>audio_path</code>（無ければ同じ session で最初に見つかる <code>audio_path</code>）を、HTML の場所からの相対 path として使い、<code>#t=開始,終了</code> で区間を再生します。path は <code>\</code> を <code>/</code> に直し、要素ごとに encode します。scheme つきの URL と <code>//</code> で始まる path は外部への通信になるので使いません（CSP も <code>media-src 'self' blob:</code>）。開けないときは、画面に file を drop するか選ぶと、file 名が同じ <code>audio_path</code> の代わりに使います。file が 1 つなら、名前が違ってもすべての発話に使います。</p>
 </section>
 
 <section id="cli">
@@ -636,7 +669,8 @@ tmolus compare &lt;ref&gt; &lt;hyp_a&gt; &lt;hyp_b&gt; --metrics ...（score と
                               [--bootstrap 1000] [--confidence 0.95] [--seed 12345] [--format table|json]
 tmolus align   &lt;ref&gt; &lt;hyp&gt; --metric cpcer [--session ID] [--only-errors]
                               [--color auto|always|never] [--format text|json]
-tmolus convert &lt;in&gt; &lt;out&gt;  [--from FORMAT] [--to FORMAT]</code></pre>
+tmolus convert &lt;in&gt; &lt;out&gt;  [--from FORMAT] [--to FORMAT]
+tmolus report  &lt;ref&gt; &lt;hyp&gt; --metric cpcer -o report.html [--title TITLE] [--language en|ja]</code></pre>
   <ul>
     <li>色は端末に出すときだけ付けます。pipe や file への出力では付けません。環境変数 <code>NO_COLOR</code> があれば付けません。</li>
     <li>色が無くても読めるよう、記号を併用します。<code>[a→b]</code> が置換、<code>[-a-]</code> が削除、<code>{+a+}</code> が挿入です。</li>
@@ -647,6 +681,7 @@ tmolus convert &lt;in&gt; &lt;out&gt;  [--from FORMAT] [--to FORMAT]</code></pre
     <li>Lhotse の manifest は拡張子で決められないので、<code>convert</code> では <code>--from lhotse</code>、<code>score</code> と <code>align</code> では <code>--ref-format lhotse</code> / <code>--hyp-format lhotse</code> で指定します。</li>
     <li>書き出せる形式は SegLST、JSONL、STM、RTTM です。CTM と Lhotse を <code>--to</code> に指定したときは引数の誤り（2）です。</li>
     <li><code>--uem</code> は DER を選んだときだけ使えます。DER を選ばずに渡したときは引数の誤り（2）です。</li>
+    <li><code>report</code> は <code>align</code> と同じ入力の option（形式、<code>--metric</code>、<code>--normalizer</code>、<code>--cer-space</code>、<code>--collar</code>）を受け、8 章の HTML レポートを <code>-o</code> の file に書きます。警告は標準 error にも出します。</li>
   </ul>
 </section>
 

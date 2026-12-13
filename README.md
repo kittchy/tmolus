@@ -108,7 +108,7 @@ Every row was checked to give the same values in both tools (error counts and re
 
 | Document | Contents |
 | --- | --- |
-| [Usage](docs/en/usage.md) | Python and CLI (`evaluate`, `align`, `score`, `compare`, `convert`), input types, confidence intervals and comparing two models |
+| [Usage](docs/en/usage.md) | Python and CLI (`evaluate`, `align`, `score`, `compare`, `report`, `convert`), input types, confidence intervals and comparing two models |
 | [Scoring settings](docs/en/scoring.md) | Normalization, word splitting, spaces in CER, reading the signature |
 | [DER](docs/en/der.md) | Diarization metric, collar, evaluation regions (UEM) |
 | [Input](docs/en/formats.md) | Supported formats and fields |

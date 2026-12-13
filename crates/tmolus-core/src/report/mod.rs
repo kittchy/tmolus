@@ -1,5 +1,7 @@
 //! 集計、signature、alignment の出力。
 
+pub mod html;
+
 use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
@@ -253,6 +255,17 @@ pub struct AlignReport {
     pub sessions: Vec<SessionAlignment>,
     /// 採点は続けたが、利用者に知らせる事柄。同じものは 1 つにまとめる
     pub warnings: Vec<Warning>,
+}
+
+impl AlignReport {
+    /// token をつないで表示するときの区切り。単語の指標（wer、cpwer、tcpwer）は空白、文字の指標は空。
+    pub fn token_separator(&self) -> &'static str {
+        if self.metric.ends_with("wer") {
+            " "
+        } else {
+            ""
+        }
+    }
 }
 
 /// ref と hyp の alignment を、session ごとに元の segment の位置に戻して返す。

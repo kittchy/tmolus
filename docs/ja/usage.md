@@ -78,6 +78,12 @@ cpCER | tok=char | norm=none | tmolus 0.1.0
 `[a→b]` は置換、`[-a-]` は削除、`{+a+}` は挿入です。`--session` で 1 session だけ、`--format json` で JSON を出します。
 
 ```console
+$ tmolus report examples/ref.seglst.json examples/hyp.seglst.json --metric cpcer -o report.html
+```
+
+`report` は、session 一覧、alignment、よく間違える組み合わせを 1 つの HTML file に出します。file を開くだけで見られ、外部への通信はしません。segment に `audio_path` があれば、HTML の場所からの相対 path として発話の区間を再生します。`http://` などの URL の `audio_path` は、外部への通信になるので使いません。音声が開けないときは、画面に file を drop できます。画面の文言は英語で、`--language ja`（Python は `language="ja"`）で日本語になります。Python では `tmolus.report(ref, hyp, metric="cpcer")` が同じ HTML を文字列で返します。
+
+```console
 $ tmolus convert examples/ref.seglst.json ref.jsonl
 ```
 
