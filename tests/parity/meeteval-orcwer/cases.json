@@ -1,0 +1,9 @@
+[
+  {"id": "meeteval_example/orcwer", "ref": "meeteval/ref.seglst.json", "hyp": "meeteval/hyp.seglst.json", "algorithm": "orcwer"},
+  {"id": "meeteval_example/greedy_orcwer", "ref": "meeteval/ref.seglst.json", "hyp": "meeteval/hyp.seglst.json", "algorithm": "greedy_orcwer"},
+  {"id": "examples/orcwer", "ref": "../../examples/ref.seglst.json", "hyp": "../../examples/hyp.seglst.json", "algorithm": "orcwer"},
+  {"id": "examples/greedy_orcwer", "ref": "../../examples/ref.seglst.json", "hyp": "../../examples/hyp.seglst.json", "algorithm": "greedy_orcwer"},
+  {"id": "ami_ES2004a_vibevoice/greedy_orcwer", "ref": "ami/ES2004a/ref.seglst.json", "hyp": "ami/ES2004a/vibevoice.seglst.json", "algorithm": "greedy_orcwer"},
+  {"id": "random/orcwer", "ref": "meeteval-orcwer/random.ref.seglst.json", "hyp": "meeteval-orcwer/random.hyp.seglst.json", "algorithm": "orcwer"},
+  {"id": "random/greedy_orcwer", "ref": "meeteval-orcwer/random.ref.seglst.json", "hyp": "meeteval-orcwer/random.hyp.seglst.json", "algorithm": "greedy_orcwer"}
+]

@@ -13,8 +13,10 @@
 # ///
 """既存ツールの出力を、突き合わせ test の期待値 JSON にする。
 
-使い方: uv run tools/gen_parity.py \
-    {jiwer,meeteval-cpwer,meeteval-tcpwer,pyannote-der,pyannote-jer,md-eval}
+使い方: uv run tools/gen_parity.py <tool>
+
+<tool> は jiwer、meeteval-cpwer、meeteval-tcpwer、meeteval-orcwer、pyannote-der、
+pyannote-jer、md-eval のどれか。
 """
 
 import argparse
@@ -141,6 +143,54 @@ def gen_meeteval_tcpwer(parity_dir: Path) -> None:
             reference, hypothesis, collar=decimal.Decimal(case["collar"]), **options
         )
         results.append({"id": case["id"], "sessions": cp_sessions(scores)})
+
+    expected = {"tool": "meeteval", "version": MEETEVAL_VERSION, "cases": results}
+    write_expected(case_dir, expected)
+
+
+def gen_meeteval_orcwer(parity_dir: Path) -> None:
+    """parity_dir/meeteval-orcwer/cases.json の各 case を MeetEval の ORC-WER で採点する。
+
+    結果は expected.json に書く。
+
+    case の ref と hyp は parity_dir からの相対 path の SegLST。
+    algorithm は厳密な `orcwer` か、近似の `greedy_orcwer`。正規化はしない。
+    segment ごとの割り当ては ref の入力の順に並べ、単語の無い segment は None にする。
+    MeetEval はそうした segment にも話者の名前の最初の stream を入れるが、割り当てに意味は無い。
+    """
+    import meeteval
+    from meeteval.io import SegLST
+
+    check_version("meeteval", MEETEVAL_VERSION)
+    case_dir = parity_dir / "meeteval-orcwer"
+    cases = read_cases(case_dir)
+    functions = {"orcwer": meeteval.wer.orcwer, "greedy_orcwer": meeteval.wer.greedy_orcwer}
+
+    results = []
+    for case in cases:
+        ref_path, hyp_path = (parity_dir / case[side] for side in ("ref", "hyp"))
+        scores = functions[case["algorithm"]](SegLST.load(ref_path), SegLST.load(hyp_path))
+        segments = defaultdict(list)
+        for segment in read_seglst(ref_path):
+            segments[segment["session_id"]].append(segment)
+        sessions = []
+        for session_id, score in sorted(scores.items()):
+            assignment = [
+                stream if segment["words"].split() else None
+                for stream, segment in zip(score.assignment, segments[session_id], strict=True)
+            ]
+            sessions.append(
+                {
+                    "session_id": session_id,
+                    "n": score.length,
+                    "errors": score.errors,
+                    "substitutions": score.substitutions,
+                    "deletions": score.deletions,
+                    "insertions": score.insertions,
+                    "segment_assignment": assignment,
+                }
+            )
+        results.append({"id": case["id"], "sessions": sessions})
 
     expected = {"tool": "meeteval", "version": MEETEVAL_VERSION, "cases": results}
     write_expected(case_dir, expected)
@@ -433,6 +483,7 @@ GENERATORS = {
     "jiwer": gen_jiwer,
     "meeteval-cpwer": gen_meeteval_cpwer,
     "meeteval-tcpwer": gen_meeteval_tcpwer,
+    "meeteval-orcwer": gen_meeteval_orcwer,
     "pyannote-der": gen_pyannote_der,
     "pyannote-jer": gen_pyannote_jer,
     "md-eval": gen_md_eval,

@@ -7,9 +7,10 @@ use clap::ValueEnum;
 use serde_json::{Value, json};
 use tmolus::bootstrap::{Bootstrap, ConfidenceInterval};
 use tmolus::io::{self, validate::Warning};
+use tmolus::metric::OrcAlgorithm::{Exact, Greedy};
 use tmolus::metric::{
-    CpErrorRate, Der, DerOverlap, DerScore, ErrorRate, Jer, JerScore, Metric, SessionScore,
-    TcpErrorRate, check_collar_is_used,
+    CpErrorRate, Der, DerOverlap, DerScore, ErrorRate, Jer, JerScore, Metric, OrcErrorRate,
+    SessionScore, TcpErrorRate, check_collar_is_used,
 };
 use tmolus::model::Counts;
 use tmolus::model::Segment;
@@ -117,6 +118,10 @@ pub(crate) enum MetricArg {
     Cpcer,
     Tcpwer,
     Tcpcer,
+    Orcwer,
+    Orccer,
+    GreedyOrcwer,
+    GreedyOrccer,
     Der,
     Jer,
 }
@@ -294,6 +299,14 @@ impl MetricOptions {
                     MetricArg::Cpcer => Box::new(CpErrorRate::cpcer(normalizer, cer_space)),
                     MetricArg::Tcpwer => tcp_metric(true, normalizer, cer_space, args.collar),
                     MetricArg::Tcpcer => tcp_metric(false, normalizer, cer_space, args.collar),
+                    MetricArg::Orcwer => Box::new(OrcErrorRate::orcwer(normalizer, Exact)),
+                    MetricArg::Orccer => {
+                        Box::new(OrcErrorRate::orccer(normalizer, cer_space, Exact))
+                    }
+                    MetricArg::GreedyOrcwer => Box::new(OrcErrorRate::orcwer(normalizer, Greedy)),
+                    MetricArg::GreedyOrccer => {
+                        Box::new(OrcErrorRate::orccer(normalizer, cer_space, Greedy))
+                    }
                     MetricArg::Der => Box::new(der.clone().unwrap_or_default()),
                     MetricArg::Jer => Box::new(Jer::new(der.clone().unwrap_or_default())),
                 }

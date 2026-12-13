@@ -13,7 +13,8 @@ use tmolus::bootstrap::{Bootstrap, DEFAULT_CONFIDENCE, DEFAULT_RESAMPLES, DEFAUL
 use tmolus::io::validate::{Side, Warning, validate};
 use tmolus::io::{self, Format};
 use tmolus::metric::{
-    CpErrorRate, Der, DerOverlap, ErrorRate, Jer, Metric, TcpErrorRate, check_collar_is_used,
+    CpErrorRate, Der, DerOverlap, ErrorRate, Jer, Metric, OrcAlgorithm, OrcErrorRate, TcpErrorRate,
+    check_collar_is_used,
 };
 use tmolus::model::{Segment, Words};
 use tmolus::report::html::{self, EmbedAudio, Language};
@@ -437,11 +438,16 @@ fn parse_metric(
         "cpcer" => Box::new(CpErrorRate::cpcer(norm, cer_space)),
         "tcpwer" => Box::new(TcpErrorRate::tcpwer(norm, collar).map_err(to_py_err)?),
         "tcpcer" => Box::new(TcpErrorRate::tcpcer(norm, cer_space, collar).map_err(to_py_err)?),
+        "orcwer" => Box::new(OrcErrorRate::orcwer(norm, OrcAlgorithm::Exact)),
+        "orccer" => Box::new(OrcErrorRate::orccer(norm, cer_space, OrcAlgorithm::Exact)),
+        "greedy-orcwer" => Box::new(OrcErrorRate::orcwer(norm, OrcAlgorithm::Greedy)),
+        "greedy-orccer" => Box::new(OrcErrorRate::orccer(norm, cer_space, OrcAlgorithm::Greedy)),
         "der" => Box::new(der()?),
         "jer" => Box::new(Jer::new(der()?)),
         _ => {
             return Err(ConfigError::new_err(format!(
-                "unknown metric `{name}`: expected wer, cer, cpwer, cpcer, tcpwer, tcpcer, der or jer"
+                "unknown metric `{name}`: expected wer, cer, cpwer, cpcer, tcpwer, tcpcer, \
+                 orcwer, orccer, greedy-orcwer, greedy-orccer, der or jer"
             )));
         }
     })

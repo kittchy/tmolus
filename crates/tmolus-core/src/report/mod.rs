@@ -431,14 +431,17 @@ pub fn jer_json(j: &JerScore, per_speaker: bool) -> Map<String, Value> {
     map
 }
 
-/// 1 session の結果を JSON の object にする。text の指標は件数と（cp 系なら）話者の対応、
-/// DER は時間、JER は話者ごとの値を持つ。
+/// 1 session の結果を JSON の object にする。text の指標は件数と（cp 系・tcp 系なら）話者の対応、
+/// （ORC 系なら）segment ごとの hyp の話者 `segment_assignment`、DER は時間、JER は話者ごとの値を持つ。
 pub fn session_score_json(score: &SessionScore) -> Map<String, Value> {
     match score {
         SessionScore::Text(t) => {
             let mut map = counts_json(&t.counts);
             if let Some(a) = &t.assignment {
                 map.extend(assignment_json(a));
+            }
+            if let Some(a) = &t.segment_assignment {
+                map.insert("segment_assignment".into(), a.clone().into());
             }
             map
         }

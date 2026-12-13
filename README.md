@@ -17,7 +17,7 @@
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
 [![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 
-WER / CER ・ cpWER / cpCER ・ tcpWER / tcpCER ・ DER ・ JER
+WER / CER ・ cpWER / cpCER ・ tcpWER / tcpCER ・ ORC-WER / ORC-CER ・ DER ・ JER
 
 </div>
 
@@ -47,6 +47,7 @@ tmolus puts these into one package.
 | WER, CER | Word / character errors | `words` |
 | cpWER, cpCER | Errors after mapping ref speakers to hyp speakers | `words`, `speaker` |
 | tcpWER, tcpCER | Same as cp, but tokens can match only if their times overlap | `words`, `speaker`, times |
+| ORC-WER, ORC-CER | Errors after assigning each ref utterance to the hyp speaker that fits best, ignoring ref speakers. Exact (`orcwer`) and greedy (`greedy-orcwer`) | `words`, `speaker` |
 | DER | Diarization errors (miss, false alarm, confusion) in seconds | `speaker`, times |
 | JER | Diarization error per ref speaker (1 − overlap / union), averaged over speakers | `speaker`, times |
 
@@ -133,7 +134,7 @@ Every row was checked to give the same values in both tools (error counts and re
 
 | Document | Contents |
 | --- | --- |
-| [Usage](docs/en/usage.md) | Python and CLI (`evaluate`, `align`, `score`, `compare`, `report`, `convert`), input types, tcpWER / tcpCER, confidence intervals and comparing two models |
+| [Usage](docs/en/usage.md) | Python and CLI (`evaluate`, `align`, `score`, `compare`, `report`, `convert`), input types, tcpWER / tcpCER, ORC-WER, confidence intervals and comparing two models |
 | [Scoring settings](docs/en/scoring.md) | Normalization, word splitting, spaces in CER, reading the signature |
 | [DER and JER](docs/en/der.md) | Diarization metrics, collar, evaluation regions (UEM) |
 | [Input](docs/en/formats.md) | Supported formats and fields, per-word timings |

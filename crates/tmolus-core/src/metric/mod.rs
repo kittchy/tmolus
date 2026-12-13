@@ -4,12 +4,14 @@ mod cp;
 mod der;
 mod error_rate;
 mod jer;
+mod orc;
 mod tcp;
 
 pub use cp::CpErrorRate;
 pub use der::{Der, DerOverlap, DerTimeline};
 pub use error_rate::ErrorRate;
 pub use jer::Jer;
+pub use orc::{MAX_EXACT_CELLS, OrcAlgorithm, OrcErrorRate};
 pub use tcp::{TcpErrorRate, check_collar_is_used};
 
 use crate::align::{AlignedOp, AlignedToken, SessionAlignment, TokenAt};
@@ -78,6 +80,9 @@ pub struct TextScore {
     pub counts: Counts,
     /// 話者の対応。cp 系と tcp 系だけが持つ
     pub assignment: Option<Assignment>,
+    /// ref の segment ごとに割り当てた hyp の話者。segment の番号は session の中での入力の順。
+    /// ORC 系だけが持ち、token の無い segment は `None`
+    pub segment_assignment: Option<Vec<Option<String>>>,
     /// 採点は続けたが、利用者に知らせる事柄
     pub warnings: Vec<Warning>,
 }

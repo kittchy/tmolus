@@ -304,6 +304,29 @@ def test_cp_metrics_assign_speakers() -> None:
     assert "assignment" not in session["wer"]
 
 
+def test_orc_metrics_assign_segments() -> None:
+    """MeetEval 0.4.3 の orcwer の docstring の例。発話が 2 つの hyp の話者に割れる。"""
+    ref = [
+        {"session_id": "s", "speaker": "A", "words": "a"},
+        {"session_id": "s", "speaker": "A", "words": ""},
+        {"session_id": "s", "speaker": "B", "words": "c d"},
+        {"session_id": "s", "speaker": "A", "words": "e"},
+    ]
+    hyp = [
+        {"session_id": "s", "speaker": "x", "words": "a c"},
+        {"session_id": "s", "speaker": "y", "words": "d e"},
+    ]
+    result = tmolus.evaluate(ref, hyp, metrics=["orcwer", "greedy-orcwer", "orccer"])
+    orcwer = result["orcwer"]
+    assert (orcwer.n, orcwer.errors, orcwer.insertions, orcwer.deletions) == (4, 2, 1, 1)
+    assert orcwer.signature.startswith("orcWER | tok=word | norm=none | tmolus ")
+    session = result.sessions[0]
+    assert session["orcwer"]["segment_assignment"] == ["x", None, "x", "y"]
+    assert "assignment" not in session["orcwer"]
+    assert result["greedy-orcwer"].errors == 2
+    assert result["greedy-orcwer"].signature.startswith("greedy-orcWER | ")
+
+
 def test_cp_metrics_require_speaker() -> None:
     with pytest.raises(tmolus.MissingKeyError, match="speaker"):
         tmolus.evaluate({"u": "a"}, {"u": "a"}, metrics=["cpwer"])

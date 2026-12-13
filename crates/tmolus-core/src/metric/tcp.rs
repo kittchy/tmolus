@@ -420,6 +420,7 @@ impl Metric for TcpErrorRate {
         Ok(SessionScore::Text(TextScore {
             counts,
             assignment: Some(assignment),
+            segment_assignment: None,
             warnings: Vec::new(),
         }))
     }

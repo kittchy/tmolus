@@ -17,7 +17,7 @@
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
 [![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 
-WER / CER ・ cpWER / cpCER ・ tcpWER / tcpCER ・ DER ・ JER
+WER / CER ・ cpWER / cpCER ・ tcpWER / tcpCER ・ ORC-WER / ORC-CER ・ DER ・ JER
 
 </div>
 
@@ -47,6 +47,7 @@ tmolus は、これを 1 つの package にまとめます。
 | WER、CER | 単語・文字の誤り | `words` |
 | cpWER、cpCER | ref と hyp の話者を対応させた後の誤り | `words`、`speaker` |
 | tcpWER、tcpCER | cp 系と同じ。ただし時刻が重なる token どうしだけを結ぶ | `words`、`speaker`、時刻 |
+| ORC-WER、ORC-CER | ref の話者を見ず、ref の発話ごとに最も合う hyp の話者へ割り当てた後の誤り。厳密版（`orcwer`）と greedy 版（`greedy-orcwer`） | `words`、`speaker` |
 | DER | 話者分離の誤り（miss、false alarm、confusion）の秒数 | `speaker`、時刻 |
 | JER | ref の話者ごとの話者分離の誤り（1 − 重なり / 和）の、話者についての平均 | `speaker`、時刻 |
 
@@ -133,7 +134,7 @@ $ tmolus report tests/parity/ami/ES2004a/ref.seglst.json tests/parity/ami/ES2004
 
 | 文書 | 内容 |
 | --- | --- |
-| [使い方](docs/ja/usage.md) | Python と CLI（`evaluate`、`align`、`score`、`compare`、`report`、`convert`）、入力の渡し方、tcpWER / tcpCER、信頼区間と 2 つのモデルの比較 |
+| [使い方](docs/ja/usage.md) | Python と CLI（`evaluate`、`align`、`score`、`compare`、`report`、`convert`）、入力の渡し方、tcpWER / tcpCER、ORC-WER、信頼区間と 2 つのモデルの比較 |
 | [数え方の設定](docs/ja/scoring.md) | 正規化、単語の区切り、CER の空白、signature の読み方 |
 | [DER と JER](docs/ja/der.md) | 話者分離の指標、collar、評価区間（UEM） |
 | [入力](docs/ja/formats.md) | 読める形式と列の意味、単語ごとの時刻 |

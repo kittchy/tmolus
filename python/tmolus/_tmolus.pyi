@@ -5,7 +5,20 @@ from typing import Any, Literal, final
 __version__: str
 
 _Format = Literal["seglst", "jsonl", "stm", "rttm", "ctm", "lhotse"]
-_Metric = Literal["wer", "cer", "cpwer", "cpcer", "tcpwer", "tcpcer", "der", "jer"]
+_Metric = Literal[
+    "wer",
+    "cer",
+    "cpwer",
+    "cpcer",
+    "tcpwer",
+    "tcpcer",
+    "orcwer",
+    "orccer",
+    "greedy-orcwer",
+    "greedy-orccer",
+    "der",
+    "jer",
+]
 _AlignMetric = Literal["wer", "cer", "cpwer", "cpcer", "tcpwer", "tcpcer"]
 # "none" か、"nfkc" "lower" "punct" を "," でつないだ文字列。例は "nfkc,lower,punct"
 # 組み合わせを Literal では書き切れないので str にしている
@@ -136,6 +149,9 @@ class Result:
 
         cp 系の指標の内訳は、ref の話者から hyp の話者への対応 `assignment` と、
         対応する相手のいない `unmatched_ref`、`unmatched_hyp` も持つ。
+        ORC 系の指標の内訳は、ref の segment ごとに割り当てた hyp の話者の list
+        `segment_assignment` を持つ。順は session の中での入力の順で、
+        token の無い segment は `None`。
         DER の内訳は `rate`、`miss`、`false_alarm`、`confusion`、`total` を秒で持つ。
         JER の内訳は `rate`、`speaker_count` と、ref の話者ごとの `speakers` を持つ。
         `speakers` の要素は `reference`、対応した `hypothesis` (無ければ `None`)、`rate`、
@@ -184,6 +200,9 @@ def evaluate(
     `uem` は DER か JER を選んだときだけ渡せる。
 
     JER は `der_collar_width`、`der_overlap`、`uem` を DER と同じく使い、話者の対応も DER と同じ。
+
+    `orcwer`・`orccer` は、hyp の話者ごとの token 数 + 1 の積と ref の segment 数の積が
+    1 億を超えると `ConfigError` になる。そのときは近似の `greedy-orcwer`・`greedy-orccer` を使う。
 
     `bootstrap` に回数 (例: 1000) を渡すと、session を重複ありで選び直して全体の誤り率の
     信頼区間を percentile 法で求め、`Score.interval` と `to_dict()` の `metrics` の

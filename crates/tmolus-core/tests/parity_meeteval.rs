@@ -1,8 +1,9 @@
-//! MeetEval 0.4.3 の出力と、cpWER・tcpWER の件数と話者の対応を突き合わせる。
+//! MeetEval 0.4.3 の出力と、cpWER・tcpWER・ORC-WER の件数と話者の対応を突き合わせる。
 //!
-//! 期待値は `tools/gen_parity.py meeteval-cpwer`・`meeteval-tcpwer` で作った
-//! `tests/parity/meeteval-cpwer/expected.json`・`tests/parity/meeteval-tcpwer/expected.json`。
-//! 誤りの総数、ref の token 数、置換・削除・挿入の内訳、話者の対応を比べる。
+//! 期待値は `tools/gen_parity.py meeteval-cpwer`・`meeteval-tcpwer`・`meeteval-orcwer` で作った
+//! `tests/parity/meeteval-*/expected.json`。
+//! 誤りの総数、ref の token 数、置換・削除・挿入の内訳、話者の対応
+//! （ORC 系は segment ごとの hyp の話者）を比べる。
 
 #![allow(
     clippy::unwrap_used,
@@ -16,7 +17,7 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 use tmolus::io;
-use tmolus::metric::{CpErrorRate, Metric, SessionScore, TcpErrorRate};
+use tmolus::metric::{CpErrorRate, Metric, OrcAlgorithm, OrcErrorRate, SessionScore, TcpErrorRate};
 use tmolus::report;
 use tmolus::text::Normalizer;
 
@@ -54,6 +55,7 @@ struct Summary {
     assignment: Vec<(String, String)>,
     unmatched_ref: Vec<String>,
     unmatched_hyp: Vec<String>,
+    segment_assignment: Vec<Option<String>>,
 }
 
 #[test]
@@ -67,6 +69,18 @@ fn tcpwer_matches_meeteval() {
     check("meeteval-tcpwer", |case| {
         let collar: f64 = case["collar"].as_str().unwrap().parse().unwrap();
         Box::new(TcpErrorRate::tcpwer(Normalizer::NONE, Some(collar)).unwrap())
+    });
+}
+
+#[test]
+fn orcwer_matches_meeteval() {
+    check("meeteval-orcwer", |case| {
+        let algorithm = match case["algorithm"].as_str().unwrap() {
+            "orcwer" => OrcAlgorithm::Exact,
+            "greedy_orcwer" => OrcAlgorithm::Greedy,
+            other => panic!("unknown algorithm {other}"),
+        };
+        Box::new(OrcErrorRate::orcwer(Normalizer::NONE, algorithm))
     });
 }
 
@@ -106,7 +120,7 @@ fn check(dir: &str, metric_for: impl Fn(&Value) -> Box<dyn Metric>) {
                 let SessionScore::Text(score) = score else {
                     panic!("text の指標の結果ではない");
                 };
-                let assignment = score.assignment.as_ref().unwrap();
+                let assignment = score.assignment.clone().unwrap_or_default();
                 let mut pairs = assignment.pairs.clone();
                 pairs.sort();
                 let mut unmatched_ref = assignment.unmatched_ref.clone();
@@ -122,6 +136,7 @@ fn check(dir: &str, metric_for: impl Fn(&Value) -> Box<dyn Metric>) {
                     assignment: pairs,
                     unmatched_ref,
                     unmatched_hyp,
+                    segment_assignment: score.segment_assignment.clone().unwrap_or_default(),
                 };
                 (session_id.as_str(), summary)
             })
@@ -140,17 +155,37 @@ fn check(dir: &str, metric_for: impl Fn(&Value) -> Box<dyn Metric>) {
                 sub: session["substitutions"].as_u64().unwrap(),
                 del: session["deletions"].as_u64().unwrap(),
                 ins: session["insertions"].as_u64().unwrap(),
-                assignment: session["assignment"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|pair| {
-                        let side = |i: usize| pair[i].as_str().unwrap().to_owned();
-                        (side(0), side(1))
+                assignment: session
+                    .get("assignment")
+                    .map(|a| {
+                        a.as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|pair| {
+                                let side = |i: usize| pair[i].as_str().unwrap().to_owned();
+                                (side(0), side(1))
+                            })
+                            .collect()
                     })
-                    .collect(),
-                unmatched_ref: strings(&session["unmatched_ref"]),
-                unmatched_hyp: strings(&session["unmatched_hyp"]),
+                    .unwrap_or_default(),
+                unmatched_ref: session
+                    .get("unmatched_ref")
+                    .map(strings)
+                    .unwrap_or_default(),
+                unmatched_hyp: session
+                    .get("unmatched_hyp")
+                    .map(strings)
+                    .unwrap_or_default(),
+                segment_assignment: session
+                    .get("segment_assignment")
+                    .map(|a| {
+                        a.as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|v| v.as_str().map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_default(),
             };
             want.assignment.sort();
             match actual.get(session_id) {
