@@ -1,0 +1,14 @@
+[
+  {"id": "meeteval_example/collar=0", "ref": "meeteval/ref.seglst.json", "hyp": "meeteval/hyp.seglst.json", "collar": "0"},
+  {"id": "meeteval_example/collar=0.5", "ref": "meeteval/ref.seglst.json", "hyp": "meeteval/hyp.seglst.json", "collar": "0.5"},
+  {"id": "meeteval_example/collar=1", "ref": "meeteval/ref.seglst.json", "hyp": "meeteval/hyp.seglst.json", "collar": "1"},
+  {"id": "meeteval_example/collar=5", "ref": "meeteval/ref.seglst.json", "hyp": "meeteval/hyp.seglst.json", "collar": "5"},
+  {"id": "ami_ES2004a_vibevoice/collar=0", "ref": "ami/ES2004a/ref.seglst.json", "hyp": "ami/ES2004a/vibevoice.seglst.json", "collar": "0"},
+  {"id": "ami_ES2004a_vibevoice/collar=0.5", "ref": "ami/ES2004a/ref.seglst.json", "hyp": "ami/ES2004a/vibevoice.seglst.json", "collar": "0.5"},
+  {"id": "ami_ES2004a_vibevoice/collar=1", "ref": "ami/ES2004a/ref.seglst.json", "hyp": "ami/ES2004a/vibevoice.seglst.json", "collar": "1"},
+  {"id": "ami_ES2004a_vibevoice/collar=5", "ref": "ami/ES2004a/ref.seglst.json", "hyp": "ami/ES2004a/vibevoice.seglst.json", "collar": "5"},
+  {"id": "word_random/collar=0", "ref": "meeteval-tcpwer/word.ref.seglst.json", "hyp": "meeteval-tcpwer/word.hyp.seglst.json", "collar": "0"},
+  {"id": "word_random/collar=0.5", "ref": "meeteval-tcpwer/word.ref.seglst.json", "hyp": "meeteval-tcpwer/word.hyp.seglst.json", "collar": "0.5"},
+  {"id": "word_random/collar=1", "ref": "meeteval-tcpwer/word.ref.seglst.json", "hyp": "meeteval-tcpwer/word.hyp.seglst.json", "collar": "1"},
+  {"id": "word_random/collar=5", "ref": "meeteval-tcpwer/word.ref.seglst.json", "hyp": "meeteval-tcpwer/word.hyp.seglst.json", "collar": "5"}
+]
