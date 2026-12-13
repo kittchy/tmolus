@@ -4,7 +4,7 @@
 
 | script | すること |
 | --- | --- |
-| `fetch_data.py` | 公開データを取り、参照を SegLST・RTTM で書く |
+| `fetch_data.py` | 公開データを取り、参照を SegLST・RTTM で書く。VoxConverse は公開されている仮説の RTTM も取る |
 | `infer_vibevoice.py` | VibeVoice-ASR で仮説の SegLST・RTTM を書く。GPU 向け |
 | `infer_pyannote_whisper.py` | pyannote と Whisper で仮説の SegLST・RTTM を書く。CPU でも動く |
 | `bench.py` | cpWER・tcpWER を MeetEval 0.4.3 と、DER を pyannote.metrics 4.3.0 と、実行時間を比べる |
@@ -57,6 +57,17 @@
    - MeetEval 0.4.3 は、結果を書くのに `simplejson` を使うのに依存に入れていません。そのため `--with simplejson` が要ります
    - DER は初回に `md-eval-22.pl` を GitHub から取ります。実行には perl が要ります
 
+## 手順: VoxConverse の参照と仮説を取り直す
+
+`tests/parity/voxconverse/` の RTTM を取り直します。仮説は pyannote/speaker-diarization-3.1 が公開している推論結果なので、推論は要りません。
+
+```sh
+HF_TOKEN=... uv run tools/fetch_data.py voxconverse
+```
+
+- pyannote/speaker-diarization-3.1 は gated です。Hugging Face で利用条件に同意してから token を渡します
+- 既定の 5 session では、切り出した仮説の sha256 を確かめます。公開 file が差し替わっていたら止まります
+
 ## 手順: MeetEval と速さを比べる
 
 ```sh
@@ -74,3 +85,5 @@ uv run --reinstall-package tmolus tools/bench.py
 - AMI Meeting Corpus: CC BY 4.0（https://groups.inf.ed.ac.uk/ami/download ）
 - 話者分離の参照: pyannote/AMI-diarization-setup の `only_words`（Apache-2.0）
 - MeetEval の example_files: MIT（`tests/parity/meeteval/`）
+- VoxConverse の参照: CC BY 4.0（https://github.com/joonson/voxconverse 、`tests/parity/voxconverse/`）
+- pyannote/speaker-diarization-3.1 の推論結果: MIT（https://huggingface.co/pyannote/speaker-diarization-3.1 、`tests/parity/voxconverse/`）
