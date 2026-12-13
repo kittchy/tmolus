@@ -661,14 +661,14 @@ def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></
   <table>
     <thead><tr><th style="width:12em">key</th><th>中身</th></tr></thead>
     <tbody>
-      <tr><td><code>comparison</code></td><td>B の全体の件数 <code>total_b</code>、B の置換の組 <code>confusions_b</code>、誤り率の差（B − A）<code>difference</code>、差の信頼区間 <code>interval</code>（<code>compare</code> の JSON と同じ形）</td></tr>
+      <tr><td><code>comparison</code></td><td>B の signature <code>signature_b</code>（A と違えば見出しに両方を出す）、B の全体の件数 <code>total_b</code>、B の置換の組 <code>confusions_b</code>、誤り率の差（B − A）<code>difference</code>、差の信頼区間 <code>interval</code>（<code>compare</code> の JSON と同じ形）</td></tr>
       <tr><td><code>sessions[].b</code></td><td>B の <code>counts</code>、<code>alignment</code>、<code>lines</code>、hyp の <code>segments</code></td></tr>
       <tr><td><code>sessions[].rows</code></td><td>表示の 1 行ごとの A と B の行の番号 <code>a</code>・<code>b</code>（<code>lines</code> の添字、無ければ <code>null</code>）と、片方だけの誤りの操作の番号 <code>a_only</code>・<code>b_only</code>（<code>alignment.ops</code> の添字）</td></tr>
     </tbody>
   </table>
   </div>
   <ul>
-    <li>ref の行は、同じ ref の segment の行どうしを組にします。「片方だけの誤り」は ref の token ごとに決めます。A で一致、B で置換か削除なら B だけの誤りです。挿入は、前にある ref の token の数とその間で何個目かで箇所を決め、相手の同じ箇所に挿入が無ければ片方だけの誤りです。</li>
+    <li>ref の行は、同じ ref の segment で、先頭の ref の token も同じ行どうしを組にします。tcp 系では 1 つの segment が時刻の順で複数の行に割れることがありますが、ref の並びは A と B で同じなので割れ方もそろいます。「片方だけの誤り」は ref の token ごとに決めます。A で一致、B で置換か削除なら B だけの誤りです。挿入は、前にある ref の token の数とその間で何個目かで箇所を決め、相手の同じ箇所に挿入が無ければ片方だけの誤りです。</li>
     <li>どの ref の segment にも入らない挿入の行（hyp の行）は相手と組にせず、その誤りをすべて片方だけの誤りとします。並びは A の行の順を基に、B にしか無い行を B の中で直前にある行の後ろに入れます。</li>
     <li>差の信頼区間は <code>compare</code> の既定と同じ設定（1000 回、95%、種 12345）の対応のある bootstrap で求めます。session が 1 つなら区間を求めず、警告を出します。</li>
     <li>警告は、両方の hyp にあるものはそのまま、片方だけのものには <code>hyp A: </code> か <code>hyp B: </code> を付けます。</li>
