@@ -4,7 +4,7 @@ use super::{DerScore, Metric, Requirements, SessionContext, SessionScore};
 use crate::assign::{Assignment, hungarian};
 use crate::io::validate::Warning;
 use crate::model::{Segment, Span, Time};
-use crate::timeline::{self, Exclusion, Region};
+use crate::timeline::{self, ClassOverlap, Exclusion, Region};
 use crate::uem::Uem;
 use crate::{Error, Result};
 
@@ -153,6 +153,17 @@ impl Der {
         })
     }
 
+    /// collar・重なり・UEM で外した後の、話者どうしが重なる時間を求める。`metric` は error に出す指標の名前。
+    pub(super) fn class_overlap(
+        &self,
+        ctx: &SessionContext<'_>,
+        metric: &str,
+    ) -> Result<ClassOverlap> {
+        let reference = spans(ctx.reference, metric)?;
+        let hypothesis = spans(ctx.hypothesis, metric)?;
+        timeline::class_overlap(&reference, &hypothesis, self.exclusion(ctx))
+    }
+
     fn exclusion<'a>(&'a self, ctx: &SessionContext<'_>) -> Exclusion<'a> {
         Exclusion {
             collar_half: self.collar_half(),
@@ -163,24 +174,11 @@ impl Der {
 
     /// DER と、話者の対応（ref の話者, hyp の話者, 正しく検出された時間）の組を求める。
     fn evaluate(&self, ctx: &SessionContext<'_>) -> Result<(DerScore, Vec<MatchedPair>)> {
-        let reference = spans(ctx.reference, self.name())?;
-        let hypothesis = spans(ctx.hypothesis, self.name())?;
-        let o = timeline::class_overlap(&reference, &hypothesis, self.exclusion(ctx))?;
-
-        // 重なった時間の合計を最大にしたいので、符号を変えて最小化する
-        let cost: Vec<Vec<f64>> = o
-            .overlap
-            .iter()
-            .map(|row| row.iter().map(|t| -(t.as_micros() as f64)).collect())
-            .collect();
-        let matching = hungarian::solve(
-            &cost,
-            &vec![0.0; o.reference.len()],
-            &vec![0.0; o.hypothesis.len()],
-        )?;
+        let o = self.class_overlap(ctx, self.name())?;
+        let matching = match_classes(&o)?;
         let mut matched = 0_i64;
-        let mut pairs = Vec::with_capacity(matching.pairs.len());
-        for &(r, h) in &matching.pairs {
+        let mut pairs = Vec::with_capacity(matching.len());
+        for &(r, h) in &matching {
             let out_of_range = || Error::Config("speaker pair is out of range".into());
             let t = o
                 .common
@@ -257,6 +255,23 @@ impl Metric for Der {
     }
 }
 
+/// 重なった時間（[`ClassOverlap::overlap`]）の合計が最大になる 1 対 1 の対応を、
+/// （ref の class の番号, hyp の class の番号）の列で返す。重なりの無い組も含む。
+pub(super) fn match_classes(o: &ClassOverlap) -> Result<Vec<(usize, usize)>> {
+    // 重なった時間の合計を最大にしたいので、符号を変えて最小化する
+    let cost: Vec<Vec<f64>> = o
+        .overlap
+        .iter()
+        .map(|row| row.iter().map(|t| -(t.as_micros() as f64)).collect())
+        .collect();
+    let matching = hungarian::solve(
+        &cost,
+        &vec![0.0; o.reference.len()],
+        &vec![0.0; o.hypothesis.len()],
+    )?;
+    Ok(matching.pairs)
+}
+
 /// segment を（話者, 区間）の列にする。長さ 0 の発話は、collar も評価区間の範囲も作らないよう
 /// 列に入れない（pyannote.metrics と同じ）。
 fn spans<'a>(segments: &'a [Segment], metric: &str) -> Result<Vec<(&'a str, Span)>> {
@@ -311,7 +326,7 @@ mod tests {
         };
         match der.score(&ctx).unwrap() {
             SessionScore::Der(d) => d,
-            SessionScore::Text(_) => unreachable!("DER returns a DER score"),
+            _ => unreachable!("DER returns a DER score"),
         }
     }
 

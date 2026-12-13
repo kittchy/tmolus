@@ -65,6 +65,7 @@ $ npm run dev
 ```
 
 トップページは `website/src/content/docs/index.mdx`（英語）と `ja/index.mdx`（日本語）です。それ以外のページは `docs/` から build のたびに生成するので、`docs/` を直してください。
+公開するときは、`tools/report_samples.py` が作る HTML レポートの例も `/reports/` に置きます（手元の `npm run dev` には入りません）。
 
 ## リリース
 

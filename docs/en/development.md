@@ -65,6 +65,7 @@ $ npm run dev
 ```
 
 The home pages are `website/src/content/docs/index.mdx` (English) and `ja/index.mdx` (Japanese). The other pages are generated from `docs/` on every build, so edit `docs/` instead.
+When publishing, the sample HTML reports made by `tools/report_samples.py` are added under `/reports/` (they are not part of a local `npm run dev`).
 
 ## Release
 

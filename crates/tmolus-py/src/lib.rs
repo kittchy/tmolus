@@ -13,14 +13,16 @@ use tmolus::bootstrap::{Bootstrap, DEFAULT_CONFIDENCE, DEFAULT_RESAMPLES, DEFAUL
 use tmolus::io::validate::{Side, Warning, validate};
 use tmolus::io::{self, Format};
 use tmolus::metric::{
-    CpErrorRate, Der, DerOverlap, ErrorRate, Metric, TcpErrorRate, check_collar_is_used,
+    CpErrorRate, Der, DerOverlap, ErrorRate, Jer, Metric, TcpErrorRate, check_collar_is_used,
 };
 use tmolus::model::{Segment, Words};
 use tmolus::report::html::{self, EmbedAudio, Language};
 use tmolus::report::{self, AlignReport};
 use tmolus::text::{CerSpace, Normalizer};
 
-use crate::result::{Alignment, Alignments, Comparison, DerScore, Difference, EvalResult, Score};
+use crate::result::{
+    Alignment, Alignments, Comparison, DerScore, Difference, EvalResult, JerScore, Score,
+};
 
 create_exception!(tmolus, TmolusError, PyException, "tmolus の例外の親。");
 create_exception!(
@@ -257,12 +259,12 @@ fn select_metrics(
     config: &MetricConfig<'_, '_>,
 ) -> PyResult<Vec<Box<dyn Metric>>> {
     let cer_space = parse_cer_space(config.cer_space)?;
-    if config.uem.is_some() && !metrics.iter().any(|m| m == "der") {
+    if config.uem.is_some() && !metrics.iter().any(|m| m == "der" || m == "jer") {
         return Err(ConfigError::new_err(
-            "uem can be used only when der is selected",
+            "uem can be used only when der or jer is selected",
         ));
     }
-    // DER の引数は、DER を選んだときだけ検証する
+    // DER と JER の引数は、どちらかを選んだときだけ検証する
     let der = || build_der(py, config.der_collar_width, config.der_overlap, config.uem);
     let mut selected: Vec<Box<dyn Metric>> = Vec::with_capacity(metrics.len());
     for name in metrics {
@@ -420,7 +422,7 @@ fn align_report(
     Ok(report)
 }
 
-/// 指標の名前から core の指標を作る。`collar` は tcp 系だけが使い、`der` は DER を選んだときだけ呼ぶ。
+/// 指標の名前から core の指標を作る。`collar` は tcp 系だけが使い、`der` は DER か JER を選んだときだけ呼ぶ。
 fn parse_metric(
     name: &str,
     norm: Normalizer,
@@ -436,9 +438,10 @@ fn parse_metric(
         "tcpwer" => Box::new(TcpErrorRate::tcpwer(norm, collar).map_err(to_py_err)?),
         "tcpcer" => Box::new(TcpErrorRate::tcpcer(norm, cer_space, collar).map_err(to_py_err)?),
         "der" => Box::new(der()?),
+        "jer" => Box::new(Jer::new(der()?)),
         _ => {
             return Err(ConfigError::new_err(format!(
-                "unknown metric `{name}`: expected wer, cer, cpwer, cpcer, tcpwer, tcpcer or der"
+                "unknown metric `{name}`: expected wer, cer, cpwer, cpcer, tcpwer, tcpcer, der or jer"
             )));
         }
     })
@@ -597,8 +600,8 @@ mod _tmolus {
     #[pymodule_export]
     use super::{
         Alignment, Alignments, Comparison, ConfigError, DerScore, Difference, EvalResult,
-        FormatError, MissingKeyError, Score, Segments, TmolusError, align, cer, compare, evaluate,
-        load, report_html, wer,
+        FormatError, JerScore, MissingKeyError, Score, Segments, TmolusError, align, cer, compare,
+        evaluate, load, report_html, wer,
     };
 
     use pyo3::prelude::*;

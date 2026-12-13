@@ -45,7 +45,7 @@ fn segment(session_id: &str, words: &str) -> Segment {
 fn counts(score: &SessionScore) -> Counts {
     match score {
         SessionScore::Text(t) => t.counts,
-        SessionScore::Der(_) => panic!("text の指標の結果ではない"),
+        _ => panic!("text の指標の結果ではない"),
     }
 }
 

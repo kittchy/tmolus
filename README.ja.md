@@ -17,7 +17,7 @@
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
 [![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 
-WER / CER ・ cpWER / cpCER ・ tcpWER / tcpCER ・ DER
+WER / CER ・ cpWER / cpCER ・ tcpWER / tcpCER ・ DER ・ JER
 
 </div>
 
@@ -48,6 +48,7 @@ tmolus は、これを 1 つの package にまとめます。
 | cpWER、cpCER | ref と hyp の話者を対応させた後の誤り | `words`、`speaker` |
 | tcpWER、tcpCER | cp 系と同じ。ただし時刻が重なる token どうしだけを結ぶ | `words`、`speaker`、時刻 |
 | DER | 話者分離の誤り（miss、false alarm、confusion）の秒数 | `speaker`、時刻 |
+| JER | ref の話者ごとの話者分離の誤り（1 − 重なり / 和）の、話者についての平均 | `speaker`、時刻 |
 
 入力は SegLST、JSONL、STM、RTTM、CTM、Lhotse の manifest を読めます。どの誤り率にも bootstrap の信頼区間を付けられ、`compare` で 2 つのモデルの差が偶然の範囲かを確かめられます。`report` は、誤りと、DER の帯を重ねた話者ごとの timeline を 1 つの HTML file に書き出します。
 
@@ -92,6 +93,21 @@ cer    CER | tok=char | norm=none | tmolus 0.2.0
 cpcer  cpCER | tok=char | norm=none | tmolus 0.2.0
 ```
 
+## HTML レポート
+
+`tmolus report` は、score・誤り・話者ごとの timeline を 1 つの HTML に書き出します。下は、AMI の会議 ES2004a を VibeVoice-ASR で書き起こした結果の report です。
+
+```console
+$ tmolus report tests/parity/ami/ES2004a/ref.seglst.json tests/parity/ami/ES2004a/vibevoice.seglst.json \
+    --metric cpwer --normalizer lower,punct --uem tests/parity/ami/ES2004a/ref.uem -o report.html
+```
+
+![report の score とよく間違える組み合わせ](docs/assets/report/summary-ja.png)
+
+![report の DER の帯つき timeline と alignment](docs/assets/report/timeline-ja.png)
+
+[report の例](https://kittchy.github.io/tmolus/reports/) では、alignment をたどり、会議の音声を再生できます。
+
 ## 速さ
 
 同じ入力で、cpWER・tcpWER を MeetEval 0.4.3 と、DER を pyannote.metrics 4.3.0 と比べました。測り方は [他のツールとの違い](docs/ja/comparison.md#速さ) にあります。
@@ -119,7 +135,7 @@ cpcer  cpCER | tok=char | norm=none | tmolus 0.2.0
 | --- | --- |
 | [使い方](docs/ja/usage.md) | Python と CLI（`evaluate`、`align`、`score`、`compare`、`report`、`convert`）、入力の渡し方、tcpWER / tcpCER、信頼区間と 2 つのモデルの比較 |
 | [数え方の設定](docs/ja/scoring.md) | 正規化、単語の区切り、CER の空白、signature の読み方 |
-| [DER](docs/ja/der.md) | 話者分離の指標、collar、評価区間（UEM） |
+| [DER と JER](docs/ja/der.md) | 話者分離の指標、collar、評価区間（UEM） |
 | [入力](docs/ja/formats.md) | 読める形式と列の意味、単語ごとの時刻 |
 | [他のツールとの違い](docs/ja/comparison.md) | jiwer、MeetEval、ESPnet との数え方の差、数字が一致するツール、速さの測り方 |
 | [開発](docs/ja/development.md) | 構成、開発の command、リリース手順 |
