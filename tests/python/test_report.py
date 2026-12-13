@@ -55,6 +55,21 @@ def test_report_language() -> None:
         tmolus.report(REF, HYP, metric="cpcer", language="fr")  # type: ignore[arg-type]
 
 
+def test_report_compares_two_hyps() -> None:
+    hyp_b = [seg("x", 0.0, "資料を共有します"), seg("y", 3.0, "かい")]
+    data = embedded(tmolus.report(REF, HYP, metric="cpcer", hyp_b=hyp_b))
+    comparison = data["comparison"]
+    assert comparison["total_b"]["substitutions"] == 1
+    assert comparison["confusions_b"] == [{"ref": "は", "hyp": "か", "count": 1}]
+    assert comparison["difference"] < 0
+    assert comparison["interval"]["resamples"] == 1000
+    session = data["sessions"][0]
+    assert session["b"]["alignment"] == tmolus.align(REF, hyp_b, metric="cpcer")[0].to_dict()
+    rows = session["rows"]
+    assert [len(r["a_only"]) > 0 for r in rows] == [True, False]
+    assert [len(r["b_only"]) > 0 for r in rows] == [False, True]
+
+
 def test_report_der_timeline() -> None:
     session = embedded(tmolus.report(REF, HYP, metric="cpcer"))["sessions"][0]
     assert session["der"]["assignment"] == {"A": "x", "B": "y"}

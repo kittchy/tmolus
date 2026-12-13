@@ -4,7 +4,8 @@
 mod levenshtein;
 pub(crate) mod time_constrained;
 
-pub use levenshtein::{align, counts};
+pub(crate) use levenshtein::counts_with_distance;
+pub use levenshtein::{align, counts, distance};
 
 use crate::assign::Assignment;
 use crate::io::validate::{Side, Warning};

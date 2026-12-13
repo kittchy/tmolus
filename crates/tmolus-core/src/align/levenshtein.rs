@@ -1,9 +1,15 @@
-//! cost が S、D、I とも 1 の Levenshtein。表は対角線の近くの帯だけを計算する（Ukkonen）。
+//! cost が S、D、I とも 1 の Levenshtein。
+//!
+//! 誤りの総数（編集距離）は、列の差分を bit で持つ方法（Myers 1999、Hyyrö 2003 の block 版）で求める。
+//! 内訳と編集操作は、対角線の近くの帯だけを計算する（Ukkonen）。帯は小さく始め、足りなければ倍にする。
+//! 総数が先に分かっている組（cp 系で選ばれた話者の組）は、その総数で幅を決めるので 1 回で済む。
 //!
 //! 内訳の選び方は kaldialign 0.12.0 の `LevenshteinEditDistance` と同じにする。
 //! 各マスで、置換（一致）の cost が削除と挿入の両方より小さければ置換、
 //! そうでなく削除が挿入より小さければ削除、それ以外は挿入を選ぶ。
 //! 同点では置換より挿入と削除を、削除より挿入を選ぶことになる。
+
+use std::collections::HashMap;
 
 use super::Alignment;
 use crate::model::{Counts, Op};
@@ -11,9 +17,88 @@ use crate::model::{Counts, Op};
 /// 帯の外のマスの cost。足しても溢れない大きさにする。
 const INF: u32 = u32::MAX / 2;
 
-/// 誤りの件数だけを求める。表は帯の 2 行ぶんだけ持つ。
+/// 1 つの block が受け持つ ref の token の数。
+const BLOCK: usize = u64::BITS as usize;
+
+/// 誤りの総数（編集距離）だけを求める。内訳は求めない。
+///
+/// ref を 64 token ずつの block に分け、表の 1 列ぶんの縦の差分（+1 か -1 か 0）を bit で持ち、
+/// hyp の 1 token ごとに block の数だけの bit 演算で次の列へ進める。
+pub fn distance(reference: &[u32], hypothesis: &[u32]) -> u64 {
+    let m = reference.len();
+    if m == 0 {
+        return hypothesis.len() as u64;
+    }
+    let blocks = m.div_ceil(BLOCK);
+    // ref に出る token ごとに、その token がある block の番号と、block の中の位置の bit を、
+    // block の順に並べる。token が無い block は持たないので、全体で ref の長さ以下に収まる
+    let mut positions: HashMap<u32, Vec<(usize, u64)>> = HashMap::new();
+    for (i, &token) in reference.iter().enumerate() {
+        let list = positions.entry(token).or_default();
+        let (block, bit) = (i / BLOCK, 1 << (i % BLOCK));
+        match list.last_mut() {
+            Some((b, mask)) if *b == block => *mask |= bit,
+            _ => list.push((block, bit)),
+        }
+    }
+    // 縦の差分。pv が +1、mv が -1 の位置。0 列目は上から 1 ずつ増えるので、すべて +1
+    let mut pv = vec![u64::MAX; blocks];
+    let mut mv = vec![0; blocks];
+    // ref の最後の token の、最後の block の中での位置
+    let last = (m - 1) % BLOCK;
+    // 最後の行（ref をすべて使った行）の、今の列の値
+    let mut score = m as i64;
+    for token in hypothesis {
+        let mut matches = positions.get(token).map_or(&[][..], Vec::as_slice).iter();
+        let mut next = matches.next();
+        // 0 行目は左から 1 ずつ増えるので、最初の block に入る横の差分は +1
+        let mut hin: i64 = 1;
+        for (b, (pv, mv)) in pv.iter_mut().zip(mv.iter_mut()).enumerate() {
+            let eq = match next {
+                Some(&(block, mask)) if block == b => {
+                    next = matches.next();
+                    mask
+                }
+                _ => 0,
+            };
+            let row = if b + 1 == blocks { last } else { BLOCK - 1 };
+            hin = advance_block(pv, mv, eq, hin, row);
+        }
+        score += hin;
+    }
+    score.unsigned_abs()
+}
+
+/// 1 つの block を 1 列進める。`hin` は block の上の行から入る横の差分。
+/// block の中の `row` 番目の行から出る横の差分を返す。
+fn advance_block(pv: &mut u64, mv: &mut u64, eq: u64, hin: i64, row: usize) -> i64 {
+    let (p, m) = (*pv, *mv);
+    let hin_neg = u64::from(hin < 0);
+    let xv = eq | m;
+    let eq = eq | hin_neg;
+    let xh = ((eq & p).wrapping_add(p) ^ p) | eq;
+    let ph = m | !(xh | p);
+    let mh = p & xh;
+    let hout = ((ph >> row) & 1) as i64 - ((mh >> row) & 1) as i64;
+    let ph = (ph << 1) | u64::from(hin > 0);
+    let mh = (mh << 1) | hin_neg;
+    *pv = mh | !(xv | ph);
+    *mv = ph & xv;
+    hout
+}
+
+/// 帯を小さく始めるときの、総数の想定。誤りの少ない組はこの幅の帯で済む。
+const SMALL_BAND: u64 = 8;
+
+/// 誤りの件数を求める。表は帯の 2 行ぶんだけ持つ。
 pub fn counts(reference: &[u32], hypothesis: &[u32]) -> Counts {
-    let cell = with_growing_band(reference, hypothesis, |band| {
+    counts_with_distance(reference, hypothesis, SMALL_BAND)
+}
+
+/// 総数が `distance`（[`distance`] で求めたもの）と分かっている組の、誤りの件数を求める。
+/// `distance` が総数より小さいと、帯を倍に広げてやり直すので遅くなるが、結果は変わらない。
+pub(crate) fn counts_with_distance(reference: &[u32], hypothesis: &[u32], distance: u64) -> Counts {
+    let cell = with_growing_band(reference, hypothesis, distance, |band| {
         forward_counts(reference, hypothesis, band)
     });
     Counts {
@@ -26,7 +111,7 @@ pub fn counts(reference: &[u32], hypothesis: &[u32]) -> Counts {
 
 /// 編集操作の列まで求める。帯の中だけ、各マスでどこから来たかを記録する。
 pub fn align(reference: &[u32], hypothesis: &[u32]) -> Alignment {
-    let (band, dirs) = with_growing_band(reference, hypothesis, |band| {
+    let (band, dirs) = with_growing_band(reference, hypothesis, SMALL_BAND, |band| {
         let (cost, dirs) = forward_dirs(reference, hypothesis, band);
         (cost, (band, dirs))
     });
@@ -79,18 +164,20 @@ impl Band {
     }
 }
 
-/// 帯を広げながら計算し、総数が帯の想定に収まった結果を返す。
+/// 総数が `start` 以下の経路を含む帯から計算し、総数が帯の想定に収まった結果を返す。
+/// 収まらなければ帯を倍に広げてやり直す。`start` が編集距離なら 1 回で済む。
 ///
 /// 帯の外を `INF` とみなして求めた総数が `t` 以下なら、最適な経路はすべて帯の中にあり、
 /// 帯の中の最適な経路上のマスの値も正しい。だから内訳も帯なしの計算と一致する。
 fn with_growing_band<T>(
     reference: &[u32],
     hypothesis: &[u32],
+    start: u64,
     mut run: impl FnMut(Band) -> (u32, T),
 ) -> T {
     let delta = hypothesis.len() as i64 - reference.len() as i64;
     let max = (reference.len() + hypothesis.len()) as u64;
-    let mut t = delta.unsigned_abs().max(8);
+    let mut t = start.max(delta.unsigned_abs()).max(1);
     loop {
         let (cost, result) = run(Band::new(t, delta, reference.len(), hypothesis.len()));
         if u64::from(cost) <= t || t >= max {
@@ -370,6 +457,11 @@ mod tests {
     fn check(reference: &[u32], hypothesis: &[u32]) {
         let expected = naive_counts(reference, hypothesis);
         assert_eq!(
+            distance(reference, hypothesis),
+            expected.errors(),
+            "{reference:?} {hypothesis:?}"
+        );
+        assert_eq!(
             counts(reference, hypothesis),
             expected,
             "{reference:?} {hypothesis:?}"
@@ -456,6 +548,20 @@ mod tests {
             let reference = rng.tokens(12, vocab);
             let hypothesis = rng.tokens(12, vocab);
             check(&reference, &hypothesis);
+        }
+    }
+
+    #[test]
+    fn random_inputs_across_block_boundaries_match_naive() {
+        // ref の長さが 64 の倍数の前後になる入力。誤りの多い、話者を取り違えた組にあたる
+        let mut rng = Rng(0x5851_f42d_4c95_7f2d);
+        for len in [1, 63, 64, 65, 127, 128, 129, 200] {
+            for _ in 0..10 {
+                let vocab = 1 + rng.below(20);
+                let reference: Vec<u32> = (0..len).map(|_| rng.below(vocab) as u32).collect();
+                let hypothesis = rng.tokens(260, vocab);
+                check(&reference, &hypothesis);
+            }
         }
     }
 

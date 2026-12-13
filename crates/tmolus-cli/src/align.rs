@@ -35,12 +35,12 @@ pub struct AlignArgs {
 }
 
 /// alignment を求めるための入力と設定。`align` と `report` で共有する。
-#[derive(Debug, clap::Args)]
+#[derive(Debug, Clone, clap::Args)]
 pub(crate) struct AlignInput {
     /// 正解（ref）の file
     reference: PathBuf,
     /// 推定（hyp）の file
-    hypothesis: PathBuf,
+    pub(crate) hypothesis: PathBuf,
     /// ref の形式。省略すると拡張子で決める
     #[arg(long, value_enum)]
     ref_format: Option<ReadFormatArg>,

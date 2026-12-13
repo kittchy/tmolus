@@ -89,18 +89,18 @@ cpcer  cpCER | tok=char | norm=none | tmolus 0.1.0
 
 | 入力 | 指標 | MeetEval API | tmolus API | MeetEval CLI | tmolus CLI |
 | --- | --- | --: | --: | --: | --: |
-| ES2004a x1 (2,615 語) | cpWER | 31.2 ms | 40.2 ms | 414.6 ms | 43.3 ms |
-| ES2004a x1 (2,615 語) | tcpWER | 49.7 ms | 3.8 ms | 501.8 ms | 6.9 ms |
-| ES2004a x4 (10,460 語) | cpWER | 365.4 ms | 642.6 ms | 749.1 ms | 650.7 ms |
-| ES2004a x4 (10,460 語) | tcpWER | 302.2 ms | 13.9 ms | 731.4 ms | 19.0 ms |
-| ES2004a x16 (41,840 語) | cpWER | 5.30 s | 2.75 s | 5.52 s | 2.74 s |
-| ES2004a x16 (41,840 語) | tcpWER | 2.09 s | 38.5 ms | 2.18 s | 49.0 ms |
+| ES2004a x1 (2,615 語) | cpWER | 38.0 ms | 6.8 ms | 507.0 ms | 9.2 ms |
+| ES2004a x1 (2,615 語) | tcpWER | 60.4 ms | 4.5 ms | 457.6 ms | 7.1 ms |
+| ES2004a x4 (10,460 語) | cpWER | 432.0 ms | 64.7 ms | 870.0 ms | 65.2 ms |
+| ES2004a x4 (10,460 語) | tcpWER | 320.2 ms | 15.2 ms | 770.9 ms | 20.2 ms |
+| ES2004a x16 (41,840 語) | cpWER | 6.18 s | 456.7 ms | 6.58 s | 449.0 ms |
+| ES2004a x16 (41,840 語) | tcpWER | 2.29 s | 44.1 ms | 2.58 s | 51.6 ms |
 
 | 入力 | pyannote.metrics API | tmolus API | tmolus CLI |
 | --- | --: | --: | --: |
-| ES2004a x1 (260 発話) | 103.3 ms | 0.7 ms | 2.3 ms |
-| ES2004a x4 (1,040 発話) | 1.30 s | 1.7 ms | 4.5 ms |
-| ES2004a x16 (4,160 発話) | 18.18 s | 5.8 ms | 8.9 ms |
+| ES2004a x1 (260 発話) | 128.9 ms | 1.1 ms | 3.5 ms |
+| ES2004a x4 (1,040 発話) | 1.56 s | 2.1 ms | 4.0 ms |
+| ES2004a x16 (4,160 発話) | 22.04 s | 7.4 ms | 11.3 ms |
 
 どの行も、両者の値（cpWER・tcpWER は誤り数と ref の単語数、DER は誤り率）が一致することを確かめています。
 

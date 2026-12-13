@@ -180,20 +180,30 @@ impl Comparison {
     /// 両方の hyp に同じ警告があるとき（ref についての警告など）は 1 つにまとめて `None` にする。
     /// 比べ方についての警告も `None` で最後に置く。
     pub fn labeled_warnings(&self) -> Vec<(Option<&'static str>, &Warning)> {
-        let in_a: HashSet<&Warning> = self.a.warnings.iter().collect();
-        let in_b: HashSet<&Warning> = self.b.warnings.iter().collect();
-        let mut out = Vec::new();
-        for w in &self.a.warnings {
-            out.push((if in_b.contains(w) { None } else { Some("a") }, w));
-        }
-        for w in &self.b.warnings {
-            if !in_a.contains(w) {
-                out.push((Some("b"), w));
-            }
-        }
+        let mut out = label_warnings(&self.a.warnings, &self.b.warnings);
         out.extend(self.warnings.iter().map(|w| (None, w)));
         out
     }
+}
+
+/// 2 つの hyp の警告を、どちらの hyp のものか（`"a"` か `"b"`）と組にして、A、B の順に並べる。
+/// 両方にある警告（ref についての警告など）は 1 つにまとめて `None` にする。
+pub fn label_warnings<'w>(
+    a: &'w [Warning],
+    b: &'w [Warning],
+) -> Vec<(Option<&'static str>, &'w Warning)> {
+    let in_a: HashSet<&Warning> = a.iter().collect();
+    let in_b: HashSet<&Warning> = b.iter().collect();
+    let mut out = Vec::new();
+    for w in a {
+        out.push((if in_b.contains(w) { None } else { Some("a") }, w));
+    }
+    for w in b {
+        if !in_a.contains(w) {
+            out.push((Some("b"), w));
+        }
+    }
+    out
 }
 
 /// 2 つの hyp を同じ ref で採点し、指標ごとに誤り率の差（B − A）とその信頼区間を求める。
