@@ -95,11 +95,7 @@ cpcer  cpCER | tok=char | norm=none | tmolus 0.1.0
 | ES2004a x4 (1,040 発話) | 1.30 s | 1.7 ms | 4.5 ms |
 | ES2004a x16 (4,160 発話) | 18.18 s | 5.8 ms | 8.9 ms |
 
-- **tcpWER** は、どの長さでも tmolus が速いです（API で 13〜54 倍）。
-- **cpWER** は、x1・x4 では MeetEval が速く（API で 1.3〜1.8 倍）、x16 では tmolus が約 1.9 倍速いです。
-- **DER** は、tmolus が API で 140 倍以上速いです。pyannote.metrics は発話が増えると時間が大きく伸びます。
-- **CLI** は、MeetEval では Python の起動と import に毎回約 0.4 秒かかります。
-- 値はすべての行で一致しています（cpWER・tcpWER は誤り数と ref の単語数、DER は誤り率）。
+どの行も、両者の値（cpWER・tcpWER は誤り数と ref の単語数、DER は誤り率）が一致することを確かめています。
 
 ## ドキュメント
 
