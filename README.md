@@ -1,8 +1,8 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/tmolus-logo-dark.png">
-  <img alt="tmolus" src="docs/assets/tmolus-logo-light.png" width="360">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/kittchy/tmolus/main/docs/assets/tmolus-logo-dark.png">
+  <img alt="tmolus" src="https://raw.githubusercontent.com/kittchy/tmolus/main/docs/assets/tmolus-logo-light.png" width="360">
 </picture>
 
 **誰が、いつ、何を言ったか。会議の音声認識を 1 回の呼び出しで評価する。**
