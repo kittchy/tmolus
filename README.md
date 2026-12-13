@@ -291,24 +291,24 @@ MeetEval 0.4.3 と同じ入力で、cpWER と tcpWER の実行時間を測りま
 
 | 入力 | 指標 | MeetEval API | tmolus API | MeetEval CLI | tmolus CLI |
 | --- | --- | --: | --: | --: | --: |
-| ES2004a x1 (2,615 語) | cpWER | 32.1 ms | 42.6 ms | 422.4 ms | 43.2 ms |
-| ES2004a x1 (2,615 語) | tcpWER | 58.2 ms | 3.7 ms | 449.2 ms | 5.3 ms |
-| ES2004a x4 (10,460 語) | cpWER | 358.9 ms | 638.4 ms | 756.0 ms | 660.0 ms |
-| ES2004a x4 (10,460 語) | tcpWER | 336.6 ms | 14.9 ms | 749.6 ms | 16.7 ms |
-| ES2004a x16 (41,840 語) | cpWER | 5.30 s | 2.76 s | 5.68 s | 2.73 s |
-| ES2004a x16 (41,840 語) | tcpWER | 2.15 s | 41.6 ms | 2.62 s | 49.9 ms |
+| ES2004a x1 (2,615 語) | cpWER | 33.2 ms | 47.8 ms | 499.5 ms | 42.8 ms |
+| ES2004a x1 (2,615 語) | tcpWER | 48.0 ms | 3.7 ms | 484.1 ms | 5.8 ms |
+| ES2004a x4 (10,460 語) | cpWER | 365.8 ms | 642.8 ms | 751.1 ms | 643.4 ms |
+| ES2004a x4 (10,460 語) | tcpWER | 303.8 ms | 13.9 ms | 700.2 ms | 17.0 ms |
+| ES2004a x16 (41,840 語) | cpWER | 5.19 s | 2.81 s | 5.64 s | 2.76 s |
+| ES2004a x16 (41,840 語) | tcpWER | 2.02 s | 35.9 ms | 2.52 s | 51.0 ms |
 
-- **tcpWER** は、どの長さでも tmolus が速いです（API で 16〜52 倍）。
-- **cpWER** は、x1・x4 では MeetEval が速く（API で 1.3〜1.8 倍）、x16 では tmolus が約 1.9 倍速いです。
+- **tcpWER** は、どの長さでも tmolus が速いです（API で 13〜56 倍）。
+- **cpWER** は、x1・x4 では MeetEval が速く（API で 1.4〜1.8 倍）、x16 では tmolus が約 1.9 倍速いです。
 - **CLI** は、MeetEval では Python の起動と import に毎回約 0.4 秒かかります。
-- 誤り数と ref の単語数は、すべての行で両者が一致しています。
+- 誤り数と ref の単語数は、API と CLI のすべての行で両者が一致しています。
 
 測り方:
 
 - 入力は AMI ES2004a の参照と VibeVoice-ASR の仮説（[`tests/parity/ami/ES2004a/`](tests/parity/ami/ES2004a)）。xN は、この会議を時刻をずらして N 回並べた 1 session です。正規化はしていません。
 - tcpWER の collar は 5 秒。MeetEval の時刻の推定は既定のままです。
-- API は file の path を渡してから結果が返るまで、CLI は process の起動から終了までの時間です。1 回空回ししてから 5 回測った中央値です。
-- machine: Intel Xeon @ 2.30GHz（cloud の VM、4 論理 core）、Linux、Python 3.13。tmolus は commit `80ac1a8` を release build しました。
+- API は file の path を渡してから結果が返るまで、CLI は process の起動から結果を読み取るまでの時間です。1 回空回ししてから 5 回測った中央値です。
+- machine: Intel Xeon @ 2.30GHz（cloud の VM、4 論理 core）、Linux、Python 3.13。tmolus は commit `6473f0a` を release build しました。
 
 `uv run --reinstall-package tmolus tools/bench.py` で同じ表を作れます（手順は [`tools/README.md`](tools/README.md)）。
 

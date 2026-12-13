@@ -66,7 +66,7 @@ uv run --reinstall-package tmolus tools/bench.py
 - tmolus は repo の source を release build して入れます。`--reinstall-package tmolus` を外すと、前に build したものを使い回すことがあります
 - CLI は `cargo build --release` で作った `target/release/tmolus` を使います。script が build も行います
 - 入力は `tests/parity/ami/ES2004a/` です。`--scales 1,4,16` で会議を並べる回数を、`--repeat` で測る回数を変えられます
-- 誤り数か ref の単語数が MeetEval と食い違ったら、測るのをやめて止まります
+- API と CLI のどれかで、誤り数か ref の単語数が MeetEval と食い違ったら、測るのをやめて止まります
 - 結果は README に貼れる markdown の表で出ます。CI では動かしません
 
 ## 出典と license

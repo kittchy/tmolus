@@ -98,28 +98,28 @@ def tmolus_api(metric: str, ref: Path, hyp: Path):
     return score.errors, score.n
 
 
-def meeteval_cli(metric: str, ref: Path, hyp: Path, out: Path) -> list[str]:
-    """MeetEval の CLI の command を返す。結果の file は out に書かせる。"""
+def meeteval_cli(metric: str, ref: Path, hyp: Path, out: Path):
+    """MeetEval の CLI で採点し、書かせた結果の file から (誤り数, ref の単語数) を返す。"""
+    avg = out / "avg.json"
     cmd = [str(Path(sys.executable).parent / "meeteval-wer"), metric, "-r", str(ref)]
-    cmd += ["-h", str(hyp), "--average-out", str(out / "avg.json")]
+    cmd += ["-h", str(hyp), "--average-out", str(avg)]
     cmd += ["--per-reco-out", str(out / "per_reco.json")]
     if metric == "tcpwer":
         # MeetEval 0.4.3 の CLI は小数の collar で TypeError になるので、整数の表記で渡す
         cmd += ["--collar", f"{TCP_COLLAR:g}"]
-    return cmd
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    result = json.loads(avg.read_text(encoding="utf-8"))
+    return result["errors"], result["length"]
 
 
-def tmolus_cli(metric: str, ref: Path, hyp: Path) -> list[str]:
-    """tmolus の CLI の command を返す。"""
-    cmd = [str(TMOLUS_BIN), "score", str(ref), str(hyp), "--metrics", metric]
+def tmolus_cli(metric: str, ref: Path, hyp: Path):
+    """tmolus の CLI で採点し、JSON の出力から (誤り数, ref の単語数) を返す。"""
+    cmd = [str(TMOLUS_BIN), "score", str(ref), str(hyp), "--metrics", metric, "--format", "json"]
     if metric == "tcpwer":
         cmd += ["--collar", str(TCP_COLLAR)]
-    return cmd
-
-
-def run_cli(cmd: list[str]) -> None:
-    """command を出力を捨てて動かす。失敗したら止める。"""
-    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    out = subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
+    (score,) = json.loads(out)["metrics"]
+    return score["errors"], score["n"]
 
 
 def machine() -> str:
@@ -163,12 +163,17 @@ def main() -> None:
             for metric, name in (("cpwer", "cpWER"), ("tcpwer", "tcpWER")):
                 m_api, m_counts = median_seconds(args.repeat, meeteval_api, metric, ref, hyp)
                 t_api, t_counts = median_seconds(args.repeat, tmolus_api, metric, ref, hyp)
-                # 速さだけでなく、同じ数字を出していることも確かめる
-                if m_counts != t_counts:
-                    raise SystemExit(f"x{scale} {name}: MeetEval {m_counts} と tmolus {t_counts}")
-                m_cmd = meeteval_cli(metric, ref, hyp, tmp)
-                m_cli, _ = median_seconds(args.repeat, run_cli, m_cmd)
-                t_cli, _ = median_seconds(args.repeat, run_cli, tmolus_cli(metric, ref, hyp))
+                m_cli, m_cli_counts = median_seconds(
+                    args.repeat, meeteval_cli, metric, ref, hyp, tmp
+                )
+                t_cli, t_cli_counts = median_seconds(args.repeat, tmolus_cli, metric, ref, hyp)
+                # 速さだけでなく、API と CLI の 4 通りが同じ数字を出していることも確かめる
+                counts = {m_counts, t_counts, m_cli_counts, t_cli_counts}
+                if len(counts) != 1:
+                    raise SystemExit(
+                        f"x{scale} {name}: MeetEval API {m_counts}、tmolus API {t_counts}、"
+                        f"MeetEval CLI {m_cli_counts}、tmolus CLI {t_cli_counts}"
+                    )
                 label = f"ES2004a x{scale} ({words:,} 語)"
                 cells = [label, name, fmt(m_api), fmt(t_api), fmt(m_cli), fmt(t_cli)]
                 rows.append("| " + " | ".join(cells) + " |")
