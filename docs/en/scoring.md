@@ -41,7 +41,8 @@ Spaces at both ends of an utterance are not counted, and consecutive spaces in b
 Every setting that affects the result is shown, even when it is the default. Before comparing numbers, check that their signatures match.
 
 ```text
-cpCER | tok=char+space | norm=nfkc+lower | tmolus 0.1.0
+cpCER | tok=char+space | norm=nfkc+lower | tmolus 0.2.0
+tcpWER | tok=word | norm=none | collar=5.0s | timing=ref:segment,hyp:word | tmolus 0.2.0
 ```
 
 | Field | Meaning |
@@ -49,6 +50,10 @@ cpCER | tok=char+space | norm=nfkc+lower | tmolus 0.1.0
 | First | Metric name |
 | `tok` | Token unit. `word` (split on whitespace), `char` (characters excluding spaces), `char+space` (characters including spaces) |
 | `norm` | Normalization. `none`, names joined with `+`, or `custom` for a function |
+| `collar` | tcp metrics only. Seconds the hyp token times are widened on each side |
+| `timing` | tcp metrics only. How token times were obtained on each side (see [Usage](usage.md#time-constrained-metrics-tcpwer--tcpcer)) |
 | Last | tmolus version |
+
+The DER signature has its own fields, described in [DER](der.md).
 
 The metric definitions are in [DD chapter 5](../dd.html#metrics) (Japanese).

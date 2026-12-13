@@ -14,7 +14,7 @@ result = tmolus.evaluate(
     metrics=["cer", "cpcer"],
 )
 print(result["cpcer"].rate)  # 0.3114754098360656 (overall)
-print(result["cpcer"].signature)  # cpCER | tok=char | norm=none | tmolus 0.1.0
+print(result["cpcer"].signature)  # cpCER | tok=char | norm=none | tmolus 0.2.0
 for s in result.sessions:  # per-session breakdown
     print(s["session_id"], s["cpcer"]["rate"], s["cpcer"]["assignment"])
 print(result.warnings)  # things worth knowing that did not stop scoring (list of str)
@@ -23,7 +23,7 @@ tmolus.cer("きょうはいい天気", "きょうはいい天気だ")
 # Score(rate=0.125, errors=1, n=8, substitutions=0, deletions=0, insertions=1)
 ```
 
-- `metrics` in `evaluate` accepts `"wer"`, `"cer"`, `"cpwer"` and `"cpcer"`.
+- `metrics` in `evaluate` accepts `"wer"`, `"cer"`, `"cpwer"`, `"cpcer"`, `"tcpwer"`, `"tcpcer"` and `"der"`. The tcp metrics need `collar` ([below](#time-constrained-metrics-tcpwer--tcpcer)); DER is described in [DER](der.md).
 - The overall value (`result["cpcer"]`) is the rate after summing the counts of all sessions.
 - The speaker mapping (ref speaker → hyp speaker) appears only in the per-session breakdown of cp metrics. `unmatched_ref` and `unmatched_hyp` list speakers without a counterpart.
 - `result.to_dict()` returns a `dict` with `{"metrics", "sessions", "warnings"}`, and `result.to_json()` returns the same as JSON.
@@ -55,8 +55,8 @@ metric    rate  errors   n  sub  del  ins
 cer      8.20%       5  61    2    2    1
 cpcer   31.15%      19  61    2    9    8
 
-cer    CER | tok=char | norm=none | tmolus 0.1.0
-cpcer  cpCER | tok=char | norm=none | tmolus 0.1.0
+cer    CER | tok=char | norm=none | tmolus 0.2.0
+cpcer  cpCER | tok=char | norm=none | tmolus 0.2.0
 ```
 
 `--per-session` adds a row per session. `--format json` prints JSON.
@@ -72,7 +72,7 @@ mtg-002   cpCER 9.4%   (S 1 / D 1 / I 1 / N 32)
  0.0s C  [t→T]hebudgetisready{+.+}
  2.6s D  great[-,-]sendittome
 
-cpCER | tok=char | norm=none | tmolus 0.1.0
+cpCER | tok=char | norm=none | tmolus 0.2.0
 ```
 
 `[a→b]` is a substitution, `[-a-]` a deletion and `{+a+}` an insertion. `--session` shows one session, and `--format json` prints JSON.
@@ -95,6 +95,31 @@ $ tmolus convert examples/ref.seglst.json ref.jsonl
 
 `convert` converts between SegLST and JSONL, running the same validation as when reading.
 
+## Time-constrained metrics (tcpWER / tcpCER)
+
+tcpWER and tcpCER add one rule to cpWER and cpCER: a ref token and a hyp token can be matched or substituted only if their times overlap. They need `speaker`, `start_time` and `end_time`, and `--collar` (Python: `collar=`) is required.
+
+```console
+$ tmolus score examples/ref.seglst.json examples/hyp.seglst.json --metrics cpcer,tcpcer --collar 5
+metric    rate  errors   n  sub  del  ins
+cpcer   31.15%      19  61    2    9    8
+tcpcer  31.15%      19  61    2    9    8
+
+cpcer   cpCER | tok=char | norm=none | tmolus 0.2.0
+tcpcer  tcpCER | tok=char | norm=none | collar=5.0s | timing=ref:segment,hyp:segment | tmolus 0.2.0
+```
+
+Token times are estimated as in MeetEval's default. Segments with [per-word timings](formats.md#per-word-timings) use those instead.
+
+| Side | Token time (estimated) | Token time (per-word timings) |
+| --- | --- | --- |
+| ref | The utterance span, split in proportion to token length | The word span |
+| hyp | The center of the same split span, widened by the collar on each side | The word span, widened by the collar on each side |
+
+- tcpWER counts match MeetEval 0.4.3's tcpWER. MeetEval has no tcpCER; tcpCER splits the span into equal parts per character.
+- `--collar` only affects the tcp metrics. DER uses `--der-collar-width`.
+- `timing` in the signature shows, per side, whether times were estimated (`segment`), taken from per-word timings (`word`), or a mix (`mixed`, which MeetEval cannot reproduce).
+
 ## Confidence intervals and comparing two models
 
 How much an error rate could vary is estimated by bootstrap, resampling sessions with replacement. Intervals use the percentile method, with 95% and random seed 12345 by default. The same seed gives the same interval. With only one session, no interval is computed and a warning is returned.
@@ -106,7 +131,7 @@ $ tmolus score examples/ref.seglst.json examples/hyp.seglst.json --metrics cpcer
 metric    rate               ci  errors   n  sub  del  ins
 cpcer   31.15%  [9.38%, 55.17%]      19  61    2    9    8
 
-cpcer  cpCER | tok=char | norm=none | tmolus 0.1.0
+cpcer  cpCER | tok=char | norm=none | tmolus 0.2.0
 ci: percentile bootstrap over sessions, confidence=0.95, resamples=1000, seed=12345
 ```
 
@@ -117,7 +142,7 @@ $ tmolus compare examples/ref.seglst.json examples/hyp.seglst.json examples/ref.
 metric   hyp A  hyp B     B - A           ci (B - A)
 cpcer   31.15%  0.00%  -31.15pt  [-55.17pt, -9.38pt]
 
-cpcer  cpCER | tok=char | norm=none | tmolus 0.1.0
+cpcer  cpCER | tok=char | norm=none | tmolus 0.2.0
 ci: paired percentile bootstrap over sessions, confidence=0.95, resamples=1000, seed=12345
 ```
 

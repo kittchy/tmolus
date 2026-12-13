@@ -1,6 +1,6 @@
 # DER（話者分離）
 
-main の版で使えます（0.1.0 には入っていません）。`speaker`、`start_time`、`end_time` があれば、`words` は要りません。
+0.2.0 から使えます。`speaker`、`start_time`、`end_time` があれば、`words` は要りません。RTTM も入力にできます。
 
 ```python
 result = tmolus.evaluate(ref, hyp, metrics=["der"], der_collar_width=0.5)
@@ -26,6 +26,8 @@ collar の意味は、ツールによって 2 倍違います。tmolus は pyann
 
 同じ話者の発話どうしが重なる入力（読み込み時に警告が出ます）では、重なった時間を発話の数だけ数えます（pyannote.metrics と同じ。md-eval は 1 回と数えます）。`exclude` のときはその時間を外します。
 
+長さ 0 の発話は無視します（pyannote.metrics と同じ）。md-eval は、その境界にも collar を作ります。
+
 ## 評価区間（UEM）
 
 `--uem`（Python は `uem=`）に評価区間を渡すと、その区間だけを採点します。区間の外にかかる発話は、区間の端で切って数えます。
@@ -46,4 +48,4 @@ result = tmolus.evaluate(
 - md-eval は UEM が無いと ref の発話の範囲だけを採点するので、ref の範囲の外にある hyp の発話を false alarm に数えません。md-eval と比べるときは、両方に同じ UEM を渡してください。
 - UEM は DER だけに効きます。DER を選ばずに渡すと error です。
 
-signature には全幅と片側の両方と、評価区間の取り方（UEM を渡したら `uem=given`、無ければ `uem=extent`）を出します（例: `DER | collar=0.50s(±0.25s) | overlap=include | uem=extent | tmolus 0.1.0`）。
+signature には全幅と片側の両方と、評価区間の取り方（UEM を渡したら `uem=given`、無ければ `uem=extent`）を出します（例: `DER | collar=0.50s(±0.25s) | overlap=include | uem=extent | tmolus 0.2.0`）。

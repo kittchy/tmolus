@@ -17,7 +17,7 @@
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
 [![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 
-WER / CER ・ cpWER / cpCER
+WER / CER ・ cpWER / cpCER ・ tcpWER / tcpCER ・ DER
 
 </div>
 
@@ -38,9 +38,18 @@ tmolus は、これを 1 つの package にまとめます。
 - **条件が数字に付いてくる。** 正規化と文字の単位を 1 行の signature として結果に付けます。
 - **数字から原因に戻れる。** 誤りの位置を、元の発話に戻れる形で出します。
 - **日本語の CER を標準で扱う。** 空白で区切る前処理は要りません。
-- **数値は MeetEval 0.4.3 に合わせる。** 新しい定義は作らず、同じ数字を軽く出します。
+- **数値は MeetEval 0.4.3 と pyannote.metrics 4.3.0 に合わせる。** 新しい定義は作らず、同じ数字を軽く出します。
 
-0.1.0 で測れるのは WER、CER、cpWER、cpCER です。時刻と話者分離の指標は、まだありません。
+## 指標
+
+| 指標 | 数えるもの | 要る項目 |
+| --- | --- | --- |
+| WER、CER | 単語・文字の誤り | `words` |
+| cpWER、cpCER | ref と hyp の話者を対応させた後の誤り | `words`、`speaker` |
+| tcpWER、tcpCER | cp 系と同じ。ただし時刻が重なる token どうしだけを結ぶ | `words`、`speaker`、時刻 |
+| DER | 話者分離の誤り（miss、false alarm、confusion）の秒数 | `speaker`、時刻 |
+
+入力は SegLST、JSONL、STM、RTTM、CTM、Lhotse の manifest を読めます。どの誤り率にも bootstrap の信頼区間を付けられ、`compare` で 2 つのモデルの差が偶然の範囲かを確かめられます。`report` は誤りを 1 つの HTML file に書き出します。
 
 ## install
 
@@ -70,7 +79,7 @@ result = tmolus.evaluate(
     metrics=["cer", "cpcer"],
 )
 print(result["cpcer"].rate)  # 0.3114754098360656
-print(result["cpcer"].signature)  # cpCER | tok=char | norm=none | tmolus 0.1.0
+print(result["cpcer"].signature)  # cpCER | tok=char | norm=none | tmolus 0.2.0
 ```
 
 ```console
@@ -79,13 +88,13 @@ metric    rate  errors   n  sub  del  ins
 cer      8.20%       5  61    2    2    1
 cpcer   31.15%      19  61    2    9    8
 
-cer    CER | tok=char | norm=none | tmolus 0.1.0
-cpcer  cpCER | tok=char | norm=none | tmolus 0.1.0
+cer    CER | tok=char | norm=none | tmolus 0.2.0
+cpcer  cpCER | tok=char | norm=none | tmolus 0.2.0
 ```
 
 ## 速さ
 
-同じ入力で、cpWER・tcpWER を MeetEval 0.4.3 と、DER を pyannote.metrics 4.3.0 と比べました（tmolus は main の版）。測り方は [他のツールとの違い](docs/ja/comparison.md#速さ) にあります。
+同じ入力で、cpWER・tcpWER を MeetEval 0.4.3 と、DER を pyannote.metrics 4.3.0 と比べました。測り方は [他のツールとの違い](docs/ja/comparison.md#速さ) にあります。
 
 | 入力 | 指標 | MeetEval API | tmolus API | MeetEval CLI | tmolus CLI |
 | --- | --- | --: | --: | --: | --: |
@@ -108,11 +117,11 @@ cpcer  cpCER | tok=char | norm=none | tmolus 0.1.0
 
 | 文書 | 内容 |
 | --- | --- |
-| [使い方](docs/ja/usage.md) | Python と CLI（`evaluate`、`align`、`score`、`compare`、`report`、`convert`）、入力の渡し方、信頼区間と 2 つのモデルの比較 |
+| [使い方](docs/ja/usage.md) | Python と CLI（`evaluate`、`align`、`score`、`compare`、`report`、`convert`）、入力の渡し方、tcpWER / tcpCER、信頼区間と 2 つのモデルの比較 |
 | [数え方の設定](docs/ja/scoring.md) | 正規化、単語の区切り、CER の空白、signature の読み方 |
 | [DER](docs/ja/der.md) | 話者分離の指標、collar、評価区間（UEM） |
-| [入力](docs/ja/formats.md) | 読める形式と列の意味 |
-| [他のツールとの違い](docs/ja/comparison.md) | jiwer、MeetEval、ESPnet との数え方の差、速さの測り方 |
+| [入力](docs/ja/formats.md) | 読める形式と列の意味、単語ごとの時刻 |
+| [他のツールとの違い](docs/ja/comparison.md) | jiwer、MeetEval、ESPnet との数え方の差、数字が一致するツール、速さの測り方 |
 | [開発](docs/ja/development.md) | 構成、開発の command、リリース手順 |
 | [PRD](docs/prd.html)・[DD](docs/dd.html) | 要件と設計 |
 
