@@ -80,3 +80,42 @@ fn metric_without_alignment_is_an_argument_error() {
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     assert!(!out.exists());
 }
+
+#[test]
+fn der_options_change_the_timeline() {
+    let dir = std::env::temp_dir().join(format!("tmolus-report-der-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let out = dir.join("report.html");
+    let output = report(&out, &["--metric", "cpcer"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let data = embedded(&fs::read_to_string(&out).unwrap());
+    assert!(
+        data["der"]["signature"]
+            .as_str()
+            .unwrap()
+            .contains("collar=0.00s")
+    );
+    let regions = data["sessions"][0]["der"]["regions"].as_array().unwrap();
+    assert!(regions.iter().all(|r| r["kind"] != "excluded"));
+
+    let output = report(&out, &["--metric", "cpcer", "--der-collar-width", "0.5"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let data = embedded(&fs::read_to_string(&out).unwrap());
+    assert!(
+        data["der"]["signature"]
+            .as_str()
+            .unwrap()
+            .contains("collar=0.50s")
+    );
+    let regions = data["sessions"][0]["der"]["regions"].as_array().unwrap();
+    assert!(regions.iter().any(|r| r["kind"] == "excluded"));
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn negative_der_collar_is_an_argument_error() {
+    let out = std::env::temp_dir().join("tmolus-report-unused-der.html");
+    let output = report(&out, &["--metric", "cpcer", "--der-collar-width", "-1"]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(!out.exists());
+}

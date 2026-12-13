@@ -638,9 +638,15 @@ def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></
     "counts": {…},
     "alignment": {…},
     "lines": [{"side": "ref", "segment": 0, "start": 0, "end": 17}],
-    "segments": {"ref": [{"speaker": "A", "start_time": 0.0, "end_time": 3.2, "words": "…", "extra": {"audio_path": "mtg-001.wav"}}], "hyp": […]}
+    "segments": {"ref": [{"speaker": "A", "start_time": 0.0, "end_time": 3.2, "words": "…", "extra": {"audio_path": "mtg-001.wav"}}], "hyp": […]},
+    "der": {
+      "score": {"rate": 0.39, "miss": 0.6, "false_alarm": 0.0, "confusion": 2.3, "total": 7.4},
+      "assignment": {"A": "spk0", "B": "spk1"}, "unmatched_ref": [], "unmatched_hyp": [],
+      "regions": [{"kind": "confusion", "start": 5.4, "end": 7.7, "count": 1}]
+    }
   }],
   "confusions": [{"ref": "共有", "hyp": "強要", "count": 3}],
+  "der": {"signature": "DER | collar=0.00s(±0.00s) | overlap=include | uem=extent | tmolus 0.1.0", "total": {…}},
   "warnings": ["…"]
 }</code></pre>
   <ul>
@@ -650,9 +656,13 @@ def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></
     <li><code>separator</code> は token をつなぐ文字列です。単語の指標は空白、文字の指標は空です。</li>
     <li><code>segments</code> は session の segment を入力の順に並べたものです。<code>extra</code> は入力の未知の key をそのまま持ちます。</li>
     <li><code>confusions</code> は置換の組と回数で、多い順に並べます。同じ行で続く置換は 1 つの組にまとめます（例: 文字の指標の <code>共→強</code>、<code>有→要</code> は <code>共有→強要</code>）。</li>
+    <li><code>der</code> は timeline に重ねる DER です。すべての session のすべての segment に話者と時刻があるときだけ求め、無ければ上の階層も session ごとも <code>null</code> にします。設定は <code>score</code> の DER と同じ引数で渡し、値も同じになります。</li>
+    <li><code>der.score</code> と <code>der.total</code> は score の JSON の DER と同じ形です。<code>assignment</code>、<code>unmatched_ref</code>、<code>unmatched_hyp</code> は DER の話者の対応で、text の指標の対応とは別に求めます。</li>
+    <li><code>regions</code> は誤りが起きた時間の区間です。時刻の各点で ref の発話の数を R、hyp を H、対応した話者の組ごとの min(ref の発話の数, hyp の発話の数) の合計を C とし、<code>miss</code> は R − H、<code>false_alarm</code> は H − R、<code>confusion</code> は min(R, H) − C が正の時間です。<code>count</code> はその値です。<code>excluded</code> は発話があるのに collar・重なり・UEM で採点から外した時間で、<code>count</code> は 1 です。種類と <code>count</code> が同じで隣り合う区間はつなぎます。種類ごとの「長さ × <code>count</code>」の合計は <code>score</code> の時間に等しくなります。</li>
     <li>JSON の中の <code>&lt;</code> は <code>\u003c</code> にし、発話の文字列で script 要素が閉じないようにします。</li>
   </ul>
-  <p>画面には、session 一覧（見出しで並べ替え。既定は誤り率の高い順。件数は S / D / I / N の略号でなく「置換」「削除」「挿入」「ref の単語数（文字数）」と書く）、よく間違える組み合わせ、選んだ session の alignment を出します。S / D / I は色に加えて CLI と同じ記号と線の形（置換は破線の枠、削除は取り消し線、挿入は二重下線）で区別します。</p>
+  <p>画面には、session 一覧（見出しで並べ替え。既定は誤り率の高い順。件数は S / D / I / N の略号でなく「置換」「削除」「挿入」「ref の単語数（文字数）」と書く）、よく間違える組み合わせ、選んだ session の timeline と alignment を出します。S / D / I は色に加えて CLI と同じ記号と線の形（置換は破線の枠、削除は取り消し線、挿入は二重下線）で区別します。</p>
+  <p>timeline は、上から時間軸、DER の miss・false alarm・confusion・採点しない時間の帯、話者ごとの行を並べます。話者の行は ref の話者を名前の順に並べ、それぞれの下に DER で対応した hyp の話者を置きます。対応の無い hyp の話者は最後です。誤りを含む発話には印を付けます。発話を選ぶと、その segment を持ち主とする alignment の行（無ければその segment の token を含む最初の行）へ移ります。帯を選ぶと、その時間と重なる発話を持ち主とする最初の行へ移ります。誤りのある行だけを出しているときに移り先が隠れていれば、絞り込みを外します。</p>
   <p>音声は、行の持ち主の segment の <code>audio_path</code>（無ければ同じ session で最初に見つかる <code>audio_path</code>）を、HTML の場所からの相対 path としてそのまま使い、<code>#t=開始,終了</code> で区間を再生します。開けないときは、画面に file を drop するか選ぶと、file 名が同じ <code>audio_path</code> の代わりに使います。file が 1 つなら、名前が違ってもすべての発話に使います。</p>
 </section>
 
@@ -668,7 +678,8 @@ tmolus compare &lt;ref&gt; &lt;hyp_a&gt; &lt;hyp_b&gt; --metrics ...（score と
 tmolus align   &lt;ref&gt; &lt;hyp&gt; --metric cpcer [--session ID] [--only-errors]
                               [--color auto|always|never] [--format text|json]
 tmolus convert &lt;in&gt; &lt;out&gt;  [--from FORMAT] [--to FORMAT]
-tmolus report  &lt;ref&gt; &lt;hyp&gt; --metric cpcer -o report.html [--title TITLE] [--language en|ja]</code></pre>
+tmolus report  &lt;ref&gt; &lt;hyp&gt; --metric cpcer -o report.html [--title TITLE] [--language en|ja]
+                              [--der-collar-width 0.5] [--der-overlap exclude] [--uem FILE]</code></pre>
   <ul>
     <li>色は端末に出すときだけ付けます。pipe や file への出力では付けません。環境変数 <code>NO_COLOR</code> があれば付けません。</li>
     <li>色が無くても読めるよう、記号を併用します。<code>[a→b]</code> が置換、<code>[-a-]</code> が削除、<code>{+a+}</code> が挿入です。</li>
@@ -678,8 +689,8 @@ tmolus report  &lt;ref&gt; &lt;hyp&gt; --metric cpcer -o report.html [--title TI
     <li>形式は拡張子で決めます。<code>.seglst.json</code>（<code>.json</code>）、<code>.jsonl</code>、<code>.stm</code>、<code>.rttm</code>、<code>.ctm</code> です。各形式の列の解釈は 3 章に書きました。</li>
     <li>Lhotse の manifest は拡張子で決められないので、<code>convert</code> では <code>--from lhotse</code>、<code>score</code> と <code>align</code> では <code>--ref-format lhotse</code> / <code>--hyp-format lhotse</code> で指定します。</li>
     <li>書き出せる形式は SegLST、JSONL、STM、RTTM です。CTM と Lhotse を <code>--to</code> に指定したときは引数の誤り（2）です。</li>
-    <li><code>--uem</code> は DER を選んだときだけ使えます。DER を選ばずに渡したときは引数の誤り（2）です。</li>
-    <li><code>report</code> は <code>align</code> と同じ入力の option（形式、<code>--metric</code>、<code>--normalizer</code>、<code>--cer-space</code>、<code>--collar</code>）を受け、8 章の HTML レポートを <code>-o</code> の file に書きます。警告は標準 error にも出します。</li>
+    <li><code>score</code> と <code>compare</code> の <code>--uem</code> は DER を選んだときだけ使えます。DER を選ばずに渡したときは引数の誤り（2）です。</li>
+    <li><code>report</code> は <code>align</code> と同じ入力の option（形式、<code>--metric</code>、<code>--normalizer</code>、<code>--cer-space</code>、<code>--collar</code>）を受け、8 章の HTML レポートを <code>-o</code> の file に書きます。timeline の DER の設定は <code>score</code> と同じ <code>--der-collar-width</code>、<code>--der-overlap</code>、<code>--uem</code> で渡します。警告は標準 error にも出します。</li>
   </ul>
 </section>
 

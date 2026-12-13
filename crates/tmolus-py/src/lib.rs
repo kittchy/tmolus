@@ -262,17 +262,8 @@ fn select_metrics(
             "uem can be used only when der is selected",
         ));
     }
-    let uem = config.uem.map(|u| convert::to_uem(py, u)).transpose()?;
     // DER の引数は、DER を選んだときだけ検証する
-    let der = || {
-        let der = DerOverlap::from_name(config.der_overlap)
-            .and_then(|overlap| Der::new(config.der_collar_width, overlap))
-            .map_err(to_py_err)?;
-        Ok(match &uem {
-            Some(u) => der.with_uem(u.clone()),
-            None => der,
-        })
-    };
+    let der = || build_der(py, config.der_collar_width, config.der_overlap, config.uem);
     let mut selected: Vec<Box<dyn Metric>> = Vec::with_capacity(metrics.len());
     for name in metrics {
         let metric = parse_metric(name, config.normalizer, cer_space, config.collar, der)?;
@@ -285,6 +276,22 @@ fn select_metrics(
     }
     check_collar_is_used(config.collar, selected.iter().map(|m| m.name())).map_err(to_py_err)?;
     Ok(selected)
+}
+
+/// DER の引数から DER を作る。
+fn build_der(
+    py: Python<'_>,
+    der_collar_width: f64,
+    der_overlap: &str,
+    uem: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Der> {
+    let der = DerOverlap::from_name(der_overlap)
+        .and_then(|overlap| Der::new(der_collar_width, overlap))
+        .map_err(to_py_err)?;
+    Ok(match uem {
+        Some(u) => der.with_uem(convert::to_uem(py, u)?),
+        None => der,
+    })
 }
 
 /// 入力を segment にし、関数の normalizer があれば当てる。読み込み時の警告も返す。
@@ -321,7 +328,7 @@ fn align(
 
 /// ref と hyp の alignment を、1 つの file で開ける HTML の文字列にして返す。
 #[pyfunction]
-#[pyo3(signature = (reference, hypothesis, *, metric, normalizer = None, cer_space = "ignore", collar = None, title = None, language = "en"))]
+#[pyo3(signature = (reference, hypothesis, *, metric, normalizer = None, cer_space = "ignore", collar = None, title = None, language = "en", der_collar_width = 0.0, der_overlap = "include", uem = None))]
 #[pyo3(name = "report")]
 #[allow(
     clippy::too_many_arguments,
@@ -337,12 +344,22 @@ fn report_html(
     collar: Option<f64>,
     title: Option<&str>,
     language: &str,
+    der_collar_width: f64,
+    der_overlap: &str,
+    uem: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<String> {
     let language: Language = language.parse().map_err(to_py_err)?;
+    let der = build_der(py, der_collar_width, der_overlap, uem)?;
     let report = align_report(
         py, reference, hypothesis, metric, normalizer, cer_space, collar,
     )?;
-    Ok(py.detach(|| html::render(&report, title, language)))
+    let options = html::Options {
+        title,
+        language,
+        der: Some(&der),
+    };
+    py.detach(|| html::render(&report, options))
+        .map_err(to_py_err)
 }
 
 /// `align` と `report` の共通部分。入力を読み、alignment を求める。読み込みの警告は先頭に入れる。

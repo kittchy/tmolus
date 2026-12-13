@@ -53,3 +53,24 @@ def test_report_language() -> None:
     assert embedded(tmolus.report(REF, HYP, metric="cpcer", language="ja"))["language"] == "ja"
     with pytest.raises(tmolus.ConfigError):
         tmolus.report(REF, HYP, metric="cpcer", language="fr")  # type: ignore[arg-type]
+
+
+def test_report_der_timeline() -> None:
+    session = embedded(tmolus.report(REF, HYP, metric="cpcer"))["sessions"][0]
+    assert session["der"]["assignment"] == {"A": "x", "B": "y"}
+    assert session["der"]["score"]["rate"] == 0.0
+    data = embedded(
+        tmolus.report(REF, HYP, metric="cpcer", der_collar_width=1.0, uem={"mtg-001": [(0.0, 4.0)]})
+    )
+    assert "uem=given" in data["der"]["signature"]
+    kinds = {r["kind"] for r in data["sessions"][0]["der"]["regions"]}
+    assert kinds == {"excluded"}
+    with pytest.raises(tmolus.ConfigError):
+        tmolus.report(REF, HYP, metric="cpcer", der_overlap="all")  # type: ignore[arg-type]
+
+
+def test_report_without_times_has_no_timeline() -> None:
+    ref = [{"session_id": "m", "words": "はい"}]
+    data = embedded(tmolus.report(ref, ref, metric="cer"))
+    assert data["der"] is None
+    assert data["sessions"][0]["der"] is None
