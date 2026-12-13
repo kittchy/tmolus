@@ -70,6 +70,11 @@ pub enum Warning {
         /// 飛ばした行数
         count: usize,
     },
+    /// session が 2 つ未満なので、信頼区間を求めなかった
+    TooFewSessions {
+        /// session の数
+        sessions: usize,
+    },
 }
 
 impl fmt::Display for Side {
@@ -127,6 +132,10 @@ impl fmt::Display for Warning {
             Self::SkippedRttmLines { file, count } => write!(
                 f,
                 "{file}: skipped {count} RTTM line(s) whose type is not SPEAKER"
+            ),
+            Self::TooFewSessions { sessions } => write!(
+                f,
+                "confidence interval needs at least 2 sessions, got {sessions}; not computed"
             ),
         }
     }

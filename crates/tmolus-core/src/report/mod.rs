@@ -8,6 +8,7 @@ use serde_json::{Map, Value};
 
 use crate::align::{AlignedOp, AlignedToken, SessionAlignment};
 use crate::assign::Assignment;
+use crate::bootstrap::{Bootstrap, ConfidenceInterval};
 use crate::io::validate::{self, Side, Warning};
 use crate::metric::{DerScore, Metric, SessionContext, SessionScore};
 use crate::model::{Counts, Segment, Time};
@@ -23,7 +24,7 @@ pub enum Total {
 }
 
 /// 1 つの指標の結果。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct MetricReport {
     /// 指標の名前
     pub name: String,
@@ -33,10 +34,12 @@ pub struct MetricReport {
     pub total: Total,
     /// session ごとの結果。session の id の順
     pub sessions: Vec<(String, SessionScore)>,
+    /// 全体の誤り率の信頼区間。[`Report::bootstrap`] を呼んだときだけ持つ
+    pub interval: Option<ConfidenceInterval>,
 }
 
 /// [`evaluate`] の結果。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Report {
     /// 指標ごとの結果。渡した指標の順
     pub metrics: Vec<MetricReport>,
@@ -99,12 +102,32 @@ pub fn evaluate(
             signature: metric.signature_for(reference, hypothesis),
             total: total(per_session.iter().map(|(_, s)| s)),
             sessions: per_session,
+            interval: None,
         });
     }
     Ok(Report {
         metrics: reports,
         warnings,
     })
+}
+
+impl Report {
+    /// 指標ごとに、全体の誤り率の信頼区間を session の bootstrap で求めて `interval` に入れる。
+    /// session が 1 つしかないときは区間を `None` にし、[`Warning::TooFewSessions`] を足す。
+    pub fn bootstrap(&mut self, bootstrap: &Bootstrap) {
+        let mut sessions = 0;
+        for m in &mut self.metrics {
+            sessions = m.sessions.len();
+            let scores: Vec<SessionScore> = m.sessions.iter().map(|(_, s)| s.clone()).collect();
+            m.interval = Some(ConfidenceInterval {
+                bootstrap: *bootstrap,
+                interval: bootstrap.interval(&scores),
+            });
+        }
+        if sessions < 2 {
+            self.warnings.push(Warning::TooFewSessions { sessions });
+        }
+    }
 }
 
 /// [`align`] の結果。
@@ -214,7 +237,9 @@ fn warning_session(w: &Warning) -> Option<&str> {
         | Warning::SegmentOverlap { session_id, .. }
         | Warning::UemSessionNotInRef { session_id }
         | Warning::MissingUemSession { session_id } => Some(session_id),
-        Warning::StmLabelLines { .. } | Warning::SkippedRttmLines { .. } => None,
+        Warning::StmLabelLines { .. }
+        | Warning::SkippedRttmLines { .. }
+        | Warning::TooFewSessions { .. } => None,
     }
 }
 
@@ -262,6 +287,18 @@ pub fn total_json(total: &Total) -> Map<String, Value> {
         Total::Text(c) => counts_json(c),
         Total::Der(d) => der_json(d),
     }
+}
+
+/// 信頼区間を JSON の object にする。`low`・`high`（求められなかったときは `null`）、
+/// `confidence`、`resamples`、`seed` の key を持つ。CLI と Python の結果で同じ形にするために共有する。
+pub fn interval_json(ci: &ConfidenceInterval) -> Map<String, Value> {
+    let mut map = Map::new();
+    map.insert("low".into(), ci.interval.map(|i| i.low).into());
+    map.insert("high".into(), ci.interval.map(|i| i.high).into());
+    map.insert("confidence".into(), ci.bootstrap.confidence().into());
+    map.insert("resamples".into(), ci.bootstrap.resamples().into());
+    map.insert("seed".into(), ci.bootstrap.seed().into());
+    map
 }
 
 /// 話者の対応を JSON の object にする。`assignment`（ref の話者 → hyp の話者）、
@@ -486,6 +523,33 @@ mod tests {
         assert_eq!(ids, ["a", "b"]);
         assert_eq!(counts(&m.sessions[0].1).rate(), Some(1.0));
         assert!(report.warnings.is_empty());
+    }
+
+    #[test]
+    fn bootstrap_fills_interval_per_metric() {
+        let reference = [seg("a", "x"), seg("b", "1 2 3")];
+        let hypothesis = [seg("a", "y"), seg("b", "1 2 3")];
+        let wer = ErrorRate::wer(Normalizer::NONE);
+        let mut report = evaluate(&reference, &hypothesis, &[&wer]).unwrap();
+        assert_eq!(report.metrics[0].interval, None);
+        let b = Bootstrap::new(100, 0.9, 1).unwrap();
+        report.bootstrap(&b);
+        let ci = report.metrics[0].interval.unwrap();
+        assert_eq!(ci.bootstrap, b);
+        assert!(ci.interval.is_some());
+        assert!(report.warnings.is_empty());
+        assert_eq!(
+            Value::Object(interval_json(&ConfidenceInterval {
+                bootstrap: b,
+                interval: None
+            })),
+            serde_json::json!({"low": null, "high": null, "confidence": 0.9, "resamples": 100, "seed": 1})
+        );
+
+        let mut one = evaluate(&reference[..1], &hypothesis[..1], &[&wer]).unwrap();
+        one.bootstrap(&b);
+        assert_eq!(one.metrics[0].interval.unwrap().interval, None);
+        assert_eq!(one.warnings, [Warning::TooFewSessions { sessions: 1 }]);
     }
 
     #[test]

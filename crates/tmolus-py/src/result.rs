@@ -5,10 +5,12 @@ use std::fmt::Write as _;
 use pyo3::exceptions::{PyIndexError, PyKeyError};
 use pyo3::prelude::*;
 use serde_json::{Map, Value, json};
+use tmolus::bootstrap::{Bootstrap, Interval};
 use tmolus::metric::DerScore as CoreDerScore;
 use tmolus::model::Counts;
 use tmolus::report::{
-    AlignReport, MetricReport, Report, Total, alignment_json, session_score_json, total_json,
+    AlignReport, MetricReport, Report, Total, alignment_json, interval_json, session_score_json,
+    total_json,
 };
 
 use crate::TmolusError;
@@ -21,6 +23,7 @@ pub struct Score {
     counts: Counts,
     #[pyo3(get)]
     signature: String,
+    interval: Option<Interval>,
 }
 
 impl Score {
@@ -30,6 +33,7 @@ impl Score {
             Total::Text(counts) => Ok(Self {
                 counts,
                 signature: m.signature.clone(),
+                interval: interval(m),
             }),
             Total::Der(_) => Err(TmolusError::new_err(format!(
                 "metric `{}` is not supported in Python yet",
@@ -77,6 +81,12 @@ impl Score {
         self.counts.ins
     }
 
+    /// 誤り率の信頼区間 `(low, high)`。`bootstrap` を渡さなかったとき、求められなかったときは `None`
+    #[getter]
+    fn interval(&self) -> Option<(f64, f64)> {
+        self.interval.map(|i| (i.low, i.high))
+    }
+
     fn __repr__(&self) -> String {
         let rate = self
             .counts
@@ -100,6 +110,7 @@ pub struct DerScore {
     der: CoreDerScore,
     #[pyo3(get)]
     signature: String,
+    interval: Option<Interval>,
 }
 
 #[pymethods]
@@ -134,6 +145,12 @@ impl DerScore {
         self.der.total.as_secs_f64()
     }
 
+    /// 誤り率の信頼区間 `(low, high)`。`bootstrap` を渡さなかったとき、求められなかったときは `None`
+    #[getter]
+    fn interval(&self) -> Option<(f64, f64)> {
+        self.interval.map(|i| (i.low, i.high))
+    }
+
     fn __repr__(&self) -> String {
         let rate = self
             .der
@@ -147,6 +164,11 @@ impl DerScore {
             self.total()
         )
     }
+}
+
+/// 指標の結果が持つ信頼区間。
+fn interval(m: &MetricReport) -> Option<Interval> {
+    m.interval.and_then(|ci| ci.interval)
 }
 
 /// 1 つの指標の全体の結果。text の指標は [`Score`]、DER は [`DerScore`]。
@@ -163,6 +185,8 @@ pub struct EvalResult {
     scores: Vec<(String, MetricScore)>,
     /// `to_dict` と `to_json` が返す中身
     value: Value,
+    /// 信頼区間を求めたときの設定
+    bootstrap: Option<Bootstrap>,
 }
 
 impl EvalResult {
@@ -176,14 +200,19 @@ impl EvalResult {
                 Total::Text(counts) => MetricScore::Text(Score {
                     counts,
                     signature: m.signature.clone(),
+                    interval: interval(m),
                 }),
                 Total::Der(der) => MetricScore::Der(DerScore {
                     der,
                     signature: m.signature.clone(),
+                    interval: interval(m),
                 }),
             };
             let mut total = total_json(&m.total);
             total.insert("signature".into(), m.signature.clone().into());
+            if let Some(ci) = &m.interval {
+                total.insert("interval".into(), Value::Object(interval_json(ci)));
+            }
             metrics.insert(m.name.clone(), Value::Object(total));
             scores.push((m.name.clone(), score));
             // 指標はどれも ref の全 session を同じ順で返すので、番号で行をそろえる
@@ -199,6 +228,10 @@ impl EvalResult {
         let warnings: Vec<String> = report.warnings.iter().map(ToString::to_string).collect();
         Ok(Self {
             scores,
+            bootstrap: report
+                .metrics
+                .iter()
+                .find_map(|m| m.interval.map(|ci| ci.bootstrap)),
             value: json!({
                 "metrics": metrics,
                 "sessions": sessions,
@@ -208,9 +241,20 @@ impl EvalResult {
     }
 
     /// 全体の結果の表。text の指標と DER は列が違うので、表を分ける。
+    /// 信頼区間を求めたときは、rate の次に区間の列を置き、最後に求め方の 1 行を足す。
     fn table(&self) -> String {
         let rate =
             |r: Option<f64>| r.map_or_else(|| "-".to_owned(), |r| format!("{:.2}%", r * 100.0));
+        let ci = |i: Option<Interval>| -> String {
+            if self.bootstrap.is_none() {
+                return String::new();
+            }
+            let cell = i.map_or_else(
+                || "-".to_owned(),
+                |i| format!("[{:.2}%, {:.2}%]", i.low * 100.0, i.high * 100.0),
+            );
+            format!(" {cell:>18}")
+        };
         let mut text = String::new();
         let mut der = String::new();
         let mut signatures = String::new();
@@ -220,8 +264,9 @@ impl EvalResult {
                     let c = &s.counts;
                     let _ = writeln!(
                         text,
-                        "{name:<8} {:>8} {:>8} {:>8} {:>6} {:>6} {:>6}",
+                        "{name:<8} {:>8}{} {:>8} {:>8} {:>6} {:>6} {:>6}",
                         rate(c.rate()),
+                        ci(s.interval),
                         c.errors(),
                         c.n,
                         c.sub,
@@ -233,8 +278,9 @@ impl EvalResult {
                 MetricScore::Der(s) => {
                     let _ = writeln!(
                         der,
-                        "{name:<8} {:>8} {:>9.2} {:>9.2} {:>9.2} {:>9.2}",
+                        "{name:<8} {:>8}{} {:>9.2} {:>9.2} {:>9.2} {:>9.2}",
                         rate(s.der.rate()),
+                        ci(s.interval),
                         s.miss(),
                         s.false_alarm(),
                         s.confusion(),
@@ -244,12 +290,20 @@ impl EvalResult {
                 }
             }
         }
+        let ci_header = if self.bootstrap.is_some() {
+            format!(" {:>18}", "ci")
+        } else {
+            String::new()
+        };
+        if let Some(b) = &self.bootstrap {
+            let _ = writeln!(signatures, "ci: {b}");
+        }
         let mut out = String::new();
         if !text.is_empty() {
             let _ = writeln!(
                 out,
-                "{:<8} {:>8} {:>8} {:>8} {:>6} {:>6} {:>6}",
-                "metric", "rate", "errors", "n", "sub", "del", "ins"
+                "{:<8} {:>8}{} {:>8} {:>8} {:>6} {:>6} {:>6}",
+                "metric", "rate", ci_header, "errors", "n", "sub", "del", "ins"
             );
             out += &text;
         }
@@ -259,8 +313,8 @@ impl EvalResult {
             }
             let _ = writeln!(
                 out,
-                "{:<8} {:>8} {:>9} {:>9} {:>9} {:>9}",
-                "metric", "rate", "miss", "fa", "confusion", "total"
+                "{:<8} {:>8}{} {:>9} {:>9} {:>9} {:>9}",
+                "metric", "rate", ci_header, "miss", "fa", "confusion", "total"
             );
             out += &der;
         }

@@ -637,3 +637,83 @@ fn rttm_is_scored_with_der_and_warns_skipped_lines() {
     );
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn bootstrap_adds_interval_and_is_reproducible() {
+    let args = ["--metrics", "wer", "--bootstrap", "200", "--format", "json"];
+    let first = stdout(&score(&args));
+    assert_eq!(first, stdout(&score(&args)));
+    let value: serde_json::Value = serde_json::from_str(&first).unwrap();
+    let interval = &value["metrics"][0]["interval"];
+    assert_eq!(interval["resamples"], 200);
+    assert_eq!(interval["seed"], 12345);
+    assert_eq!(interval["confidence"], 0.95);
+    let (low, high) = (
+        interval["low"].as_f64().unwrap(),
+        interval["high"].as_f64().unwrap(),
+    );
+    assert!(low <= 4.0 / 7.0 && 4.0 / 7.0 <= high, "{interval}");
+
+    let table = stdout(&score(&["--metrics", "wer", "--bootstrap", "200"]));
+    assert!(table.lines().next().unwrap().contains("ci"), "{table}");
+    assert!(
+        table.contains(
+            "ci: percentile bootstrap over sessions, confidence=0.95, resamples=200, seed=12345"
+        ),
+        "{table}"
+    );
+}
+
+#[test]
+fn bootstrap_without_flag_leaves_output_unchanged() {
+    let output = score(&["--metrics", "wer,cer"]);
+    assert_eq!(stdout(&output), expected("score_table.txt"));
+}
+
+#[test]
+fn bootstrap_with_one_session_warns() {
+    let dir = temp_dir("bootstrap-one");
+    let reference = dir.join("ref.jsonl");
+    let hypothesis = dir.join("hyp.jsonl");
+    fs::write(&reference, r#"{"session_id": "s", "words": "a b"}"#).unwrap();
+    fs::write(&hypothesis, r#"{"session_id": "s", "words": "a c"}"#).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_tmolus"))
+        .args([
+            "score",
+            "--metrics",
+            "wer",
+            "--bootstrap",
+            "100",
+            "--format",
+            "json",
+        ])
+        .arg(&reference)
+        .arg(&hypothesis)
+        .output()
+        .unwrap();
+    let value: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+    assert_eq!(
+        value["metrics"][0]["interval"]["low"],
+        serde_json::Value::Null
+    );
+    assert!(
+        value["warnings"][0]
+            .as_str()
+            .unwrap()
+            .contains("at least 2 sessions"),
+        "{value}"
+    );
+}
+
+#[test]
+fn bootstrap_argument_errors_exit_with_2() {
+    for args in [
+        &["--metrics", "wer", "--seed", "1"][..],
+        &["--metrics", "wer", "--confidence", "0.9"],
+        &["--metrics", "wer", "--bootstrap", "0"],
+        &["--metrics", "wer", "--bootstrap", "10", "--confidence", "1"],
+    ] {
+        let output = score(args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+    }
+}

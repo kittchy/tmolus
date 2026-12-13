@@ -307,3 +307,62 @@ def test_cp_metrics_assign_speakers() -> None:
 def test_cp_metrics_require_speaker() -> None:
     with pytest.raises(tmolus.MissingKeyError, match="speaker"):
         tmolus.evaluate({"u": "a"}, {"u": "a"}, metrics=["cpwer"])
+
+
+BOOT_REF = {"u1": "a b c d", "u2": "a b", "u3": "a b c", "u4": "a"}
+BOOT_HYP = {"u1": "a b c x", "u2": "a", "u3": "a b c", "u4": "b"}
+
+
+def test_bootstrap_interval_is_reproducible() -> None:
+    first = tmolus.evaluate(BOOT_REF, BOOT_HYP, metrics=["wer"], bootstrap=500, seed=3)
+    again = tmolus.evaluate(BOOT_REF, BOOT_HYP, metrics=["wer"], bootstrap=500, seed=3)
+    low, high = first["wer"].interval
+    assert (low, high) == again["wer"].interval
+    assert low <= first["wer"].rate <= high
+    interval = first.to_dict()["metrics"]["wer"]["interval"]
+    assert interval == {
+        "low": low,
+        "high": high,
+        "confidence": 0.95,
+        "resamples": 500,
+        "seed": 3,
+    }
+    assert "ci: percentile bootstrap" in str(first)
+
+
+def test_bootstrap_is_off_by_default() -> None:
+    result = tmolus.evaluate(BOOT_REF, BOOT_HYP, metrics=["wer"])
+    assert result["wer"].interval is None
+    assert "interval" not in result.to_dict()["metrics"]["wer"]
+    assert "ci" not in str(result)
+
+
+def test_bootstrap_with_one_session_warns() -> None:
+    result = tmolus.evaluate({"u": "a b"}, {"u": "a"}, metrics=["wer"], bootstrap=100)
+    assert result["wer"].interval is None
+    assert result.to_dict()["metrics"]["wer"]["interval"]["low"] is None
+    assert any("at least 2 sessions" in w for w in result.warnings)
+
+
+def test_bootstrap_equal_rates_give_zero_width() -> None:
+    result = tmolus.evaluate(
+        {"u1": "a b", "u2": "a b c d"},
+        {"u1": "a x", "u2": "a b y z"},
+        metrics=["wer"],
+        bootstrap=100,
+    )
+    assert result["wer"].interval == (0.5, 0.5)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"seed": 1},
+        {"confidence": 0.9},
+        {"bootstrap": 10, "confidence": 1.0},
+        {"bootstrap": 0},
+    ],
+)
+def test_bootstrap_argument_errors(kwargs: dict) -> None:
+    with pytest.raises(tmolus.ConfigError):
+        tmolus.evaluate(BOOT_REF, BOOT_HYP, metrics=["wer"], **kwargs)

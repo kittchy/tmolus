@@ -62,6 +62,12 @@ class Score:
     @property
     def insertions(self) -> int: ...
     @property
+    def interval(self) -> tuple[float, float] | None:
+        """誤り率の信頼区間 `(low, high)`。
+
+        `bootstrap` を渡さなかったとき、session が 1 つのときは `None`。
+        """
+    @property
     def signature(self) -> str:
         """結果に影響する設定を表す 1 行。"""
 
@@ -84,6 +90,12 @@ class DerScore:
     @property
     def total(self) -> float:
         """ref の発話時間の合計。秒で、同時に話す人数ぶんを足す。"""
+    @property
+    def interval(self) -> tuple[float, float] | None:
+        """誤り率の信頼区間 `(low, high)`。
+
+        `bootstrap` を渡さなかったとき、session が 1 つのときは `None`。
+        """
     @property
     def signature(self) -> str:
         """結果に影響する設定を表す 1 行。"""
@@ -122,6 +134,9 @@ def evaluate(
     der_collar_width: float = 0.0,
     der_overlap: _DerOverlap = "include",
     uem: _Uem | None = None,
+    bootstrap: int | None = None,
+    confidence: float | None = None,
+    seed: int | None = None,
 ) -> Result:
     """ref と hyp を、選んだ指標で全体と session ごとに採点する。
 
@@ -141,6 +156,12 @@ def evaluate(
     `{"ES2004a": [(0.0, 600.0), (620.0, 1049.72)]}` のような dict を渡せる。UEM が無いとき、
     または UEM に無い session は、ref と hyp の発話がある範囲の全体を採点する。
     `uem` は DER を選んだときだけ渡せる。
+
+    `bootstrap` に回数 (例: 1000) を渡すと、session を重複ありで選び直して全体の誤り率の
+    信頼区間を percentile 法で求め、`Score.interval` と `to_dict()` の `metrics` の
+    `interval` に入れる。`confidence` は信頼水準 (既定 0.95)、`seed` は乱数の種 (既定 12345) で、
+    同じ種なら同じ区間になる。どちらも `bootstrap` を渡したときだけ指定できる。
+    session が 1 つのときは区間を求めず、`warnings` に知らせる。
 
     Raises:
         FormatError: 入力が読めない、形式が正しくない、または検証に通らない。
