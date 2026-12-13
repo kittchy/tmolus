@@ -1,12 +1,23 @@
 //! DER（話者分離の誤り率）。miss、false alarm、confusion を「話者 × 時間」で数える。
 
 use super::{DerScore, Metric, Requirements, SessionContext, SessionScore};
-use crate::assign::hungarian;
+use crate::assign::{Assignment, hungarian};
 use crate::io::validate::Warning;
 use crate::model::{Segment, Span, Time};
-use crate::timeline::{self, Exclusion};
+use crate::timeline::{self, Exclusion, Region};
 use crate::uem::Uem;
 use crate::{Error, Result};
+
+/// [`Der::timeline`] の結果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DerTimeline {
+    /// session の DER
+    pub score: DerScore,
+    /// 話者の対応。重なった時間の合計が最大になる 1 対 1 の対応
+    pub assignment: Assignment,
+    /// miss・false alarm・confusion と、採点から外した時間の区間（[`timeline::error_regions`]）
+    pub regions: Vec<Region>,
+}
 
 /// ref で発話が重なる時間の扱い。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -92,6 +103,96 @@ impl Der {
     pub const fn collar_half(&self) -> Time {
         Time::from_micros(self.collar_width.as_micros() / 2)
     }
+
+    /// 1 session の DER と、話者の対応と、誤りが起きた時間の区間を求める。HTML レポートの timeline に使う。
+    ///
+    /// # Errors
+    ///
+    /// 話者か時刻の無い segment があれば [`Error::MissingKey`]、終わりが始まりより前の発話があれば
+    /// [`Error::Format`] を返す。
+    pub fn timeline(&self, ctx: &SessionContext<'_>) -> Result<DerTimeline> {
+        let (score, pairs) = self.evaluate(ctx)?;
+        let reference = spans(ctx.reference, self.name())?;
+        let hypothesis = spans(ctx.hypothesis, self.name())?;
+        let pair_names: Vec<(&str, &str)> = pairs
+            .iter()
+            .map(|(r, h)| (r.as_str(), h.as_str()))
+            .collect();
+        let regions =
+            timeline::error_regions(&reference, &hypothesis, self.exclusion(ctx), &pair_names)?;
+        let unmatched = |names: &[(&str, Span)], matched: &dyn Fn(&str) -> bool| {
+            let mut list: Vec<String> = names
+                .iter()
+                .map(|&(n, _)| n)
+                .filter(|n| !matched(n))
+                .map(str::to_owned)
+                .collect();
+            list.sort();
+            list.dedup();
+            list
+        };
+        let unmatched_ref = unmatched(&reference, &|n| pairs.iter().any(|(r, _)| r == n));
+        let unmatched_hyp = unmatched(&hypothesis, &|n| pairs.iter().any(|(_, h)| h == n));
+        Ok(DerTimeline {
+            score,
+            assignment: Assignment {
+                pairs,
+                unmatched_ref,
+                unmatched_hyp,
+            },
+            regions,
+        })
+    }
+
+    fn exclusion<'a>(&'a self, ctx: &SessionContext<'_>) -> Exclusion<'a> {
+        Exclusion {
+            collar_half: self.collar_half(),
+            skip_overlap: self.overlap == DerOverlap::Exclude,
+            uem: self.uem.as_ref().and_then(|u| u.get(ctx.session_id)),
+        }
+    }
+
+    /// DER と、話者の対応（ref の話者, hyp の話者）の組を求める。
+    fn evaluate(&self, ctx: &SessionContext<'_>) -> Result<(DerScore, Vec<(String, String)>)> {
+        let reference = spans(ctx.reference, self.name())?;
+        let hypothesis = spans(ctx.hypothesis, self.name())?;
+        let o = timeline::class_overlap(&reference, &hypothesis, self.exclusion(ctx))?;
+
+        // 重なった時間の合計を最大にしたいので、符号を変えて最小化する
+        let cost: Vec<Vec<f64>> = o
+            .overlap
+            .iter()
+            .map(|row| row.iter().map(|t| -(t.as_micros() as f64)).collect())
+            .collect();
+        let matching = hungarian::solve(
+            &cost,
+            &vec![0.0; o.reference.len()],
+            &vec![0.0; o.hypothesis.len()],
+        )?;
+        let mut matched = 0_i64;
+        let mut pairs = Vec::with_capacity(matching.pairs.len());
+        for &(r, h) in &matching.pairs {
+            let out_of_range = || Error::Config("speaker pair is out of range".into());
+            let t = o
+                .common
+                .get(r)
+                .and_then(|row| row.get(h))
+                .ok_or_else(out_of_range)?;
+            matched = matched.saturating_add(t.as_micros());
+            let names = o.reference.get(r).zip(o.hypothesis.get(h));
+            let (rn, hn) = names.ok_or_else(out_of_range)?;
+            pairs.push((rn.clone(), hn.clone()));
+        }
+        // 各時点の confusion は min(R, H) − C。C の積分は対応した組の common の合計に等しい
+        let confusion = o.paired.as_micros().saturating_sub(matched);
+        let score = DerScore {
+            miss: o.miss,
+            false_alarm: o.false_alarm,
+            confusion: Time::from_micros(confusion),
+            total: o.reference_time,
+        };
+        Ok((score, pairs))
+    }
 }
 
 impl Metric for Der {
@@ -123,43 +224,8 @@ impl Metric for Der {
     }
 
     fn score(&self, ctx: &SessionContext<'_>) -> Result<SessionScore> {
-        let reference = spans(ctx.reference, self.name())?;
-        let hypothesis = spans(ctx.hypothesis, self.name())?;
-        let exclusion = Exclusion {
-            collar_half: self.collar_half(),
-            skip_overlap: self.overlap == DerOverlap::Exclude,
-            uem: self.uem.as_ref().and_then(|u| u.get(ctx.session_id)),
-        };
-        let o = timeline::class_overlap(&reference, &hypothesis, exclusion)?;
-
-        // 重なった時間の合計を最大にしたいので、符号を変えて最小化する
-        let cost: Vec<Vec<f64>> = o
-            .overlap
-            .iter()
-            .map(|row| row.iter().map(|t| -(t.as_micros() as f64)).collect())
-            .collect();
-        let matching = hungarian::solve(
-            &cost,
-            &vec![0.0; o.reference.len()],
-            &vec![0.0; o.hypothesis.len()],
-        )?;
-        let mut matched = 0_i64;
-        for &(r, h) in &matching.pairs {
-            let t = o
-                .common
-                .get(r)
-                .and_then(|row| row.get(h))
-                .ok_or_else(|| Error::Config("speaker pair is out of range".into()))?;
-            matched = matched.saturating_add(t.as_micros());
-        }
-        // 各時点の confusion は min(R, H) − C。C の積分は対応した組の common の合計に等しい
-        let confusion = o.paired.as_micros().saturating_sub(matched);
-        Ok(SessionScore::Der(DerScore {
-            miss: o.miss,
-            false_alarm: o.false_alarm,
-            confusion: Time::from_micros(confusion),
-            total: o.reference_time,
-        }))
+        let (score, _) = self.evaluate(ctx)?;
+        Ok(SessionScore::Der(score))
     }
 
     fn session_warnings(&self, session_ids: &[&str]) -> Vec<Warning> {
@@ -250,6 +316,40 @@ mod tests {
             vec![seg("A", 0.0, 10.0), seg("B", 10.0, 20.0)],
             vec![seg("X", 0.0, 12.0), seg("Y", 12.0, 18.0)],
         )
+    }
+
+    #[test]
+    fn timeline_matches_score_and_assignment() {
+        let (r, h) = dd_example();
+        let der = Der::new(0.0, DerOverlap::Include).unwrap();
+        let ctx = SessionContext {
+            session_id: "s",
+            reference: &r,
+            hypothesis: &h,
+        };
+        let t = der.timeline(&ctx).unwrap();
+        assert_eq!(t.score, score(der.clone(), &r, &h));
+        assert_eq!(
+            t.assignment.pairs,
+            [
+                ("A".to_owned(), "X".to_owned()),
+                ("B".to_owned(), "Y".to_owned())
+            ]
+        );
+        assert!(t.assignment.unmatched_ref.is_empty());
+        // 区間の時間の合計は、miss・confusion の時間に等しい
+        let sum = |kind| {
+            t.regions
+                .iter()
+                .filter(|x| x.kind == kind)
+                .map(|x| (x.span.end.as_micros() - x.span.start.as_micros()) * i64::from(x.count))
+                .sum::<i64>()
+        };
+        assert_eq!(sum(timeline::RegionKind::Miss), t.score.miss.as_micros());
+        assert_eq!(
+            sum(timeline::RegionKind::Confusion),
+            t.score.confusion.as_micros()
+        );
     }
 
     #[test]
