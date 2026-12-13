@@ -49,7 +49,7 @@ tmolus puts these into one package.
 | tcpWER, tcpCER | Same as cp, but tokens can match only if their times overlap | `words`, `speaker`, times |
 | DER | Diarization errors (miss, false alarm, confusion) in seconds | `speaker`, times |
 
-Inputs can be SegLST, JSONL, STM, RTTM, CTM or Lhotse manifests. Any rate can come with a bootstrap confidence interval, and `compare` tells whether two models differ by more than chance. `report` writes the errors and a per-speaker timeline with DER bands into a single HTML file.
+Inputs can be SegLST, JSONL, STM, RTTM, CTM or Lhotse manifests. Any rate can come with a bootstrap confidence interval, and `compare` tells whether two models differ by more than chance. `report` writes the errors and a per-speaker timeline with DER bands into a single HTML file, and with `--embed-audio errors` it embeds the audio of the errors so the file plays on its own.
 
 ## Install
 
@@ -79,7 +79,7 @@ result = tmolus.evaluate(
     metrics=["cer", "cpcer"],
 )
 print(result["cpcer"].rate)  # 0.3114754098360656
-print(result["cpcer"].signature)  # cpCER | tok=char | norm=none | tmolus 0.2.0
+print(result["cpcer"].signature)  # cpCER | tok=char | norm=none | tmolus 0.3.0
 ```
 
 ```console
@@ -88,8 +88,8 @@ metric    rate  errors   n  sub  del  ins
 cer      8.20%       5  61    2    2    1
 cpcer   31.15%      19  61    2    9    8
 
-cer    CER | tok=char | norm=none | tmolus 0.2.0
-cpcer  cpCER | tok=char | norm=none | tmolus 0.2.0
+cer    CER | tok=char | norm=none | tmolus 0.3.0
+cpcer  cpCER | tok=char | norm=none | tmolus 0.3.0
 ```
 
 ## Speed

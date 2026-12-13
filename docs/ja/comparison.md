@@ -2,7 +2,7 @@
 
 同じ入力でも、ツールによって数え方が違います。下の表は、各ツールの公式の source と文書を読んで確かめた違いです。
 
-| | tmolus 0.2.0 | jiwer 4.0.0 | MeetEval 0.4.3 | ESPnet（v.202612 の `asr.sh`） |
+| | tmolus 0.3.0 | jiwer 4.0.0 | MeetEval 0.4.3 | ESPnet（v.202612 の `asr.sh`） |
 | --- | --- | --- | --- | --- |
 | 指標 | WER、CER、cpWER、cpCER、tcpWER、tcpCER、DER | WER、CER（MER、WIL、WIP も） | WER、cpWER、ORC WER、MIMO WER、tcpWER など。CER は無い | WER、CER、TER（BPE の token） |
 | 話者の扱い | cp 系と tcp 系は session ごとに話者を 1 対 1 で対応させる（Hungarian 法） | 扱わない | cp 系は session ごとに話者を 1 対 1 で対応させる（tmolus はこれに合わせている） | 扱わない。複数話者の分離 model では、発話ごとに出力と ref の最良の順列を選ぶ |

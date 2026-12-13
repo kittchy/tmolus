@@ -14,7 +14,7 @@ result = tmolus.evaluate(
     metrics=["cer", "cpcer"],
 )
 print(result["cpcer"].rate)  # 0.3114754098360656（全体の値）
-print(result["cpcer"].signature)  # cpCER | tok=char | norm=none | tmolus 0.2.0
+print(result["cpcer"].signature)  # cpCER | tok=char | norm=none | tmolus 0.3.0
 for s in result.sessions:  # session ごとの内訳
     print(s["session_id"], s["cpcer"]["rate"], s["cpcer"]["assignment"])
 print(result.warnings)  # 採点は続けたが知らせたい事柄（str の list）
@@ -55,8 +55,8 @@ metric    rate  errors   n  sub  del  ins
 cer      8.20%       5  61    2    2    1
 cpcer   31.15%      19  61    2    9    8
 
-cer    CER | tok=char | norm=none | tmolus 0.2.0
-cpcer  cpCER | tok=char | norm=none | tmolus 0.2.0
+cer    CER | tok=char | norm=none | tmolus 0.3.0
+cpcer  cpCER | tok=char | norm=none | tmolus 0.3.0
 ```
 
 `--per-session` で session ごとの行も出ます。`--format json` で JSON になります。
@@ -72,7 +72,7 @@ mtg-002   cpCER 9.4%   (S 1 / D 1 / I 1 / N 32)
  0.0s C  [t→T]hebudgetisready{+.+}
  2.6s D  great[-,-]sendittome
 
-cpCER | tok=char | norm=none | tmolus 0.2.0
+cpCER | tok=char | norm=none | tmolus 0.3.0
 ```
 
 `[a→b]` は置換、`[-a-]` は削除、`{+a+}` は挿入です。`--session` で 1 session だけ、`--format json` で JSON を出します。
@@ -111,8 +111,8 @@ metric    rate  errors   n  sub  del  ins
 cpcer   31.15%      19  61    2    9    8
 tcpcer  31.15%      19  61    2    9    8
 
-cpcer   cpCER | tok=char | norm=none | tmolus 0.2.0
-tcpcer  tcpCER | tok=char | norm=none | collar=5.0s | timing=ref:segment,hyp:segment | tmolus 0.2.0
+cpcer   cpCER | tok=char | norm=none | tmolus 0.3.0
+tcpcer  tcpCER | tok=char | norm=none | collar=5.0s | timing=ref:segment,hyp:segment | tmolus 0.3.0
 ```
 
 token の時刻は MeetEval の既定と同じ方法で推定します。[単語ごとの時刻](formats.md#単語ごとの時刻)を持つ segment では、その値を使います。
@@ -137,7 +137,7 @@ $ tmolus score examples/ref.seglst.json examples/hyp.seglst.json --metrics cpcer
 metric    rate               ci  errors   n  sub  del  ins
 cpcer   31.15%  [9.38%, 55.17%]      19  61    2    9    8
 
-cpcer  cpCER | tok=char | norm=none | tmolus 0.2.0
+cpcer  cpCER | tok=char | norm=none | tmolus 0.3.0
 ci: percentile bootstrap over sessions, confidence=0.95, resamples=1000, seed=12345
 ```
 
@@ -148,7 +148,7 @@ $ tmolus compare examples/ref.seglst.json examples/hyp.seglst.json examples/ref.
 metric   hyp A  hyp B     B - A           ci (B - A)
 cpcer   31.15%  0.00%  -31.15pt  [-55.17pt, -9.38pt]
 
-cpcer  cpCER | tok=char | norm=none | tmolus 0.2.0
+cpcer  cpCER | tok=char | norm=none | tmolus 0.3.0
 ci: paired percentile bootstrap over sessions, confidence=0.95, resamples=1000, seed=12345
 ```
 
