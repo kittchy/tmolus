@@ -4,6 +4,7 @@
 //! 引数の誤り（形式が決まらない、未対応の形式を含む）は、file を読む前に 2 で終了する。
 
 mod align;
+mod compare;
 mod convert;
 mod report;
 mod score;
@@ -28,6 +29,8 @@ struct Cli {
 enum Command {
     /// ref と hyp を採点する。
     Score(score::ScoreArgs),
+    /// 同じ ref で 2 つの hyp を採点し、誤り率の差（B − A）とその信頼区間を出す。
+    Compare(compare::CompareArgs),
     /// ref と hyp の alignment を、誤りの位置が分かる形で出す。
     Align(align::AlignArgs),
     /// 入力 file の形式を変換する。
@@ -40,6 +43,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
         Command::Score(args) => score::run(&args),
+        Command::Compare(args) => compare::run(&args),
         Command::Align(args) => align::run(&args),
         Command::Convert(args) => convert::run(&args).map_err(Into::into),
         Command::Report(args) => report::run(&args),
