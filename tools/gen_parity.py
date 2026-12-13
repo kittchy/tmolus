@@ -13,10 +13,11 @@
 # ///
 """既存ツールの出力を、突き合わせ test の期待値 JSON にする。
 
-使い方: uv run tools/gen_parity.py {jiwer,meeteval-cpwer,pyannote-der,md-eval}
+使い方: uv run tools/gen_parity.py {jiwer,meeteval-cpwer,meeteval-tcpwer,pyannote-der,md-eval}
 """
 
 import argparse
+import decimal
 import hashlib
 import json
 import re
@@ -98,28 +99,105 @@ def gen_meeteval_cpwer(parity_dir: Path) -> None:
     results = []
     for case in cases:
         scores = meeteval.wer.cpwer(parity_dir / case["ref"], parity_dir / case["hyp"])
-        sessions = []
-        for session_id, score in sorted(scores.items()):
-            sessions.append(
-                {
-                    "session_id": session_id,
-                    "n": score.length,
-                    "errors": score.errors,
-                    "substitutions": score.substitutions,
-                    "deletions": score.deletions,
-                    "insertions": score.insertions,
-                    # ref か hyp の片方が None の組は、対応する相手がいない話者
-                    "assignment": sorted(
-                        [r, h] for r, h in score.assignment if r is not None and h is not None
-                    ),
-                    "unmatched_ref": sorted(r for r, h in score.assignment if h is None),
-                    "unmatched_hyp": sorted(h for r, h in score.assignment if r is None),
-                }
-            )
-        results.append({"id": case["id"], "sessions": sessions})
+        results.append({"id": case["id"], "sessions": cp_sessions(scores)})
 
     expected = {"tool": "meeteval", "version": MEETEVAL_VERSION, "cases": results}
     write_expected(case_dir, expected)
+
+
+def gen_meeteval_tcpwer(parity_dir: Path) -> None:
+    """parity_dir/meeteval-tcpwer/cases.json の各 case を MeetEval の tcpWER で採点する。
+
+    結果は expected.json に書く。
+
+    case の ref と hyp は parity_dir からの相対 path の SegLST、collar は秒の文字列。
+    SegLST の file を読むと時刻は Decimal になるので、collar も Decimal で渡す。
+    float で渡すと、境界が接する token の組が丸め誤差で重なる扱いになることがある。
+    単語時刻つきの SegLST は MeetEval 0.4.3 がそのまま扱えないので、1 単語 1 segment に展開する。
+    そのとき ref・hyp とも pseudo word timing を使わず、単語の区間をそのまま使う。
+    正規化はしない。
+    """
+    import meeteval
+    from meeteval.io import SegLST
+
+    check_version("meeteval", MEETEVAL_VERSION)
+    case_dir = parity_dir / "meeteval-tcpwer"
+    cases = read_cases(case_dir)
+
+    results = []
+    for case in cases:
+        raw = [read_seglst(parity_dir / case[side]) for side in ("ref", "hyp")]
+        word_timed = [has_word_timing(segments) for segments in raw]
+        if word_timed[0] != word_timed[1]:
+            raise SystemExit(f"{case['id']}: 単語時刻の有無は ref と hyp で揃えてください")
+        options = {}
+        if word_timed[0]:
+            reference, hypothesis = (expand_words(segments) for segments in raw)
+            options = {"ref_pseudo_word_timing": None, "hyp_pseudo_word_timing": None}
+        else:
+            reference, hypothesis = (SegLST.load(parity_dir / case[s]) for s in ("ref", "hyp"))
+        scores = meeteval.wer.tcpwer(
+            reference, hypothesis, collar=decimal.Decimal(case["collar"]), **options
+        )
+        results.append({"id": case["id"], "sessions": cp_sessions(scores)})
+
+    expected = {"tool": "meeteval", "version": MEETEVAL_VERSION, "cases": results}
+    write_expected(case_dir, expected)
+
+
+def read_seglst(path: Path) -> list[dict]:
+    """SegLST の file を、小数を Decimal にして読む。
+
+    MeetEval 0.4.3 の `SegLST.load` は list の時刻を Decimal にできずに落ちるので、自分で読む。
+    """
+    return json.loads(path.read_text(encoding="utf-8"), parse_float=decimal.Decimal)
+
+
+def has_word_timing(segments: list[dict]) -> bool:
+    """SegLST の segment が、list の words で単語ごとの時刻を持つか。"""
+    return any(isinstance(segment["words"], list) for segment in segments)
+
+
+def expand_words(segments: list[dict]):
+    """単語時刻つきの SegLST を、1 単語 1 segment の MeetEval の SegLST にする。"""
+    from meeteval.io import SegLST
+
+    expanded = []
+    for segment in segments:
+        times = zip(segment["words"], segment["start_time"], segment["end_time"], strict=True)
+        for word, start, end in times:
+            expanded.append(
+                {
+                    **segment,
+                    "words": word,
+                    "start_time": decimal.Decimal(str(start)),
+                    "end_time": decimal.Decimal(str(end)),
+                }
+            )
+    return SegLST(expanded)
+
+
+def cp_sessions(scores: dict) -> list[dict]:
+    """MeetEval の cp 系の結果を、session ごとの件数と話者の対応にする。"""
+    sessions = []
+    for session_id, score in sorted(scores.items()):
+        sessions.append(
+            {
+                "session_id": session_id,
+                "n": score.length,
+                "errors": score.errors,
+                "substitutions": score.substitutions,
+                "deletions": score.deletions,
+                "insertions": score.insertions,
+                # ref か hyp の片方が None の組は、対応する相手がいない話者
+                "assignment": sorted(
+                    [r, h] for r, h in score.assignment if r is not None and h is not None
+                ),
+                "unmatched_ref": sorted(r for r, h in score.assignment if h is None),
+                "unmatched_hyp": sorted(h for r, h in score.assignment if r is None),
+            }
+        )
+    return sessions
 
 
 def read_rttm(path: Path) -> dict[str, list[tuple[str, float, float]]]:
@@ -312,6 +390,7 @@ def write_expected(case_dir: Path, expected: dict, name: str = "expected.json") 
 GENERATORS = {
     "jiwer": gen_jiwer,
     "meeteval-cpwer": gen_meeteval_cpwer,
+    "meeteval-tcpwer": gen_meeteval_tcpwer,
     "pyannote-der": gen_pyannote_der,
     "md-eval": gen_md_eval,
 }
