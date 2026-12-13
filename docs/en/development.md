@@ -21,6 +21,7 @@ tmolus/
 ├── tests/python/      # Python tests
 ├── tests/parity/      # data for checking against other tools
 ├── examples/          # inputs for the README examples
+├── website/           # documentation site (Astro Starlight)
 └── docs/              # user docs (en/, ja/), PRD and DD
 ```
 
@@ -52,6 +53,18 @@ $ uv run --no-sync ruff format --check
 ## Documentation
 
 User docs exist in English (`docs/en/`) and Japanese (`docs/ja/`), as do `README.md` and `README.ja.md`. When you change one language, change the other in the same PR.
+
+## Documentation site
+
+`website/` builds an Astro Starlight site from `docs/en/` and `docs/ja/`. Merging into main publishes it to GitHub Pages. To preview it locally, run the following with Node.js 22.
+
+```console
+$ cd website
+$ npm ci
+$ npm run dev
+```
+
+The home pages are `website/src/content/docs/index.mdx` (English) and `ja/index.mdx` (Japanese). The other pages are generated from `docs/` on every build, so edit `docs/` instead.
 
 ## Release
 

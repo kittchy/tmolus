@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.astro/
+# scripts/sync-docs.mjs が docs/ から生成する
+src/content/docs/*.md
+src/content/docs/ja/*.md
+src/assets/tmolus-logo-*.png
+public/prd.html
+public/dd.html

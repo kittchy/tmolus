@@ -21,6 +21,7 @@ tmolus/
 ├── tests/python/      # Python の test
 ├── tests/parity/      # 他のツールとの突き合わせの data
 ├── examples/          # README の例の入力
+├── website/           # 文書サイト（Astro Starlight）
 └── docs/              # 利用者向けの文書（en/、ja/）、PRD と DD
 ```
 
@@ -52,6 +53,18 @@ $ uv run --no-sync ruff format --check
 ## 文書
 
 利用者向けの文書は英語（`docs/en/`）と日本語（`docs/ja/`）の両方があります。`README.md` と `README.ja.md` も同じです。片方の言語を変えたら、同じ PR でもう片方も直してください。
+
+## 文書サイト
+
+`website/` は `docs/en/`・`docs/ja/` を読み込んで、Astro Starlight のサイトを作ります。main に入ると GitHub Pages に公開されます。手元で見るときは Node.js 22 で次を実行します。
+
+```console
+$ cd website
+$ npm ci
+$ npm run dev
+```
+
+トップページは `website/src/content/docs/index.mdx`（英語）と `ja/index.mdx`（日本語）です。それ以外のページは `docs/` から build のたびに生成するので、`docs/` を直してください。
 
 ## リリース
 

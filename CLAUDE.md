@@ -17,6 +17,7 @@
 | `python/tmolus` | Python package と型 stub（`_tmolus.pyi`） |
 | `tests/python` | Python の test |
 | `tests/parity` | 他のツールとの突き合わせの data |
+| `website` | 文書サイト（Astro Starlight）。`docs/` を build 時に読み込み、GitHub Pages に公開する |
 | `tools` | 評価データの取得、推論、突き合わせ data の生成の script |
 
 ## 開発コマンドとリリース
