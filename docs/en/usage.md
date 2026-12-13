@@ -23,7 +23,7 @@ tmolus.cer("きょうはいい天気", "きょうはいい天気だ")
 # Score(rate=0.125, errors=1, n=8, substitutions=0, deletions=0, insertions=1)
 ```
 
-- `metrics` in `evaluate` accepts `"wer"`, `"cer"`, `"cpwer"`, `"cpcer"`, `"tcpwer"`, `"tcpcer"` and `"der"`. The tcp metrics need `collar` ([below](#time-constrained-metrics-tcpwer--tcpcer)); DER is described in [DER](der.md).
+- `metrics` in `evaluate` accepts `"wer"`, `"cer"`, `"cpwer"`, `"cpcer"`, `"tcpwer"`, `"tcpcer"`, `"der"` and `"jer"`. The tcp metrics need `collar` ([below](#time-constrained-metrics-tcpwer--tcpcer)); DER and JER are described in [DER and JER](der.md).
 - The overall value (`result["cpcer"]`) is the rate after summing the counts of all sessions.
 - The speaker mapping (ref speaker → hyp speaker) appears only in the per-session breakdown of cp metrics. `unmatched_ref` and `unmatched_hyp` list speakers without a counterpart.
 - `result.to_dict()` returns a `dict` with `{"metrics", "sessions", "warnings"}`, and `result.to_json()` returns the same as JSON.

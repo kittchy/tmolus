@@ -18,7 +18,8 @@ tmolus と数字が一致するもの:
 - **jiwer**: WER と CER（`cer_space="count"`）の件数。[`tests/parity/jiwer/`](../../tests/parity/jiwer) で確かめています。
 - **MeetEval**: cpWER の件数、内訳、話者の対応。[`tests/parity/meeteval-cpwer/`](../../tests/parity/meeteval-cpwer) で、MeetEval の example と AMI の 1 会議を使って確かめています。
 - **MeetEval**: tcpWER の件数、内訳、話者の対応。[`tests/parity/meeteval-tcpwer/`](../../tests/parity/meeteval-tcpwer) で、同じ入力と単語ごとの時刻を持つ入力を使って確かめています。
-- **pyannote.metrics 4.3.0 と md-eval**: DER の miss、false alarm、confusion。[`tests/parity/der/`](../../tests/parity/der) で確かめています。pyannote.metrics とはすべての case で一致します。md-eval とは [DER](der.md) に書いた差が出ない case（AMI ES2004a を含む）だけを比べ、一致しています。
+- **pyannote.metrics 4.3.0 と md-eval**: DER の miss、false alarm、confusion。[`tests/parity/der/`](../../tests/parity/der) で確かめています。pyannote.metrics とはすべての case で一致します。md-eval とは [DER と JER](der.md) に書いた差が出ない case（AMI ES2004a を含む）だけを比べ、一致しています。
+- **pyannote.metrics 4.3.0（JER）**: ref の話者の数と、話者ごとの率の合計。[`tests/parity/der/`](../../tests/parity/der) の同じ case で確かめ、すべて一致します。
 
 一致しない条件と理由は [`tests/parity/README.md` の「分かっている差」](../../tests/parity/README.md#分かっている差) にあります。主なものは次のとおりです。
 

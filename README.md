@@ -17,7 +17,7 @@
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
 [![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 
-WER / CER ・ cpWER / cpCER ・ tcpWER / tcpCER ・ DER
+WER / CER ・ cpWER / cpCER ・ tcpWER / tcpCER ・ DER ・ JER
 
 </div>
 
@@ -48,6 +48,7 @@ tmolus puts these into one package.
 | cpWER, cpCER | Errors after mapping ref speakers to hyp speakers | `words`, `speaker` |
 | tcpWER, tcpCER | Same as cp, but tokens can match only if their times overlap | `words`, `speaker`, times |
 | DER | Diarization errors (miss, false alarm, confusion) in seconds | `speaker`, times |
+| JER | Diarization error per ref speaker (1 − overlap / union), averaged over speakers | `speaker`, times |
 
 Inputs can be SegLST, JSONL, STM, RTTM, CTM or Lhotse manifests. Any rate can come with a bootstrap confidence interval, and `compare` tells whether two models differ by more than chance. `report` writes the errors and a per-speaker timeline with DER bands into a single HTML file.
 
@@ -119,7 +120,7 @@ Every row was checked to give the same values in both tools (error counts and re
 | --- | --- |
 | [Usage](docs/en/usage.md) | Python and CLI (`evaluate`, `align`, `score`, `compare`, `report`, `convert`), input types, tcpWER / tcpCER, confidence intervals and comparing two models |
 | [Scoring settings](docs/en/scoring.md) | Normalization, word splitting, spaces in CER, reading the signature |
-| [DER](docs/en/der.md) | Diarization metric, collar, evaluation regions (UEM) |
+| [DER and JER](docs/en/der.md) | Diarization metrics, collar, evaluation regions (UEM) |
 | [Input](docs/en/formats.md) | Supported formats and fields, per-word timings |
 | [Differences from other tools](docs/en/comparison.md) | How counting differs from jiwer, MeetEval and ESPnet; which tools the numbers match; how speed was measured |
 | [Development](docs/en/development.md) | Architecture, development commands, release steps |

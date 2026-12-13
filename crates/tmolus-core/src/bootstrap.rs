@@ -102,7 +102,7 @@ impl Bootstrap {
         if sessions.len() < 2 {
             return None;
         }
-        let parts: Vec<(u128, u128)> = sessions.iter().map(parts).collect();
+        let parts: Vec<(f64, f64)> = sessions.iter().map(parts).collect();
         let mut rates = Vec::with_capacity(self.resamples as usize);
         self.for_each_resample(parts.len(), |picks| {
             if let Some(rate) = resampled_rate(&parts, picks) {
@@ -132,8 +132,8 @@ impl Bootstrap {
         if a.len() < 2 {
             return Ok(None);
         }
-        let parts_a: Vec<(u128, u128)> = a.iter().map(parts).collect();
-        let parts_b: Vec<(u128, u128)> = b.iter().map(parts).collect();
+        let parts_a: Vec<(f64, f64)> = a.iter().map(parts).collect();
+        let parts_b: Vec<(f64, f64)> = b.iter().map(parts).collect();
         let mut diffs = Vec::with_capacity(self.resamples as usize);
         self.for_each_resample(a.len(), |picks| {
             if let (Some(ra), Some(rb)) = (
@@ -203,25 +203,24 @@ pub struct ConfidenceInterval {
 }
 
 /// 選んだ session の誤りと分母を足して誤り率を返す。分母が 0 なら `None`。
-fn resampled_rate(parts: &[(u128, u128)], picks: &[usize]) -> Option<f64> {
-    let (mut errors, mut total) = (0u128, 0u128);
+fn resampled_rate(parts: &[(f64, f64)], picks: &[usize]) -> Option<f64> {
+    let (mut errors, mut total) = (0.0, 0.0);
     for &i in picks {
         // picks は for_each_resample が 0..parts.len() から選んだ番号だけを持つ
         let (e, t) = parts[i];
         errors += e;
         total += t;
     }
-    (total > 0).then(|| errors as f64 / total as f64)
+    (total > 0.0).then(|| errors / total)
 }
 
-/// 1 session の誤りと分母。text の指標は token 数、DER はマイクロ秒で数える。
-fn parts(score: &SessionScore) -> (u128, u128) {
+/// 1 session の誤りと分母。text の指標は token 数、DER はマイクロ秒、JER は話者の誤り率の合計と話者の数。
+/// text と DER の値は整数で、2^53 未満なら f64 で足しても丸めは起きない。
+fn parts(score: &SessionScore) -> (f64, f64) {
     match score {
-        SessionScore::Text(t) => (u128::from(t.counts.errors()), u128::from(t.counts.n)),
-        SessionScore::Der(d) => {
-            let micros = |t: crate::model::Time| u128::try_from(t.as_micros()).unwrap_or(0);
-            (micros(d.errors()), micros(d.total))
-        }
+        SessionScore::Text(t) => (t.counts.errors() as f64, t.counts.n as f64),
+        SessionScore::Der(d) => (d.errors().as_micros() as f64, d.total.as_micros() as f64),
+        SessionScore::Jer(j) => (j.error_sum(), j.speakers.len() as f64),
     }
 }
 

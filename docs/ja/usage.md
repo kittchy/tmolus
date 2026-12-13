@@ -23,7 +23,7 @@ tmolus.cer("きょうはいい天気", "きょうはいい天気だ")
 # Score(rate=0.125, errors=1, n=8, substitutions=0, deletions=0, insertions=1)
 ```
 
-- `evaluate` の `metrics` に選べるのは `"wer"`、`"cer"`、`"cpwer"`、`"cpcer"`、`"tcpwer"`、`"tcpcer"`、`"der"` です。tcp 系には `collar` が要ります（[下](#時刻を見る指標tcpwer--tcpcer)）。DER は [DER](der.md) にあります。
+- `evaluate` の `metrics` に選べるのは `"wer"`、`"cer"`、`"cpwer"`、`"cpcer"`、`"tcpwer"`、`"tcpcer"`、`"der"`、`"jer"` です。tcp 系には `collar` が要ります（[下](#時刻を見る指標tcpwer--tcpcer)）。DER と JER は [DER と JER](der.md) にあります。
 - 全体の値（`result["cpcer"]`）は、全 session の件数を足してから割った率です。
 - 話者の対応（ref の話者 → hyp の話者）は、`sessions` の cp 系の内訳にだけ載ります。`unmatched_ref`、`unmatched_hyp` は相手のいない話者です。
 - `result.to_dict()` は `{"metrics", "sessions", "warnings"}` の `dict` を、`result.to_json()` は同じ中身の JSON を返します。

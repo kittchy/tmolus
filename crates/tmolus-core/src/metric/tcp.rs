@@ -488,7 +488,7 @@ mod tests {
         };
         match metric.score(&ctx).unwrap() {
             SessionScore::Text(score) => score,
-            SessionScore::Der(_) => unreachable!(),
+            _ => unreachable!(),
         }
     }
 
