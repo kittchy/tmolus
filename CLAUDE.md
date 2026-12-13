@@ -21,12 +21,13 @@
 
 ## 開発コマンドとリリース
 
-[docs/development.md](docs/development.md) を読む。CI と同じ fmt・clippy・test・ruff・pytest の command と、リリースの手順が書いてある。
+[docs/ja/development.md](docs/ja/development.md) を読む。CI と同じ fmt・clippy・test・ruff・pytest の command と、リリースの手順が書いてある。
 
 - リリースは版上げ PR を merge するだけで、tag は CI が作る。tag を手で打たない
 
 ## 守ること
 
+- 利用者向けの文書は英語と日本語の 2 つある（`README.md` と `README.ja.md`、`docs/en/` と `docs/ja/`）。片方を変えたら同じ PR でもう片方も直す
 - Rust の規約は [.claude/rules/rust.md](.claude/rules/rust.md)。panic しない、CLI と Python で同じ処理は core に置く、などが入っている
 - 突き合わせの data（`tests/parity/`）は `tools/gen_parity.py` で作る。相手ツールの版は script 先頭の PEP 723 inline metadata で固定する。この script は CI では回さない
 - `tools/` の script の依存は tmolus 本体の依存に入れない
