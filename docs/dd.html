@@ -651,7 +651,7 @@ tmolus convert &lt;in&gt; &lt;out&gt;  [--from FORMAT] [--to FORMAT]</code></pre
       <tr><td>単体</td><td>5 章の計算例をそのまま test にする。空の入力、話者 1 人、人数違いなどの境界も含める</td></tr>
       <tr><td>性質</td><td>乱数で作った入力で、成り立つべき関係を確かめる。例: cpWER は話者の名前を入れ替えても変わらない。collar を広げると tcpWER は増えない</td></tr>
       <tr><td>突き合わせ</td><td>既存ツールの出力と件数を比べる（下の表）</td></tr>
-      <tr><td>fuzz</td><td>壊れた file を読ませても落ちないことを確かめる</td></tr>
+      <tr><td>fuzz</td><td>壊れた file を読ませても落ちないことを確かめる。cargo-fuzz で SegLST・JSONL・STM・RTTM・CTM・Lhotse・UEM の読み込みを回す。CI は core か <code>fuzz/</code> を変える PR で各 30 秒回す（<code>fuzz/README.md</code>）</td></tr>
     </tbody>
   </table>
   </div>
