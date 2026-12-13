@@ -84,6 +84,12 @@ $ tmolus report examples/ref.seglst.json examples/hyp.seglst.json --metric cpcer
 `report` は、session 一覧、alignment、よく間違える組み合わせを 1 つの HTML file に出します。file を開くだけで見られ、外部への通信はしません。segment に `audio_path` があれば、HTML の場所からの相対 path として発話の区間を再生します。`http://` などの URL の `audio_path` は、外部への通信になるので使いません。音声が開けないときは、画面に file を drop できます。画面の文言は英語で、`--language ja`（Python は `language="ja"`）で日本語になります。Python では `tmolus.report(ref, hyp, metric="cpcer")` が同じ HTML を文字列で返します。
 
 ```console
+$ tmolus report ref.seglst.json hyp_a.seglst.json hyp_b.seglst.json --metric cpcer -o compare.html
+```
+
+hyp を 2 つ渡すと、2 つを比べる HTML になります。片方だけが間違えた箇所に絞り込め、誤り率の差（B − A）と信頼区間も出します。Python では `hyp_b=` に渡します。
+
+```console
 $ tmolus convert examples/ref.seglst.json ref.jsonl
 ```
 

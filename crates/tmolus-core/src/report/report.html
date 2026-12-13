@@ -71,6 +71,12 @@ button.play:disabled { opacity: .3; cursor: default; }
 .player.dragging { outline: 3px dashed var(--accent); outline-offset: -6px; }
 .player .status { flex: 1; min-width: 200px; }
 .hidden { display: none !important; }
+/* 2 つの hyp を比べるとき。片方だけの誤りは太い枠で示す */
+.op.only { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pair { border-bottom: 1px solid var(--line); }
+.pair .line { border-bottom: none; grid-template-columns: 64px 170px 28px 1fr; }
+.columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 8px 24px; }
+caption { text-align: left; font-weight: 600; }
 </style>
 </head>
 <body>
@@ -91,8 +97,16 @@ button.play:disabled { opacity: .3; cursor: default; }
   <section aria-labelledby="confusions-heading">
     <h2 id="confusions-heading" data-t="confusions"></h2>
     <p class="muted" data-t="confusionsHelp"></p>
-    <table id="confusions"><thead><tr><th>ref → hyp</th><th data-t="count"></th></tr></thead><tbody></tbody></table>
-    <p><button type="button" id="confusions-more" class="play hidden"></button></p>
+    <div class="columns">
+      <div>
+        <table id="confusions"><caption class="hidden"></caption><thead><tr><th>ref → hyp</th><th data-t="count"></th></tr></thead><tbody></tbody></table>
+        <p><button type="button" id="confusions-more" class="play hidden"></button></p>
+      </div>
+      <div class="hidden" id="confusions-b-box">
+        <table id="confusions-b"><caption></caption><thead><tr><th>ref → hyp</th><th data-t="count"></th></tr></thead><tbody></tbody></table>
+        <p><button type="button" id="confusions-b-more" class="play hidden"></button></p>
+      </div>
+    </div>
   </section>
 
   <section aria-labelledby="alignment-heading">
@@ -101,7 +115,13 @@ button.play:disabled { opacity: .3; cursor: default; }
     <div class="toolbar">
       <strong id="alignment-session"></strong>
       <span id="alignment-counts" class="muted"></span>
-      <label><input type="checkbox" id="only-errors"> <span data-t="onlyErrors"></span></label>
+      <label id="only-errors-box"><input type="checkbox" id="only-errors"> <span data-t="onlyErrors"></span></label>
+      <label id="filter-box" class="hidden"><span data-t="show"></span> <select id="filter">
+        <option value="all" data-t="filterAll"></option>
+        <option value="errors" data-t="filterErrors"></option>
+        <option value="b" data-t="filterBOnly"></option>
+        <option value="a" data-t="filterAOnly"></option>
+      </select></label>
     </div>
     <div class="muted" id="assignment"></div>
     <div class="lines" id="lines"></div>
@@ -153,6 +173,15 @@ button.play:disabled { opacity: .3; cursor: default; }
       noAudio: "No audio",
       audioError: (p) => `Cannot open the audio: ${p}. Drop the file here or use "Choose audio file".`,
       audioLoaded: (names) => `Loaded audio: ${names}`,
+      difference: "B − A",
+      interval: (c) => `${Math.round(c * 100)}% CI (paired bootstrap)`,
+      show: "Show",
+      filterAll: "All lines",
+      filterErrors: "Lines with errors",
+      filterBOnly: "Errors only in B (A is right)",
+      filterAOnly: "Errors only in A (B is right)",
+      onlyHere: "Error only in this hyp",
+      compareHelp: "Outlined errors are spots that the other hyp got right.",
     },
     ja: {
       sessions: "session",
@@ -185,6 +214,15 @@ button.play:disabled { opacity: .3; cursor: default; }
       noAudio: "音声がありません",
       audioError: (p) => `音声が開けません: ${p}。この file をここに drop するか「音声 file を選ぶ」で渡してください。`,
       audioLoaded: (names) => `音声を読み込みました: ${names}`,
+      difference: "B − A",
+      interval: (c) => `${Math.round(c * 100)}% 信頼区間（対応のある bootstrap）`,
+      show: "表示",
+      filterAll: "すべての行",
+      filterErrors: "誤りのある行",
+      filterBOnly: "B だけの誤り（A は正しい）",
+      filterAOnly: "A だけの誤り（B は正しい）",
+      onlyHere: "この hyp だけの誤り",
+      compareHelp: "枠で囲んだ誤りは、もう片方の hyp では正しい箇所です。",
     },
   };
   const tr = messages[data.language] || messages.en;
@@ -211,20 +249,44 @@ button.play:disabled { opacity: .3; cursor: default; }
   const metricName = data.signature.split(" | ")[0] || data.metric;
   const sep = data.separator;
   const refCount = sep ? tr.refWords : tr.refChars;
+  // 2 つの hyp を比べるときだけある
+  const cmp = data.comparison || null;
+  const points = (d) => (d === null || d === undefined ? "-" : (d >= 0 ? "+" : "") + (d * 100).toFixed(2) + "pt");
 
   // 見出し
   document.title = data.title;
   document.getElementById("title").textContent = data.title;
   document.getElementById("signature").textContent = data.signature;
   const t = data.total;
-  document.getElementById("summary").append(
-    el("div", {}, el("div", { class: "muted" }, metricName), el("div", { class: "big" }, pct(t.rate))),
-    el("div", {}, el("div", { class: "muted" }, tr.substitutions), el("div", { class: "big" }, t.substitutions)),
-    el("div", {}, el("div", { class: "muted" }, tr.deletions), el("div", { class: "big" }, t.deletions)),
-    el("div", {}, el("div", { class: "muted" }, tr.insertions), el("div", { class: "big" }, t.insertions)),
-    el("div", {}, el("div", { class: "muted" }, refCount), el("div", { class: "big" }, t.n)),
-    el("div", {}, el("div", { class: "muted" }, tr.sessions), el("div", { class: "big" }, data.sessions.length)),
-  );
+  const stat = (label, value, note) => el("div", {},
+    el("div", { class: "muted" }, label), el("div", { class: "big" }, value),
+    note ? el("div", { class: "muted mono" }, note) : null);
+  if (cmp) {
+    const ci = cmp.interval;
+    document.getElementById("summary").append(
+      stat(`${metricName} A`, pct(t.rate)),
+      stat(`${metricName} B`, pct(cmp.total_b.rate)),
+      stat(tr.difference, points(cmp.difference),
+        ci.low === null ? null : `${tr.interval(ci.confidence)}: [${points(ci.low)}, ${points(ci.high)}]`),
+      stat(tr.sessions, data.sessions.length),
+    );
+    const counts = [tr.substitutions, tr.deletions, tr.insertions, tr.errors, refCount];
+    const cells = (c) => [c.substitutions, c.deletions, c.insertions, c.errors, c.n].map((v) => el("td", {}, v));
+    document.getElementById("summary").after(el("table", {},
+      el("thead", {}, el("tr", {}, el("th", {}, "hyp"), counts.map((c) => el("th", {}, c)))),
+      el("tbody", {},
+        el("tr", {}, el("td", {}, "A"), cells(t)),
+        el("tr", {}, el("td", {}, "B"), cells(cmp.total_b)))));
+  } else {
+    document.getElementById("summary").append(
+      stat(metricName, pct(t.rate)),
+      stat(tr.substitutions, t.substitutions),
+      stat(tr.deletions, t.deletions),
+      stat(tr.insertions, t.insertions),
+      stat(refCount, t.n),
+      stat(tr.sessions, data.sessions.length),
+    );
+  }
   if (data.warnings.length > 0) {
     document.getElementById("warnings").append(
       el("details", { class: "warnings" },
@@ -233,7 +295,16 @@ button.play:disabled { opacity: .3; cursor: default; }
   }
 
   // session 一覧
-  const columns = [
+  const rateDiff = (s) => (s.counts.rate === null || s.b.counts.rate === null ? null : s.b.counts.rate - s.counts.rate);
+  const columns = cmp ? [
+    { key: "session_id", label: tr.session, get: (s) => s.session_id, text: true },
+    { key: "rate", label: `${metricName} A`, get: (s) => s.counts.rate, fmt: pct },
+    { key: "rate_b", label: `${metricName} B`, get: (s) => s.b.counts.rate, fmt: pct },
+    { key: "difference", label: tr.difference, get: rateDiff, fmt: points },
+    { key: "errors", label: `${tr.errors} A`, get: (s) => s.counts.errors },
+    { key: "errors_b", label: `${tr.errors} B`, get: (s) => s.b.counts.errors },
+    { key: "n", label: refCount, get: (s) => s.counts.n },
+  ] : [
     { key: "session_id", label: tr.session, get: (s) => s.session_id, text: true },
     { key: "rate", label: metricName, get: (s) => s.counts.rate, fmt: pct },
     { key: "errors", label: tr.errors, get: (s) => s.counts.errors },
@@ -242,7 +313,7 @@ button.play:disabled { opacity: .3; cursor: default; }
     { key: "insertions", label: tr.insertions, get: (s) => s.counts.insertions },
     { key: "n", label: refCount, get: (s) => s.counts.n },
   ];
-  let sort = { key: "rate", dir: -1 };
+  let sort = { key: cmp ? "difference" : "rate", dir: -1 };
   let selected = null;
   const sessionTable = document.getElementById("sessions");
 
@@ -276,22 +347,27 @@ button.play:disabled { opacity: .3; cursor: default; }
     }, columns.map((c) => el("td", {}, (c.fmt || String)(c.get(s)))))));
   }
 
-  // よく間違える組み合わせ
-  let showAllConfusions = false;
-  function renderConfusions() {
-    const all = data.confusions;
-    const shown = showAllConfusions ? all : all.slice(0, 20);
-    const body = document.getElementById("confusions").tBodies[0];
-    if (all.length === 0) {
-      body.replaceChildren(el("tr", {}, el("td", { colspan: "2", class: "muted" }, tr.noSubstitutions)));
-    } else {
-      body.replaceChildren(...shown.map((c) => el("tr", {},
-        el("td", { class: "text" }, renderRun("sub", [c.ref], [c.hyp])), el("td", {}, c.count))));
+  // よく間違える組み合わせ。比べるときは hyp ごとに表を出す
+  function confusionTable(all, table, more, caption) {
+    let showAll = false;
+    if (caption) {
+      table.caption.textContent = caption;
+      table.caption.classList.remove("hidden");
     }
-    const more = document.getElementById("confusions-more");
-    more.classList.toggle("hidden", all.length <= 20);
-    more.textContent = showAllConfusions ? tr.showTop : tr.showAll(all.length);
-    more.onclick = () => { showAllConfusions = !showAllConfusions; renderConfusions(); };
+    function render() {
+      const shown = showAll ? all : all.slice(0, 20);
+      const body = table.tBodies[0];
+      if (all.length === 0) {
+        body.replaceChildren(el("tr", {}, el("td", { colspan: "2", class: "muted" }, tr.noSubstitutions)));
+      } else {
+        body.replaceChildren(...shown.map((c) => el("tr", {},
+          el("td", { class: "text" }, renderRun("sub", [c.ref], [c.hyp])), el("td", {}, c.count))));
+      }
+      more.classList.toggle("hidden", all.length <= 20);
+      more.textContent = showAll ? tr.showTop : tr.showAll(all.length);
+      more.onclick = () => { showAll = !showAll; render(); };
+    }
+    render();
   }
 
   /** 同じ種類の操作の並びを、CLI と同じ記号（[a→b]、[-a-]、{+a+}）つきで描く */
@@ -312,18 +388,30 @@ button.play:disabled { opacity: .3; cursor: default; }
     el("span", {}, renderRun("del", ["a"], []), " ", tr.delLegend),
     el("span", {}, renderRun("ins", [], ["a"]), " ", tr.insLegend),
   );
+  if (cmp) {
+    const sample = renderRun("sub", ["a"], ["b"]);
+    sample.classList.add("only");
+    document.getElementById("legend").append(el("span", {}, sample, " ", tr.compareHelp));
+  }
 
-  function renderOps(ops) {
+  /** 操作の列を描く。`only(k)` が真の操作（片方の hyp だけの誤り）は枠で囲む */
+  function renderOps(ops, only) {
+    const flag = (k) => (only ? only(k) : false);
     const parts = [];
     let i = 0;
     while (i < ops.length) {
       let j = i;
-      while (j < ops.length && ops[j].op === ops[i].op) j++;
+      while (j < ops.length && ops[j].op === ops[i].op && flag(j) === flag(i)) j++;
       const run = ops.slice(i, j);
       const refs = run.filter((o) => "ref_token" in o).map((o) => o.ref_token);
       const hyps = run.filter((o) => "hyp_token" in o).map((o) => o.hyp_token);
       if (parts.length > 0 && sep) parts.push(sep);
-      parts.push(renderRun(ops[i].op, refs, hyps));
+      const node = renderRun(ops[i].op, refs, hyps);
+      if (flag(i) && node instanceof Node) {
+        node.classList.add("only");
+        node.title += " · " + tr.onlyHere;
+      }
+      parts.push(node);
       i = j;
     }
     return parts;
@@ -332,6 +420,12 @@ button.play:disabled { opacity: .3; cursor: default; }
   // alignment
   const onlyErrors = document.getElementById("only-errors");
   onlyErrors.addEventListener("change", () => renderAlignment());
+  const filter = document.getElementById("filter");
+  filter.addEventListener("change", () => renderAlignment());
+  if (cmp) {
+    document.getElementById("only-errors-box").classList.add("hidden");
+    document.getElementById("filter-box").classList.remove("hidden");
+  }
 
   function select(session) {
     selected = session;
@@ -357,41 +451,77 @@ button.play:disabled { opacity: .3; cursor: default; }
   /** path を URL にする。`\` を `/` に直し、要素ごとに encode して `#` や `?` を file 名の一部として扱う */
   const pathUrl = (p) => p.replace(/\\/g, "/").split("/").map(encodeURIComponent).join("/");
 
+  /** hyp A（`which` が "a"）か hyp B の結果。ref の segment は共通 */
+  function system(s, which) {
+    if (which === "b") {
+      return { label: "B", counts: s.b.counts, alignment: s.b.alignment, lines: s.b.lines,
+        segments: { ref: s.segments.ref, hyp: s.b.segments } };
+    }
+    return { label: cmp ? "A" : "", counts: s.counts, alignment: s.alignment, lines: s.lines, segments: s.segments };
+  }
+  const countsText = (c) => `${metricName} ${pct(c.rate)} · ${tr.substitutions} ${c.substitutions}`
+    + ` · ${tr.deletions} ${c.deletions} · ${tr.insertions} ${c.insertions}`;
+  function assignmentText(a) {
+    if (!a.assignment) return "";
+    return tr.assignment + Object.entries(a.assignment).map(([r, h]) => `${r} → ${h}`).join(", ")
+      + (a.unmatched_ref.length ? ` · ${tr.unmatchedRef}${a.unmatched_ref.join(", ")}` : "")
+      + (a.unmatched_hyp.length ? ` · ${tr.unmatchedHyp}${a.unmatched_hyp.join(", ")}` : "");
+  }
+
+  /** 表示の 1 行。`only` は片方だけの誤りの操作の番号（alignment.ops の添字）の集合 */
+  function lineRow(s, sys, line, only) {
+    const ops = sys.alignment.ops.slice(line.start, line.end);
+    const owner = sys.segments[line.side][line.segment] || null;
+    const start = owner ? owner.start_time : null;
+    const end = owner ? owner.end_time : null;
+    const path = audioPath(s, owner);
+    const playable = path !== null && start !== null;
+    return el("div", { class: "line" },
+      el("span", { class: "time mono" }, secs(start)),
+      el("span", { class: "speaker", title: owner && owner.speaker ? owner.speaker : "" },
+        owner && owner.speaker ? owner.speaker : "", " ",
+        el("span", { class: "side" }, sys.label ? `hyp ${sys.label} · ${line.side}` : line.side)),
+      el("button", {
+        type: "button", class: "play", disabled: !playable,
+        "aria-label": playable ? tr.playFrom(secs(start)) : tr.noAudio,
+        onclick: () => play(path, start, end),
+      }, "▶"),
+      el("span", { class: "text" }, renderOps(ops, only ? (k) => only.has(line.start + k) : null)));
+  }
+
   function renderAlignment() {
     const s = selected;
     const box = document.getElementById("lines");
     if (!s) { box.replaceChildren(); return; }
-    const c = s.counts;
     document.getElementById("alignment-session").textContent = s.session_id;
-    document.getElementById("alignment-counts").textContent =
-      `${metricName} ${pct(c.rate)} · ${tr.substitutions} ${c.substitutions} · ${tr.deletions} ${c.deletions}`
-      + ` · ${tr.insertions} ${c.insertions} · ${refCount} ${c.n}`;
-    const a = s.alignment;
-    const assignment = a.assignment
-      ? tr.assignment + Object.entries(a.assignment).map(([r, h]) => `${r} → ${h}`).join(", ")
-        + (a.unmatched_ref.length ? ` · ${tr.unmatchedRef}${a.unmatched_ref.join(", ")}` : "")
-        + (a.unmatched_hyp.length ? ` · ${tr.unmatchedHyp}${a.unmatched_hyp.join(", ")}` : "")
-      : "";
-    document.getElementById("assignment").textContent = assignment;
     const rows = [];
-    for (const line of s.lines) {
-      const ops = a.ops.slice(line.start, line.end);
-      if (onlyErrors.checked && ops.every((o) => o.op === "match")) continue;
-      const owner = s.segments[line.side][line.segment] || null;
-      const start = owner ? owner.start_time : null;
-      const end = owner ? owner.end_time : null;
-      const path = audioPath(s, owner);
-      const playable = path !== null && start !== null;
-      rows.push(el("div", { class: "line" },
-        el("span", { class: "time mono" }, secs(start)),
-        el("span", { class: "speaker", title: owner && owner.speaker ? owner.speaker : "" },
-          owner && owner.speaker ? owner.speaker : "", " ", el("span", { class: "side" }, line.side)),
-        el("button", {
-          type: "button", class: "play", disabled: !playable,
-          "aria-label": playable ? tr.playFrom(secs(start)) : tr.noAudio,
-          onclick: () => play(path, start, end),
-        }, "▶"),
-        el("span", { class: "text" }, renderOps(ops))));
+    if (cmp) {
+      const a = system(s, "a"), b = system(s, "b");
+      document.getElementById("alignment-counts").textContent =
+        `A: ${countsText(a.counts)}  /  B: ${countsText(b.counts)}`;
+      document.getElementById("assignment").replaceChildren(
+        ...[a, b].filter((x) => assignmentText(x.alignment)).map((x) =>
+          el("div", {}, `${x.label}: ${assignmentText(x.alignment)}`)));
+      for (const row of s.rows) {
+        if (filter.value === "a" && row.a_only.length === 0) continue;
+        if (filter.value === "b" && row.b_only.length === 0) continue;
+        const parts = [[a, row.a, new Set(row.a_only)], [b, row.b, new Set(row.b_only)]]
+          .filter(([, idx]) => idx !== null)
+          .map(([sys, idx, only]) => [sys, sys.lines[idx], only]);
+        const hasError = parts.some(([sys, line]) =>
+          sys.alignment.ops.slice(line.start, line.end).some((o) => o.op !== "match"));
+        if (filter.value === "errors" && !hasError) continue;
+        rows.push(el("div", { class: "pair" }, parts.map(([sys, line, only]) => lineRow(s, sys, line, only))));
+      }
+    } else {
+      const a = system(s, "a");
+      document.getElementById("alignment-counts").textContent = `${countsText(a.counts)} · ${refCount} ${a.counts.n}`;
+      document.getElementById("assignment").textContent = assignmentText(a.alignment);
+      for (const line of s.lines) {
+        const ops = a.alignment.ops.slice(line.start, line.end);
+        if (onlyErrors.checked && ops.every((o) => o.op === "match")) continue;
+        rows.push(lineRow(s, a, line, null));
+      }
     }
     if (rows.length === 0) rows.push(el("div", { class: "muted" }, tr.noLines));
     box.replaceChildren(...rows);
@@ -444,7 +574,13 @@ button.play:disabled { opacity: .3; cursor: default; }
   });
 
   // 初期表示: URL の #session=… か、並べ替えた先頭の session
-  renderConfusions();
+  confusionTable(data.confusions, document.getElementById("confusions"),
+    document.getElementById("confusions-more"), cmp ? "hyp A" : null);
+  if (cmp) {
+    document.getElementById("confusions-b-box").classList.remove("hidden");
+    confusionTable(cmp.confusions_b, document.getElementById("confusions-b"),
+      document.getElementById("confusions-b-more"), "hyp B");
+  }
   const fromHash = decodeURIComponent((location.hash.match(/^#session=(.*)$/) || [])[1] || "");
   selected = data.sessions.find((s) => s.session_id === fromHash) || sortedSessions()[0] || null;
   renderSessions();

@@ -3,11 +3,16 @@
 //! 結果を JSON（[`data`]）にして、雛形の HTML（CSS と JS を含む）に埋め込む。描画は browser の JS が行い、
 //! 外部への通信はしない。
 
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
+
 use serde_json::{Map, Value};
 
-use super::{AlignReport, alignment_json, counts_json};
-use crate::align::{AlignedOp, SessionAlignment};
-use crate::io::validate::Side;
+use super::{AlignReport, alignment_json, counts_json, interval_json, label_warnings};
+use crate::align::{AlignedOp, Line, SessionAlignment};
+use crate::bootstrap::{Bootstrap, ConfidenceInterval};
+use crate::io::validate::{Side, Warning};
+use crate::metric::{SessionScore, TextScore};
 use crate::model::{Counts, Segment};
 use crate::{Error, Result};
 
@@ -64,7 +69,29 @@ impl std::str::FromStr for Language {
 /// `title` は画面の見出しと browser の tab に出す。`None` なら `tmolus report` にする。
 /// 画面の文言は `language` で選ぶ。
 pub fn render(report: &AlignReport, title: Option<&str>, language: Language) -> String {
-    let data = Value::Object(data(report, title, language)).to_string();
+    embed(data(report, title, language))
+}
+
+/// 同じ ref に対する 2 つの hyp（A と B）の alignment から、比べる HTML を作る。
+///
+/// 引数の意味は [`render`] と同じ。差の信頼区間は `bootstrap` の設定で求める。
+///
+/// # Errors
+///
+/// [`comparison_data`] と同じ。
+pub fn render_comparison(
+    a: &AlignReport,
+    b: &AlignReport,
+    bootstrap: &Bootstrap,
+    title: Option<&str>,
+    language: Language,
+) -> Result<String> {
+    Ok(embed(comparison_data(a, b, bootstrap, title, language)?))
+}
+
+/// JSON を雛形に埋め込む。
+fn embed(data: Map<String, Value>) -> String {
+    let data = Value::Object(data).to_string();
     // JSON の文字列の中の `<` を escape し、`</script>` で script 要素が閉じないようにする
     let data = data.replace('<', "\\u003c");
     match TEMPLATE.split_once(DATA_PLACEHOLDER) {
@@ -96,13 +123,7 @@ pub fn data(report: &AlignReport, title: Option<&str>, language: Language) -> Ma
         .collect();
     let confusions: Vec<Value> = confusions(&report.sessions, separator)
         .into_iter()
-        .map(|(reference, hypothesis, count)| {
-            let mut map = Map::new();
-            map.insert("ref".into(), reference.into());
-            map.insert("hyp".into(), hypothesis.into());
-            map.insert("count".into(), count.into());
-            Value::Object(map)
-        })
+        .map(confusion_json)
         .collect();
     let warnings: Vec<Value> = report
         .warnings
@@ -126,6 +147,298 @@ pub fn data(report: &AlignReport, title: Option<&str>, language: Language) -> Ma
     map.insert("confusions".into(), confusions.into());
     map.insert("warnings".into(), warnings.into());
     map
+}
+
+/// 2 つの hyp を比べる HTML に埋め込む JSON。
+///
+/// A の結果を [`data`] の形で持ち、次の key を足す。`warnings` は両方の警告で、片方だけの警告には
+/// `hyp A: ` か `hyp B: ` を付ける。
+/// - `comparison`: B の全体の件数 `total_b`、B の置換の組 `confusions_b`、誤り率の差（B − A）
+///   `difference`、差の信頼区間 `interval`（対応のある bootstrap、[`interval_json`] の形）
+/// - `sessions` の各要素の `b`: B の `counts`、`alignment`、`lines`、hyp の `segments`
+/// - `sessions` の各要素の `rows`: A と B の行の組（[`pair_rows`]）
+///
+/// # Errors
+///
+/// A と B で指標か session の並びが違うときは [`Error::Config`] を返す。
+pub fn comparison_data(
+    a: &AlignReport,
+    b: &AlignReport,
+    bootstrap: &Bootstrap,
+    title: Option<&str>,
+    language: Language,
+) -> Result<Map<String, Value>> {
+    if a.metric != b.metric {
+        return Err(Error::Config(format!(
+            "cannot compare different metrics: {} and {}",
+            a.metric, b.metric
+        )));
+    }
+    let same_sessions = a.sessions.len() == b.sessions.len()
+        && a.sessions
+            .iter()
+            .zip(&b.sessions)
+            .all(|(x, y)| x.session_id == y.session_id);
+    if !same_sessions {
+        return Err(Error::Config(
+            "cannot compare alignments of different sessions".into(),
+        ));
+    }
+    let mut map = data(a, title, language);
+    let separator = a.token_separator();
+
+    let scores = |r: &AlignReport| -> Vec<SessionScore> {
+        r.sessions
+            .iter()
+            .map(|s| {
+                SessionScore::Text(TextScore {
+                    counts: s.counts,
+                    ..TextScore::default()
+                })
+            })
+            .collect()
+    };
+    let interval = ConfidenceInterval {
+        bootstrap: *bootstrap,
+        interval: bootstrap.difference(&scores(a), &scores(b))?,
+    };
+    let mut total_a = Counts::default();
+    let mut total_b = Counts::default();
+    for (x, y) in a.sessions.iter().zip(&b.sessions) {
+        total_a += x.counts;
+        total_b += y.counts;
+    }
+    let difference = match (total_a.rate(), total_b.rate()) {
+        (Some(ra), Some(rb)) => Some(rb - ra),
+        _ => None,
+    };
+    let mut comparison = Map::new();
+    comparison.insert("total_b".into(), counts_json(&total_b).into());
+    comparison.insert(
+        "confusions_b".into(),
+        confusions(&b.sessions, separator)
+            .into_iter()
+            .map(confusion_json)
+            .collect::<Vec<Value>>()
+            .into(),
+    );
+    comparison.insert("difference".into(), difference.into());
+    comparison.insert("interval".into(), interval_json(&interval).into());
+    map.insert("comparison".into(), comparison.into());
+
+    if let Some(Value::Array(sessions)) = map.get_mut("sessions") {
+        for (value, (x, y)) in sessions.iter_mut().zip(a.sessions.iter().zip(&b.sessions)) {
+            let Value::Object(session) = value else {
+                continue;
+            };
+            let mut side_b = session_json(b, y);
+            side_b.remove("session_id");
+            if let Some(Value::Object(segments)) = side_b.remove("segments") {
+                side_b.insert(
+                    "segments".into(),
+                    segments.get("hyp").cloned().unwrap_or_default(),
+                );
+            }
+            session.insert("b".into(), side_b.into());
+            session.insert(
+                "rows".into(),
+                pair_rows(x, y)
+                    .iter()
+                    .map(Row::to_json)
+                    .collect::<Vec<Value>>()
+                    .into(),
+            );
+        }
+    }
+
+    let warnings: Vec<Value> = comparison_warnings(a, b)
+        .into_iter()
+        .map(|(hyp, w)| match hyp {
+            Some(h) => format!("hyp {}: {w}", h.to_uppercase()).into(),
+            None => w.to_string().into(),
+        })
+        .collect();
+    map.insert("warnings".into(), warnings.into());
+    Ok(map)
+}
+
+/// 2 つの hyp を比べるときの警告を、どちらの hyp のものか（`"a"` か `"b"`、両方なら `None`）と組にして返す。
+///
+/// 並びは [`label_warnings`] と同じ。session が 2 つ未満なら、差の信頼区間を求めないので
+/// [`Warning::TooFewSessions`] を `None` で最後に足す。
+pub fn comparison_warnings<'w>(
+    a: &'w AlignReport,
+    b: &'w AlignReport,
+) -> Vec<(Option<&'static str>, Cow<'w, Warning>)> {
+    let mut out: Vec<(Option<&'static str>, Cow<'w, Warning>)> =
+        label_warnings(&a.warnings, &b.warnings)
+            .into_iter()
+            .map(|(hyp, w)| (hyp, Cow::Borrowed(w)))
+            .collect();
+    if a.sessions.len() < 2 {
+        out.push((
+            None,
+            Cow::Owned(Warning::TooFewSessions {
+                sessions: a.sessions.len(),
+            }),
+        ));
+    }
+    out
+}
+
+/// 比べる表示の 1 行。A と B の行の番号（`lines` の添字）と、片方だけの誤りの操作の番号
+/// （`alignment.ops` の添字）を持つ。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Row {
+    /// A の行の番号。B にしか無い行では `None`
+    pub a: Option<usize>,
+    /// B の行の番号。A にしか無い行では `None`
+    pub b: Option<usize>,
+    /// A では誤り、B では正しい箇所の、A の操作の番号
+    pub a_only: Vec<usize>,
+    /// B では誤り、A では正しい箇所の、B の操作の番号
+    pub b_only: Vec<usize>,
+}
+
+impl Row {
+    fn to_json(&self) -> Value {
+        let mut map = Map::new();
+        map.insert("a".into(), self.a.into());
+        map.insert("b".into(), self.b.into());
+        map.insert("a_only".into(), self.a_only.clone().into());
+        map.insert("b_only".into(), self.b_only.clone().into());
+        Value::Object(map)
+    }
+}
+
+/// ref の行で、誤りの箇所を表す key。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Spot {
+    /// ref の token（segment の中の番号）の置換か削除
+    Token(u32),
+    /// ref の token の間への挿入。前にある ref の token の数と、その間で何個目の挿入か
+    Gap(u32, u32),
+}
+
+/// ref の行の誤りの操作を、箇所の key と操作の番号（行の先頭からの添字）の組にする。
+fn spots(line: &Line) -> Vec<(Spot, usize)> {
+    let mut out = Vec::new();
+    let mut before = 0u32;
+    let mut inserted = 0u32;
+    for (i, op) in line.ops.iter().enumerate() {
+        match op.reference() {
+            Some(r) => {
+                if op.is_error() {
+                    out.push((Spot::Token(r.at.token), i));
+                }
+                before += 1;
+                inserted = 0;
+            }
+            None => {
+                out.push((Spot::Gap(before, inserted), i));
+                inserted += 1;
+            }
+        }
+    }
+    out
+}
+
+/// A と B の行を組にする。
+///
+/// ref の行は同じ ref の segment どうしを組にし、ref の同じ token（token の間への挿入は同じ間の何個目か）
+/// を比べて片方だけの誤りを求める。どちらの ref の segment にも入らない挿入の行（hyp の行）は
+/// 相手と組にせず、その誤りをすべて片方だけの誤りとする。
+/// 並びは A の行の順を基に、B にしか無い行を B の中で直前にある行の後ろに入れる。
+pub fn pair_rows(a: &SessionAlignment, b: &SessionAlignment) -> Vec<Row> {
+    let offsets = |s: &SessionAlignment| -> Vec<usize> {
+        let mut acc = 0;
+        s.lines
+            .iter()
+            .map(|l| {
+                let start = acc;
+                acc += l.ops.len();
+                start
+            })
+            .collect()
+    };
+    let (offset_a, offset_b) = (offsets(a), offsets(b));
+    let ref_line = |l: &Line| (l.side == Side::Reference).then_some(l.segment);
+    let b_by_segment: HashMap<u32, usize> = b
+        .lines
+        .iter()
+        .enumerate()
+        .filter_map(|(i, l)| ref_line(l).map(|seg| (seg, i)))
+        .collect();
+
+    let mut rows: Vec<Row> = Vec::new();
+    let mut used_b = vec![false; b.lines.len()];
+    let mut next_b = 0;
+    // B の行を `until` の手前まで、まだ使っていなければ B だけの行として出す
+    let mut flush_b = |rows: &mut Vec<Row>, used_b: &mut [bool], until: usize| {
+        while next_b < until {
+            if !used_b[next_b] {
+                used_b[next_b] = true;
+                rows.push(Row {
+                    b: Some(next_b),
+                    b_only: errors(&b.lines[next_b], offset_b[next_b]),
+                    ..Row::default()
+                });
+            }
+            next_b += 1;
+        }
+    };
+    for (i, line) in a.lines.iter().enumerate() {
+        let partner = ref_line(line)
+            .and_then(|seg| b_by_segment.get(&seg).copied())
+            .filter(|&j| !used_b[j]);
+        let Some(j) = partner else {
+            rows.push(Row {
+                a: Some(i),
+                a_only: errors(line, offset_a[i]),
+                ..Row::default()
+            });
+            continue;
+        };
+        flush_b(&mut rows, &mut used_b, j);
+        used_b[j] = true;
+        let (spots_a, spots_b) = (spots(line), spots(&b.lines[j]));
+        let keys_a: HashSet<Spot> = spots_a.iter().map(|(k, _)| *k).collect();
+        let keys_b: HashSet<Spot> = spots_b.iter().map(|(k, _)| *k).collect();
+        rows.push(Row {
+            a: Some(i),
+            b: Some(j),
+            a_only: spots_a
+                .iter()
+                .filter(|(k, _)| !keys_b.contains(k))
+                .map(|(_, op)| offset_a[i] + op)
+                .collect(),
+            b_only: spots_b
+                .iter()
+                .filter(|(k, _)| !keys_a.contains(k))
+                .map(|(_, op)| offset_b[j] + op)
+                .collect(),
+        });
+    }
+    flush_b(&mut rows, &mut used_b, b.lines.len());
+    rows
+}
+
+/// 行の誤りの操作の番号（`alignment.ops` の添字）。`offset` は行の先頭の操作の番号。
+fn errors(line: &Line, offset: usize) -> Vec<usize> {
+    line.ops
+        .iter()
+        .enumerate()
+        .filter(|(_, op)| op.is_error())
+        .map(|(i, _)| offset + i)
+        .collect()
+}
+
+fn confusion_json((reference, hypothesis, count): (String, String, u64)) -> Value {
+    let mut map = Map::new();
+    map.insert("ref".into(), reference.into());
+    map.insert("hyp".into(), hypothesis.into());
+    map.insert("count".into(), count.into());
+    Value::Object(map)
 }
 
 /// 1 session の JSON。`lines` の `start`・`end` は `alignment.ops` の添字の範囲（end は含まない）。
@@ -329,6 +642,139 @@ mod tests {
         assert!(!html.contains(DATA_PLACEHOLDER));
         assert_eq!(html.matches("</script>").count(), 2);
         assert!(html.contains("\\u003c/script>"));
+    }
+
+    fn bootstrap() -> Bootstrap {
+        Bootstrap::new(200, 0.95, 1).unwrap()
+    }
+
+    #[test]
+    fn pair_rows_finds_errors_of_only_one_side() {
+        // 1 つ目の発話は A だけが「共」を誤り、B だけが末尾に挿入する。2 つ目は両方が同じ箇所を誤る
+        let reference = [
+            seg("m1", "A", 0.0, "共有します"),
+            seg("m1", "C", 2.0, "はい"),
+        ];
+        let hyp_a = [
+            seg("m1", "x", 0.0, "強有します"),
+            seg("m1", "z", 2.0, "かい"),
+        ];
+        let hyp_b = [
+            seg("m1", "x", 0.0, "共有しますね"),
+            seg("m1", "z", 2.0, "たい"),
+        ];
+        let a = cpcer_report(&reference, &hyp_a);
+        let b = cpcer_report(&reference, &hyp_b);
+        let rows = pair_rows(&a.sessions[0], &b.sessions[0]);
+        assert_eq!(rows.len(), 2);
+        assert_eq!((rows[0].a, rows[0].b), (Some(0), Some(0)));
+        assert_eq!(rows[0].a_only, vec![0]);
+        assert_eq!(rows[0].b_only, vec![5]);
+        assert_eq!((rows[1].a, rows[1].b), (Some(1), Some(1)));
+        assert!(rows[1].a_only.is_empty());
+        assert!(rows[1].b_only.is_empty());
+    }
+
+    #[test]
+    fn pair_rows_keeps_insertion_only_lines_unpaired() {
+        let reference = [seg("m1", "A", 0.0, "はい"), seg("m1", "A", 4.0, "です")];
+        let hyp_a = [seg("m1", "A", 0.0, "はい"), seg("m1", "A", 4.0, "です")];
+        let hyp_b = [
+            seg("m1", "A", 0.0, "はい"),
+            seg("m1", "B", 2.0, "えっと"),
+            seg("m1", "A", 4.0, "です"),
+        ];
+        let metric = ErrorRate::cer(Normalizer::NONE, CerSpace::Ignore);
+        let a = align(&reference, &hyp_a, &metric, None).unwrap();
+        let b = align(&reference, &hyp_b, &metric, None).unwrap();
+        let rows = pair_rows(&a.sessions[0], &b.sessions[0]);
+        let shape: Vec<(Option<usize>, Option<usize>)> = rows.iter().map(|r| (r.a, r.b)).collect();
+        assert_eq!(
+            shape,
+            vec![(Some(0), Some(0)), (None, Some(1)), (Some(1), Some(2))]
+        );
+        assert_eq!(rows[1].b_only, vec![2, 3, 4]);
+        assert!(rows[1].a_only.is_empty());
+    }
+
+    #[test]
+    fn comparison_data_adds_b_and_difference() {
+        let reference = [
+            seg("m1", "A", 0.0, "共有します"),
+            seg("m2", "A", 0.0, "はい"),
+        ];
+        let hyp_a = [
+            seg("m1", "x", 0.0, "強有します"),
+            seg("m2", "x", 0.0, "はい"),
+        ];
+        let hyp_b = [
+            seg("m1", "y", 0.0, "共有します"),
+            seg("m2", "y", 0.0, "はい"),
+        ];
+        let a = cpcer_report(&reference, &hyp_a);
+        let b = cpcer_report(&reference, &hyp_b);
+        let data = comparison_data(&a, &b, &bootstrap(), None, Language::En).unwrap();
+        assert_eq!(data["total"]["substitutions"], 1);
+        let c = &data["comparison"];
+        assert_eq!(c["total_b"]["errors"], 0);
+        assert!(c["confusions_b"].as_array().unwrap().is_empty());
+        assert!(c["difference"].as_f64().unwrap() < 0.0);
+        assert_eq!(c["interval"]["resamples"], 200);
+        let m1 = &data["sessions"][0];
+        assert_eq!(m1["b"]["counts"]["errors"], 0);
+        assert_eq!(m1["b"]["segments"][0]["speaker"], "y");
+        assert_eq!(m1["b"]["alignment"]["assignment"]["A"], "y");
+        assert_eq!(m1["rows"][0]["a_only"][0], 0);
+        assert!(data["warnings"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn comparison_data_labels_one_sided_warnings() {
+        let reference = [seg("m1", "A", 0.0, "はい")];
+        let hyp_a = [seg("m1", "x", 0.0, "はい")];
+        let hyp_b: [Segment; 0] = [];
+        let a = cpcer_report(&reference, &hyp_a);
+        let b = cpcer_report(&reference, &hyp_b);
+        let data = comparison_data(&a, &b, &bootstrap(), None, Language::En).unwrap();
+        let warnings: Vec<&str> = data["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|w| w.as_str().unwrap())
+            .collect();
+        assert!(warnings[0].starts_with("hyp B: "), "{warnings:?}");
+        assert!(warnings.last().unwrap().contains("at least 2 sessions"));
+        assert!(data["comparison"]["interval"]["low"].is_null());
+    }
+
+    #[test]
+    fn comparison_warnings_label_hyps_and_add_too_few_sessions() {
+        let reference = [seg("m1", "A", 0.0, "はい")];
+        let hyp_a = [seg("m1", "x", 0.0, "はい")];
+        let hyp_b: [Segment; 0] = [];
+        let a = cpcer_report(&reference, &hyp_a);
+        let b = cpcer_report(&reference, &hyp_b);
+        let warnings = comparison_warnings(&a, &b);
+        assert!(matches!(
+            warnings[0],
+            (Some("b"), ref w) if matches!(**w, Warning::MissingHypSession { .. })
+        ));
+        assert!(matches!(
+            warnings.last(),
+            Some((None, w)) if matches!(**w, Warning::TooFewSessions { sessions: 1 })
+        ));
+    }
+
+    #[test]
+    fn comparison_data_rejects_different_metrics() {
+        let reference = [seg("m1", "A", 0.0, "はい")];
+        let a = cpcer_report(&reference, &reference);
+        let metric = CpErrorRate::cpwer(Normalizer::NONE);
+        let b = align(&reference, &reference, &metric, None).unwrap();
+        assert!(matches!(
+            comparison_data(&a, &b, &bootstrap(), None, Language::En),
+            Err(Error::Config(_))
+        ));
     }
 
     #[test]
