@@ -328,8 +328,8 @@ ES2004a 1 12.30 0.41 okay 0.93</code></pre>
   <table>
     <thead><tr><th style="width:5em">単位</th><th>分け方</th><th>指標名</th></tr></thead>
     <tbody>
-      <tr><td><code>word</code></td><td>Python の <code>str.isspace</code> が空白とする文字すべて（tab、全角空白を含む）で区切る。MeetEval と同じ。jiwer 4.0.0 は半角 space だけで区切るので、tab や全角空白が 1 つだけ挟まった入力では WER が合わない（#37）</td><td><code>wer</code>、<code>cpwer</code>、<code>tcpwer</code></td></tr>
-      <tr><td><code>char</code></td><td>既定では空白を除き（U2）、code point ごとに分ける（U5）</td><td><code>cer</code>、<code>cpcer</code>、<code>tcpcer</code></td></tr>
+      <tr><td><code>word</code></td><td>Python の <code>str.isspace</code> が空白とする文字すべて（tab、全角空白を含む）で区切る。MeetEval と同じ。jiwer 4.0.0 は半角 space だけで区切るので、tab や全角空白が 1 つだけ挟まった入力では WER が合わない（#37）</td><td><code>wer</code>、<code>cpwer</code>、<code>tcpwer</code>、<code>orcwer</code>、<code>greedy-orcwer</code></td></tr>
+      <tr><td><code>char</code></td><td>既定では空白を除き（U2）、code point ごとに分ける（U5）</td><td><code>cer</code>、<code>cpcer</code>、<code>tcpcer</code>、<code>orccer</code>、<code>greedy-orccer</code></td></tr>
     </tbody>
   </table>
   </div>
