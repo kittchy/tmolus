@@ -82,10 +82,44 @@ cpCER | tok=char | norm=none | tmolus 0.1.0
 $ tmolus report examples/ref.seglst.json examples/hyp.seglst.json --metric cpcer -o report.html
 ```
 
-`report` は、session 一覧、alignment、よく間違える組み合わせを 1 つの HTML file に出します。file を開くだけで見られ、外部への通信はしません。segment に `audio_path` があれば、HTML の場所からの相対 path として発話の区間を再生します。音声が開けないときは、画面に file を drop できます。画面の文言は英語で、`--language ja`（Python は `language="ja"`）で日本語になります。Python では `tmolus.report(ref, hyp, metric="cpcer")` が同じ HTML を文字列で返します。
+`report` は、session 一覧、alignment、よく間違える組み合わせを 1 つの HTML file に出します。file を開くだけで見られ、外部への通信はしません。segment に `audio_path` があれば、HTML の場所からの相対 path として発話の区間を再生します。`audio_path` は HTML がそのまま開くので、`http://` などの URL が入っていると開いたときにその先へ接続します。信頼できない入力から作った HTML を共有するときは確かめてください。音声が開けないときは、画面に file を drop できます。画面の文言は英語で、`--language ja`（Python は `language="ja"`）で日本語になります。Python では `tmolus.report(ref, hyp, metric="cpcer")` が同じ HTML を文字列で返します。
 
 ```console
 $ tmolus convert examples/ref.seglst.json ref.jsonl
 ```
 
 `convert` は SegLST と JSONL を相互に変換します。読み込み時と同じ検証を通します。
+
+## 信頼区間と 2 つのモデルの比較
+
+誤り率がどのくらい揺れうるかは、session を重複ありで選び直す bootstrap で見積もります。区間は percentile 法で取り、既定は 95%・乱数の種 12345 です。同じ種なら同じ区間が出ます。session が 1 つしかないときは区間を出さず、警告を返します。
+
+`score` は `--bootstrap N` を付けたときだけ区間を出します。Python は `evaluate(..., bootstrap=N)` で、`result["cpcer"].interval` が `(low, high)` になります。
+
+```console
+$ tmolus score examples/ref.seglst.json examples/hyp.seglst.json --metrics cpcer --bootstrap 1000
+metric    rate               ci  errors   n  sub  del  ins
+cpcer   31.15%  [9.38%, 55.17%]      19  61    2    9    8
+
+cpcer  cpCER | tok=char | norm=none | tmolus 0.1.0
+ci: percentile bootstrap over sessions, confidence=0.95, resamples=1000, seed=12345
+```
+
+2 つのモデルを比べるときは `compare` を使います。同じ session の組を両方の hyp に使い（対応のある bootstrap）、誤り率の差 B − A の区間を出します。区間が 0 をまたがなければ、その差は偶然とは言いにくい差です。下の例は、説明のため hyp B に ref そのものを渡しています。
+
+```console
+$ tmolus compare examples/ref.seglst.json examples/hyp.seglst.json examples/ref.seglst.json --metrics cpcer
+metric   hyp A  hyp B     B - A           ci (B - A)
+cpcer   31.15%  0.00%  -31.15pt  [-55.17pt, -9.38pt]
+
+cpcer  cpCER | tok=char | norm=none | tmolus 0.1.0
+ci: paired percentile bootstrap over sessions, confidence=0.95, resamples=1000, seed=12345
+```
+
+```python
+comparison = tmolus.compare("ref.stm", "model_a.stm", "model_b.stm", metrics=["cpwer"])
+d = comparison["cpwer"]
+print(d.difference, d.interval)  # B − A と、その 95% 区間
+```
+
+`compare` は既定で 1000 回選び直します（`--bootstrap` / `bootstrap=` で変えられます）。ref にあって片方の hyp に無い session は、その hyp を空として採点し、`hyp A:` か `hyp B:` を付けて警告します。

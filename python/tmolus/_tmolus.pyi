@@ -170,6 +170,75 @@ def evaluate(
     """
 
 @final
+class Difference:
+    """1 つの指標の、2 つの hyp の差。`compare` の結果から `comparison["wer"]` で引く。"""
+
+    @property
+    def name(self) -> str: ...
+    @property
+    def difference(self) -> float | None:
+        """hyp B の誤り率から hyp A の誤り率を引いた値。B が良ければ負になる。"""
+    @property
+    def interval(self) -> tuple[float, float] | None:
+        """差の信頼区間 `(low, high)`。session が 1 つのときは `None`。"""
+    @property
+    def a(self) -> Score | DerScore:
+        """hyp A の全体の結果。`interval` に A の誤り率の信頼区間を持つ。"""
+    @property
+    def b(self) -> Score | DerScore:
+        """hyp B の全体の結果。`interval` に B の誤り率の信頼区間を持つ。"""
+
+@final
+class Comparison:
+    """`compare` の結果。`comparison["wer"]` で指標ごとの差を引く。"""
+
+    def __getitem__(self, name: str) -> Difference: ...
+    def __contains__(self, name: object) -> bool: ...
+    @property
+    def warnings(self) -> list[str]:
+        """採点は続けたが、利用者に知らせる事柄。
+
+        片方の hyp だけの警告は `hyp A: ` か `hyp B: ` で始まる。
+        """
+    def to_dict(self) -> dict[str, Any]:
+        """`metrics` と `warnings` を持つ `dict` にする。
+
+        `metrics` は指標の名前から `difference`・`interval`・`a`・`b` への `dict`。
+        """
+    def to_json(self) -> str:
+        """`to_dict` と同じ中身の JSON の文字列にする。"""
+
+def compare(
+    reference: _Input,
+    hyp_a: _Input,
+    hyp_b: _Input,
+    *,
+    metrics: Sequence[_Metric],
+    normalizer: _Normalizer | None = None,
+    cer_space: _CerSpace = "ignore",
+    collar: float | None = None,
+    der_collar_width: float = 0.0,
+    der_overlap: _DerOverlap = "include",
+    uem: _Uem | None = None,
+    bootstrap: int = 1000,
+    confidence: float = 0.95,
+    seed: int = 12345,
+) -> Comparison:
+    """同じ ref で 2 つの hyp を採点し、指標ごとに誤り率の差 (B - A) とその信頼区間を返す。
+
+    差の区間は、同じ session の組を両方の hyp に使う対応のある bootstrap で求める。
+    区間が 0 をまたがなければ、差は選び直しの揺れでは説明しにくい。
+    ref にあって片方の hyp に無い session は、その hyp を空として採点し、`warnings` に知らせる。
+    指標の引数は `evaluate` と同じ。`bootstrap` は選び直す回数、`confidence` は信頼水準、
+    `seed` は乱数の種。
+
+    Raises:
+        FormatError: 入力が読めない、形式が正しくない、または検証に通らない。
+        MissingKeyError: 選んだ指標に必要な key が入力に無い。
+        ConfigError: 引数の値や組み合わせが不正。
+    """
+
+@final
 class Alignment:
     """1 session の alignment。
 

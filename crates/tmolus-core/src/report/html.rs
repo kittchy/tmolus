@@ -108,11 +108,7 @@ pub fn data(report: &AlignReport, options: Options<'_>) -> Result<Map<String, Va
         language,
         der,
     } = options;
-    let separator = if report.metric.ends_with("wer") {
-        " "
-    } else {
-        ""
-    };
+    let separator = report.token_separator();
     let mut total = Counts::default();
     for a in &report.sessions {
         total += a.counts;

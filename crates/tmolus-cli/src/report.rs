@@ -33,7 +33,7 @@ enum LanguageArg {
 
 /// file を読んで alignment を求め、HTML に書き出す。警告は標準 error にも出す。
 pub fn run(args: &ReportArgs) -> Result<(), Box<dyn std::error::Error>> {
-    let (report, _) = load_and_align(&args.input, None)?;
+    let report = load_and_align(&args.input, None)?;
     for w in &report.warnings {
         eprintln!("tmolus: warning: {}", warning_message(w, true));
     }
