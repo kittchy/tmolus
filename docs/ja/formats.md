@@ -1,6 +1,5 @@
 # 入力
 
-
 0.1.0 で読めるのは [SegLST](https://github.com/fgnt/meeteval) と JSONL です。CLI は拡張子（`.seglst.json`、`.jsonl`）で形式を決めます。
 
 ```json

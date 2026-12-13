@@ -7,7 +7,9 @@
   </picture>
 </h1>
 
-**誰が、いつ、何を言ったか。会議の音声認識を 1 回の呼び出しで評価する。**
+**English** | [日本語](README.ja.md)
+
+**Who said what, and when. Evaluate meeting speech recognition in a single call.**
 
 [![CI](https://github.com/kittchy/tmolus/actions/workflows/ci.yml/badge.svg)](https://github.com/kittchy/tmolus/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/tmolus)](https://pypi.org/project/tmolus/)
@@ -19,45 +21,45 @@ WER / CER ・ cpWER / cpCER
 
 </div>
 
-## なぜ作るのか
+## Why tmolus
 
-会議の書き起こしは、文字が合っているだけでは足りません。発言者と時刻も合っている必要があります。
-いまは、この 3 つを測るのに 3 種類の道具が要ります。
+For meeting transcripts, getting the words right is not enough. The speakers and timings must be right too.
+Today, measuring these three takes three kinds of tools.
 
-| 測りたいもの | いま使う道具 | 困ること |
+| What to measure | Tools today | Problem |
 | --- | --- | --- |
-| 文字の誤り | sclite、jiwer | 話者と時刻を扱わない |
-| 話者つきの誤り | MeetEval | PyPI に wheel が無く、install のたびに C++ の build が走る |
-| 話者分離の誤り | pyannote.metrics、md-eval | 必須依存が多い。collar の意味がツールで 2 倍違う |
+| Word errors | sclite, jiwer | No speakers or timings |
+| Speaker-attributed errors | MeetEval | No wheel on PyPI; every install builds C++ |
+| Diarization errors | pyannote.metrics, md-eval | Many required dependencies. "collar" means values that differ by a factor of two between tools |
 
-tmolus は、これを 1 つの package にまとめます。
+tmolus puts these into one package.
 
-- **1 行で入る。** `uv add tmolus` だけ。compiler も必須依存も要りません（core は Rust、wheel は abi3）。
-- **条件が数字に付いてくる。** 正規化と文字の単位を 1 行の signature として結果に付けます。
-- **数字から原因に戻れる。** 誤りの位置を、元の発話に戻れる形で出します。
-- **日本語の CER を標準で扱う。** 空白で区切る前処理は要りません。
-- **数値は MeetEval 0.4.3 に合わせる。** 新しい定義は作らず、同じ数字を軽く出します。
+- **One-line install.** Just `uv add tmolus`. No compiler or required dependencies (the core is Rust, the wheel is abi3).
+- **Conditions travel with the numbers.** Normalization and token units are attached to each result as a one-line signature.
+- **From numbers back to causes.** Errors are reported in a form that leads back to the original utterances.
+- **Japanese CER out of the box.** No space-segmentation preprocessing needed.
+- **Numbers match MeetEval 0.4.3.** No new definitions; the same numbers, faster.
 
-0.1.0 で測れるのは WER、CER、cpWER、cpCER です。時刻と話者分離の指標は、まだありません。
+0.1.0 measures WER, CER, cpWER and cpCER. Timing and diarization metrics are not in it yet.
 
-## install
+## Install
 
-| 使い方 | command |
+| Use | Command |
 | --- | --- |
-| Python | `uv add tmolus`（または `pip install tmolus`） |
-| CLI | `cargo install tmolus-cli`（binary 名は `tmolus`） |
-| CLI（cargo なし） | [GitHub Releases](https://github.com/kittchy/tmolus/releases) から platform の file を落として展開する |
-| Rust の library | `cargo add tmolus` |
+| Python | `uv add tmolus` (or `pip install tmolus`) |
+| CLI | `cargo install tmolus-cli` (binary name: `tmolus`) |
+| CLI (without cargo) | Download and extract the file for your platform from [GitHub Releases](https://github.com/kittchy/tmolus/releases) |
+| Rust library | `cargo add tmolus` |
 
-Python の wheel には CLI は入っていません。
+The Python wheel does not include the CLI.
 
-GitHub Releases の binary は Linux（x86_64、aarch64。musl で静的 link）、macOS（arm64、x86_64）、Windows（x86_64）向けです。0.1.0 より後の版から置いています。
+GitHub Releases has binaries for Linux (x86_64, aarch64; statically linked with musl), macOS (arm64, x86_64) and Windows (x86_64), for versions after 0.1.0.
 
-crate 名と directory 名は違います。計算の crate `tmolus` は `crates/tmolus-core` に、CLI の crate `tmolus-cli` は `crates/tmolus-cli` にあります。
+Crate names differ from directory names. The computation crate `tmolus` is in `crates/tmolus-core`, and the CLI crate `tmolus-cli` is in `crates/tmolus-cli`.
 
-## クイックスタート
+## Quick start
 
-[`examples/`](examples) の入力で、文字の誤り（CER）と話者つきの誤り（cpCER）を測ります。
+Measure character errors (CER) and speaker-attributed character errors (cpCER) on the inputs in [`examples/`](examples).
 
 ```python
 import tmolus
@@ -81,39 +83,39 @@ cer    CER | tok=char | norm=none | tmolus 0.1.0
 cpcer  cpCER | tok=char | norm=none | tmolus 0.1.0
 ```
 
-## 速さ
+## Speed
 
-同じ入力で、cpWER・tcpWER を MeetEval 0.4.3 と、DER を pyannote.metrics 4.3.0 と比べました（tmolus は main の版）。測り方は [他のツールとの違い](docs/comparison.md#速さ) にあります。
+On the same input, cpWER and tcpWER were compared with MeetEval 0.4.3, and DER with pyannote.metrics 4.3.0 (tmolus from main). How they were measured is in [Differences from other tools](docs/en/comparison.md#speed).
 
-| 入力 | 指標 | MeetEval API | tmolus API | MeetEval CLI | tmolus CLI |
+| Input | Metric | MeetEval API | tmolus API | MeetEval CLI | tmolus CLI |
 | --- | --- | --: | --: | --: | --: |
-| ES2004a x1 (2,615 語) | cpWER | 31.2 ms | 40.2 ms | 414.6 ms | 43.3 ms |
-| ES2004a x1 (2,615 語) | tcpWER | 49.7 ms | 3.8 ms | 501.8 ms | 6.9 ms |
-| ES2004a x4 (10,460 語) | cpWER | 365.4 ms | 642.6 ms | 749.1 ms | 650.7 ms |
-| ES2004a x4 (10,460 語) | tcpWER | 302.2 ms | 13.9 ms | 731.4 ms | 19.0 ms |
-| ES2004a x16 (41,840 語) | cpWER | 5.30 s | 2.75 s | 5.52 s | 2.74 s |
-| ES2004a x16 (41,840 語) | tcpWER | 2.09 s | 38.5 ms | 2.18 s | 49.0 ms |
+| ES2004a x1 (2,615 words) | cpWER | 31.2 ms | 40.2 ms | 414.6 ms | 43.3 ms |
+| ES2004a x1 (2,615 words) | tcpWER | 49.7 ms | 3.8 ms | 501.8 ms | 6.9 ms |
+| ES2004a x4 (10,460 words) | cpWER | 365.4 ms | 642.6 ms | 749.1 ms | 650.7 ms |
+| ES2004a x4 (10,460 words) | tcpWER | 302.2 ms | 13.9 ms | 731.4 ms | 19.0 ms |
+| ES2004a x16 (41,840 words) | cpWER | 5.30 s | 2.75 s | 5.52 s | 2.74 s |
+| ES2004a x16 (41,840 words) | tcpWER | 2.09 s | 38.5 ms | 2.18 s | 49.0 ms |
 
-| 入力 | pyannote.metrics API | tmolus API | tmolus CLI |
+| Input | pyannote.metrics API | tmolus API | tmolus CLI |
 | --- | --: | --: | --: |
-| ES2004a x1 (260 発話) | 103.3 ms | 0.7 ms | 2.3 ms |
-| ES2004a x4 (1,040 発話) | 1.30 s | 1.7 ms | 4.5 ms |
-| ES2004a x16 (4,160 発話) | 18.18 s | 5.8 ms | 8.9 ms |
+| ES2004a x1 (260 utterances) | 103.3 ms | 0.7 ms | 2.3 ms |
+| ES2004a x4 (1,040 utterances) | 1.30 s | 1.7 ms | 4.5 ms |
+| ES2004a x16 (4,160 utterances) | 18.18 s | 5.8 ms | 8.9 ms |
 
-どの行も、両者の値（cpWER・tcpWER は誤り数と ref の単語数、DER は誤り率）が一致することを確かめています。
+Every row was checked to give the same values in both tools (error counts and ref word counts for cpWER and tcpWER, error rate for DER).
 
-## ドキュメント
+## Documentation
 
-| 文書 | 内容 |
+| Document | Contents |
 | --- | --- |
-| [使い方](docs/usage.md) | Python と CLI（`evaluate`、`align`、`score`、`compare`、`convert`）、入力の渡し方、信頼区間と 2 つのモデルの比較 |
-| [数え方の設定](docs/scoring.md) | 正規化、単語の区切り、CER の空白、signature の読み方 |
-| [DER](docs/der.md) | 話者分離の指標、collar、評価区間（UEM） |
-| [入力](docs/formats.md) | 読める形式と列の意味 |
-| [他のツールとの違い](docs/comparison.md) | jiwer、MeetEval、ESPnet との数え方の差、速さの測り方 |
-| [開発](docs/development.md) | 構成、開発の command、リリース手順 |
-| [PRD](docs/prd.html)・[DD](docs/dd.html) | 要件と設計 |
+| [Usage](docs/en/usage.md) | Python and CLI (`evaluate`, `align`, `score`, `compare`, `convert`), input types, confidence intervals and comparing two models |
+| [Scoring settings](docs/en/scoring.md) | Normalization, word splitting, spaces in CER, reading the signature |
+| [DER](docs/en/der.md) | Diarization metric, collar, evaluation regions (UEM) |
+| [Input](docs/en/formats.md) | Supported formats and fields |
+| [Differences from other tools](docs/en/comparison.md) | How counting differs from jiwer, MeetEval and ESPnet; how speed was measured |
+| [Development](docs/en/development.md) | Architecture, development commands, release steps |
+| [PRD](docs/prd.html), [DD](docs/dd.html) | Requirements and design (Japanese) |
 
 ## License
 
-[MIT](LICENSE-MIT) と [Apache-2.0](LICENSE-APACHE) のどちらかを選べます。
+Licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.

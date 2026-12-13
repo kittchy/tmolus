@@ -25,6 +25,7 @@ pull request の差分を読み、下の観点で問題を探して GitHub に�
 - 性能上の問題（不要なコピー、計算量）
 - テストの不足。追加・変更した振る舞いにテストがあるか
 - 設計書（`docs/prd.html`, `docs/dd.html`）と食い違っていないか
+- 利用者向けの文書（`README.md` / `README.ja.md`、`docs/en/` / `docs/ja/`）を片方の言語だけ直していないか
 
 ### Rust（`crates/`）
 
