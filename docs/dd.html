@@ -536,7 +536,7 @@ def evaluate(ref, hyp, *, metrics, normalizer="none", collar=None, cer_space="ig
 def compare(ref, hyp_a, hyp_b, *, metrics, ...,          # 指標の引数は evaluate と同じ
             bootstrap=1000, confidence=0.95, seed=12345) -&gt; Comparison
 def align(ref, hyp, *, metric, normalizer="none", cer_space="ignore", collar=None) -&gt; Alignments
-def report(ref, hyp, *, metric, normalizer="none", cer_space="ignore", collar=None, title=None, language="en") -&gt; str
+def report(ref, hyp, *, metric, hyp_b=None, normalizer="none", cer_space="ignore", collar=None, title=None, language="en") -&gt; str
 def wer(ref, hyp, *, normalizer="none") -&gt; Score      # 文字列か文字列の list
 def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></pre>
   <p><code>collar</code> は tcp 系の指標を選んだときだけ必須です（U1）。指定がなければ <code>ConfigError</code> にします。tcp 系を選ばずに <code>collar</code> を渡したときも、DER の <code>der_collar_width</code> との取り違えを防ぐため <code>ConfigError</code> にします（CLI は終了 code 2）。<code>der_collar_width</code> は全幅の秒数です（U3）。</p>
@@ -653,6 +653,25 @@ def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></
     <li>JSON の中の <code>&lt;</code> は <code>\u003c</code> にし、発話の文字列で script 要素が閉じないようにします。</li>
   </ul>
   <p>画面には、session 一覧（見出しで並べ替え。既定は誤り率の高い順。件数は S / D / I / N の略号でなく「置換」「削除」「挿入」「ref の単語数（文字数）」と書く）、よく間違える組み合わせ、選んだ session の alignment を出します。S / D / I は色に加えて CLI と同じ記号と線の形（置換は破線の枠、削除は取り消し線、挿入は二重下線）で区別します。</p>
+  <h3 id="html-compare">HTML レポートでの 2 つの hyp の比較</h3>
+  <p>hyp を 2 つ渡すと（CLI は 3 つ目の位置引数、Python は <code>hyp_b</code>）、1 つ目を A、2 つ目を B として比べる HTML を出します。JSON は A の結果を上の形で持ち、次の key を足します。</p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th style="width:12em">key</th><th>中身</th></tr></thead>
+    <tbody>
+      <tr><td><code>comparison</code></td><td>B の全体の件数 <code>total_b</code>、B の置換の組 <code>confusions_b</code>、誤り率の差（B − A）<code>difference</code>、差の信頼区間 <code>interval</code>（<code>compare</code> の JSON と同じ形）</td></tr>
+      <tr><td><code>sessions[].b</code></td><td>B の <code>counts</code>、<code>alignment</code>、<code>lines</code>、hyp の <code>segments</code></td></tr>
+      <tr><td><code>sessions[].rows</code></td><td>表示の 1 行ごとの A と B の行の番号 <code>a</code>・<code>b</code>（<code>lines</code> の添字、無ければ <code>null</code>）と、片方だけの誤りの操作の番号 <code>a_only</code>・<code>b_only</code>（<code>alignment.ops</code> の添字）</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <ul>
+    <li>ref の行は、同じ ref の segment の行どうしを組にします。「片方だけの誤り」は ref の token ごとに決めます。A で一致、B で置換か削除なら B だけの誤りです。挿入は、前にある ref の token の数とその間で何個目かで箇所を決め、相手の同じ箇所に挿入が無ければ片方だけの誤りです。</li>
+    <li>どの ref の segment にも入らない挿入の行（hyp の行）は相手と組にせず、その誤りをすべて片方だけの誤りとします。並びは A の行の順を基に、B にしか無い行を B の中で直前にある行の後ろに入れます。</li>
+    <li>差の信頼区間は <code>compare</code> の既定と同じ設定（1000 回、95%、種 12345）の対応のある bootstrap で求めます。session が 1 つなら区間を求めず、警告を出します。</li>
+    <li>警告は、両方の hyp にあるものはそのまま、片方だけのものには <code>hyp A: </code> か <code>hyp B: </code> を付けます。</li>
+    <li>画面は、session 一覧に A・B の誤り率と差を並べ（既定は差の大きい順）、alignment は組にした行を A、B の順に出します。「B だけの誤り（A は正しい）」「A だけの誤り（B は正しい）」で行を絞り込め、片方だけの誤りは枠で囲みます。</li>
+  </ul>
   <p>音声は、行の持ち主の segment の <code>audio_path</code>（無ければ同じ session で最初に見つかる <code>audio_path</code>）を、HTML の場所からの相対 path としてそのまま使い、<code>#t=開始,終了</code> で区間を再生します。開けないときは、画面に file を drop するか選ぶと、file 名が同じ <code>audio_path</code> の代わりに使います。file が 1 つなら、名前が違ってもすべての発話に使います。</p>
 </section>
 
@@ -668,7 +687,7 @@ tmolus compare &lt;ref&gt; &lt;hyp_a&gt; &lt;hyp_b&gt; --metrics ...（score と
 tmolus align   &lt;ref&gt; &lt;hyp&gt; --metric cpcer [--session ID] [--only-errors]
                               [--color auto|always|never] [--format text|json]
 tmolus convert &lt;in&gt; &lt;out&gt;  [--from FORMAT] [--to FORMAT]
-tmolus report  &lt;ref&gt; &lt;hyp&gt; --metric cpcer -o report.html [--title TITLE] [--language en|ja]</code></pre>
+tmolus report  &lt;ref&gt; &lt;hyp&gt; [&lt;hyp_b&gt;] --metric cpcer -o report.html [--title TITLE] [--language en|ja]</code></pre>
   <ul>
     <li>色は端末に出すときだけ付けます。pipe や file への出力では付けません。環境変数 <code>NO_COLOR</code> があれば付けません。</li>
     <li>色が無くても読めるよう、記号を併用します。<code>[a→b]</code> が置換、<code>[-a-]</code> が削除、<code>{+a+}</code> が挿入です。</li>
@@ -679,7 +698,7 @@ tmolus report  &lt;ref&gt; &lt;hyp&gt; --metric cpcer -o report.html [--title TI
     <li>Lhotse の manifest は拡張子で決められないので、<code>convert</code> では <code>--from lhotse</code>、<code>score</code> と <code>align</code> では <code>--ref-format lhotse</code> / <code>--hyp-format lhotse</code> で指定します。</li>
     <li>書き出せる形式は SegLST、JSONL、STM、RTTM です。CTM と Lhotse を <code>--to</code> に指定したときは引数の誤り（2）です。</li>
     <li><code>--uem</code> は DER を選んだときだけ使えます。DER を選ばずに渡したときは引数の誤り（2）です。</li>
-    <li><code>report</code> は <code>align</code> と同じ入力の option（形式、<code>--metric</code>、<code>--normalizer</code>、<code>--cer-space</code>、<code>--collar</code>）を受け、8 章の HTML レポートを <code>-o</code> の file に書きます。警告は標準 error にも出します。</li>
+    <li><code>report</code> は <code>align</code> と同じ入力の option（形式、<code>--metric</code>、<code>--normalizer</code>、<code>--cer-space</code>、<code>--collar</code>）を受け、8 章の HTML レポートを <code>-o</code> の file に書きます。警告は標準 error にも出します。3 つ目の位置引数に hyp B を渡すと、2 つの hyp を比べる HTML にします。</li>
   </ul>
 </section>
 

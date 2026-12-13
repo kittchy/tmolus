@@ -320,8 +320,11 @@ fn align(
 }
 
 /// ref と hyp の alignment を、1 つの file で開ける HTML の文字列にして返す。
+///
+/// `hyp_b` を渡すと、`hypothesis` を A として 2 つの hyp を比べる HTML にする。差の信頼区間は
+/// `compare` の既定と同じ設定（1000 回、95%、種 12345）で求める。
 #[pyfunction]
-#[pyo3(signature = (reference, hypothesis, *, metric, normalizer = None, cer_space = "ignore", collar = None, title = None, language = "en"))]
+#[pyo3(signature = (reference, hypothesis, *, metric, hyp_b = None, normalizer = None, cer_space = "ignore", collar = None, title = None, language = "en"))]
 #[pyo3(name = "report")]
 #[allow(
     clippy::too_many_arguments,
@@ -332,6 +335,7 @@ fn report_html(
     reference: &Bound<'_, PyAny>,
     hypothesis: &Bound<'_, PyAny>,
     metric: &str,
+    hyp_b: Option<&Bound<'_, PyAny>>,
     normalizer: Option<&Bound<'_, PyAny>>,
     cer_space: &str,
     collar: Option<f64>,
@@ -339,10 +343,17 @@ fn report_html(
     language: &str,
 ) -> PyResult<String> {
     let language: Language = language.parse().map_err(to_py_err)?;
-    let report = align_report(
+    let a = align_report(
         py, reference, hypothesis, metric, normalizer, cer_space, collar,
     )?;
-    Ok(py.detach(|| html::render(&report, title, language)))
+    let Some(hyp_b) = hyp_b else {
+        return Ok(py.detach(|| html::render(&a, title, language)));
+    };
+    let b = align_report(py, reference, hyp_b, metric, normalizer, cer_space, collar)?;
+    let bootstrap =
+        Bootstrap::new(DEFAULT_RESAMPLES, DEFAULT_CONFIDENCE, DEFAULT_SEED).map_err(to_py_err)?;
+    py.detach(|| html::render_comparison(&a, &b, &bootstrap, title, language))
+        .map_err(to_py_err)
 }
 
 /// `align` と `report` の共通部分。入力を読み、alignment を求める。読み込みの警告は先頭に入れる。

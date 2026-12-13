@@ -306,6 +306,7 @@ def report(
     hypothesis: _Input,
     *,
     metric: _AlignMetric,
+    hyp_b: _Input | None = None,
     normalizer: _Normalizer | None = None,
     cer_space: _CerSpace = "ignore",
     collar: float | None = None,
@@ -318,6 +319,9 @@ def report(
     音声は segment の `audio_path` を HTML の場所からの相対 path として参照する。
     警告は HTML の中に出す。`title` を省略すると見出しは "tmolus report"。
     画面の文言は `language` で選ぶ。既定は英語。
+
+    `hyp_b` を渡すと、`hypothesis` を A として 2 つの hyp を比べる HTML にする。片方だけの誤りに
+    絞り込め、誤り率の差 (B - A) と `compare` の既定と同じ設定の信頼区間を出す。
 
     Raises:
         FormatError: 入力が読めない、形式が正しくない、または検証に通らない。
