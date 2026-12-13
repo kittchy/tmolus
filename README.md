@@ -87,15 +87,15 @@ MeetEval 0.4.3 と同じ入力で、cpWER と tcpWER の実行時間を測りま
 
 | 入力 | 指標 | MeetEval API | tmolus API | MeetEval CLI | tmolus CLI |
 | --- | --- | --: | --: | --: | --: |
-| ES2004a x1 (2,615 語) | cpWER | 33.2 ms | 47.8 ms | 499.5 ms | 42.8 ms |
-| ES2004a x1 (2,615 語) | tcpWER | 48.0 ms | 3.7 ms | 484.1 ms | 5.8 ms |
-| ES2004a x4 (10,460 語) | cpWER | 365.8 ms | 642.8 ms | 751.1 ms | 643.4 ms |
-| ES2004a x4 (10,460 語) | tcpWER | 303.8 ms | 13.9 ms | 700.2 ms | 17.0 ms |
-| ES2004a x16 (41,840 語) | cpWER | 5.19 s | 2.81 s | 5.64 s | 2.76 s |
-| ES2004a x16 (41,840 語) | tcpWER | 2.02 s | 35.9 ms | 2.52 s | 51.0 ms |
+| ES2004a x1 (2,615 語) | cpWER | 42.0 ms | 7.2 ms | 501.6 ms | 8.8 ms |
+| ES2004a x1 (2,615 語) | tcpWER | 65.1 ms | 4.8 ms | 513.9 ms | 6.9 ms |
+| ES2004a x4 (10,460 語) | cpWER | 415.5 ms | 63.9 ms | 848.0 ms | 64.4 ms |
+| ES2004a x4 (10,460 語) | tcpWER | 321.1 ms | 14.9 ms | 763.4 ms | 21.2 ms |
+| ES2004a x16 (41,840 語) | cpWER | 6.13 s | 454.4 ms | 6.59 s | 462.3 ms |
+| ES2004a x16 (41,840 語) | tcpWER | 2.19 s | 48.2 ms | 2.78 s | 58.4 ms |
 
-- **tcpWER** は、どの長さでも tmolus が速いです（API で 13〜56 倍）。
-- **cpWER** は、x1・x4 では MeetEval が速く（API で 1.4〜1.8 倍）、x16 では tmolus が約 1.9 倍速いです。
+- **tcpWER** は、どの長さでも tmolus が速いです（API で 13〜45 倍）。
+- **cpWER** も、どの長さでも tmolus が速いです（API で 6〜13 倍）。
 - **CLI** は、MeetEval では Python の起動と import に毎回約 0.4 秒かかります。
 - 誤り数と ref の単語数は、API と CLI のすべての行で両者が一致しています。
 
