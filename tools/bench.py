@@ -3,16 +3,20 @@
 # dependencies = [
 #     "meeteval==0.4.3",
 #     "simplejson==4.3.0",
+#     "pyannote.metrics==4.3.0",
+#     "pyannote.core==6.1.0",
+#     "scipy==1.18.1",
 #     "tmolus",
 # ]
 # [tool.uv.sources]
 # tmolus = { path = ".." }
 # ///
-"""tmolus と MeetEval の cpWER・tcpWER の実行時間を、同じ入力で測る。
+"""tmolus と既存ツールの cpWER・tcpWER・DER の実行時間を、同じ入力で測る。
 
 使い方: uv run tools/bench.py [--repeat N] [--scales 1,4,16]
 入力は AMI ES2004a の参照と VibeVoice の仮説。scale 倍の長さの 1 session を、
 時刻をずらして並べて作る。結果は README に貼れる markdown の表で出す。
+cpWER・tcpWER は MeetEval、DER は pyannote.metrics と比べる。
 """
 
 import argparse
@@ -33,7 +37,10 @@ AMI_DIR = REPO_ROOT / "tests" / "parity" / "ami" / "ES2004a"
 TMOLUS_BIN = REPO_ROOT / "target" / "release" / "tmolus"
 
 MEETEVAL_VERSION = "0.4.3"
+PYANNOTE_METRICS_VERSION = "4.3.0"
 TCP_COLLAR = 5.0
+# DER の collar の全幅。境界の前後 0.25 秒ずつを外す
+DER_COLLAR_WIDTH = 0.5
 # 並べた会議の間に空ける秒数。前の会議の発話と時刻が重ならないようにする
 GAP_SECONDS = 60.0
 
@@ -122,6 +129,86 @@ def tmolus_cli(metric: str, ref: Path, hyp: Path):
     return score["errors"], score["n"]
 
 
+def write_der_inputs(dest: Path, scale: int) -> tuple[Path, Path, Path, int]:
+    """scale 倍の ref・hyp の RTTM と UEM を dest に書き、path と ref の発話数を返す。"""
+    names = ("ref.rttm", "vibevoice.rttm")
+    rows = [read_rttm(AMI_DIR / name) for name in names]
+    (uem_line,) = (AMI_DIR / "ref.uem").read_text(encoding="utf-8").split("\n", 1)[:1]
+    uem_fields = uem_line.split()
+    uem_begin, uem_end = float(uem_fields[2]), float(uem_fields[3])
+    ends = [start + dur for utterances in rows for _, _, start, dur in utterances]
+    # ref と hyp と UEM を同じ幅でずらし、複製どうしで時刻の関係を保つ
+    span = max([*ends, uem_end]) + GAP_SECONDS
+    paths = []
+    for name, utterances in zip(names, rows, strict=True):
+        lines = []
+        for k in range(scale):
+            for session, speaker, start, dur in utterances:
+                begin = start + k * span
+                lines.append(
+                    f"SPEAKER {session} 1 {begin:.3f} {dur:.3f} <NA> <NA> {speaker} <NA> <NA>"
+                )
+        path = dest / f"x{scale}.{name}"
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        paths.append(path)
+    uem_path = dest / f"x{scale}.ref.uem"
+    uem_lines = [
+        f"{uem_fields[0]} {uem_fields[1]} {uem_begin + k * span:.6f} {uem_end + k * span:.6f}"
+        for k in range(scale)
+    ]
+    uem_path.write_text("\n".join(uem_lines) + "\n", encoding="utf-8")
+    return paths[0], paths[1], uem_path, len(rows[0]) * scale
+
+
+def read_rttm(path: Path) -> list[tuple[str, str, float, float]]:
+    """RTTM の SPEAKER 行を (session, 話者, 始まり, 長さ) の list にする。"""
+    utterances = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        fields = line.split()
+        if fields and fields[0] == "SPEAKER":
+            utterances.append((fields[1], fields[7], float(fields[3]), float(fields[4])))
+    return utterances
+
+
+def pyannote_der(ref: Path, hyp: Path, uem: Path) -> float:
+    """pyannote.metrics で、file を読むところから DER を求める。
+
+    同じ話者の発話どうしの重なりを残すため、発話ごとに別の track にする。
+    """
+    from pyannote.core import Annotation, Segment, Timeline
+    from pyannote.metrics.diarization import DiarizationErrorRate
+
+    def annotation(path: Path) -> Annotation:
+        ann = Annotation()
+        for track, (_, speaker, start, dur) in enumerate(read_rttm(path)):
+            ann[Segment(start, start + dur), track] = speaker
+        return ann
+
+    spans = [line.split()[2:4] for line in uem.read_text(encoding="utf-8").splitlines()]
+    timeline = Timeline([Segment(float(b), float(e)) for b, e in spans])
+    metric = DiarizationErrorRate(collar=DER_COLLAR_WIDTH)
+    return metric(annotation(ref), annotation(hyp), uem=timeline)
+
+
+def tmolus_der_api(ref: Path, hyp: Path, uem: Path) -> float:
+    """tmolus の Python API で DER を求める。"""
+    import tmolus
+
+    result = tmolus.evaluate(
+        ref, hyp, metrics=["der"], der_collar_width=DER_COLLAR_WIDTH, uem=str(uem)
+    )
+    return result["der"].rate
+
+
+def tmolus_der_cli(ref: Path, hyp: Path, uem: Path) -> float:
+    """tmolus の CLI で DER を求める。"""
+    cmd = [str(TMOLUS_BIN), "score", str(ref), str(hyp), "--metrics", "der"]
+    cmd += ["--der-collar-width", str(DER_COLLAR_WIDTH), "--uem", str(uem), "--format", "json"]
+    out = subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
+    (score,) = json.loads(out)["metrics"]
+    return score["rate"]
+
+
 def machine() -> str:
     """測った machine を 1 行で返す。"""
     cpu = platform.processor() or platform.machine()
@@ -142,6 +229,22 @@ def fmt(seconds: float) -> str:
     return f"{seconds:.2f} s"
 
 
+def measure_der(tmp: Path, scale: int, repeat: int) -> str:
+    """scale 倍の入力で DER の時間を測り、表の 1 行を返す。値が食い違ったら止める。"""
+    ref, hyp, uem, utterances = write_der_inputs(tmp, scale)
+    p_api, p_rate = median_seconds(repeat, pyannote_der, ref, hyp, uem)
+    t_api, t_rate = median_seconds(repeat, tmolus_der_api, ref, hyp, uem)
+    t_cli, t_cli_rate = median_seconds(repeat, tmolus_der_cli, ref, hyp, uem)
+    # 速さだけでなく、3 通りが同じ数字を出していることも確かめる
+    if not (abs(p_rate - t_rate) < 1e-9 and t_rate == t_cli_rate):
+        raise SystemExit(
+            f"x{scale} DER: pyannote.metrics {p_rate}、tmolus API {t_rate}、tmolus CLI {t_cli_rate}"
+        )
+    label = f"ES2004a x{scale} ({utterances:,} 発話)"
+    cells = [label, fmt(p_api), fmt(t_api), fmt(t_cli)]
+    return "| " + " | ".join(cells) + " |"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repeat", type=int, default=5, help="1 つの条件を測る回数")
@@ -150,12 +253,16 @@ def main() -> None:
 
     if version("meeteval") != MEETEVAL_VERSION:
         raise SystemExit(f"meeteval {MEETEVAL_VERSION} が必要です")
+    if version("pyannote.metrics") != PYANNOTE_METRICS_VERSION:
+        raise SystemExit(f"pyannote.metrics {PYANNOTE_METRICS_VERSION} が必要です")
     subprocess.run(
         ["cargo", "build", "--release", "--quiet", "-p", "tmolus-cli"], cwd=REPO_ROOT, check=True
     )
 
     header = "| 入力 | 指標 | MeetEval API | tmolus API | MeetEval CLI | tmolus CLI |"
     rows = [header, "| --- | --- | --: | --: | --: | --: |"]
+    der_header = "| 入力 | pyannote.metrics API | tmolus API | tmolus CLI |"
+    der_rows = [der_header, "| --- | --: | --: | --: |"]
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         for scale in (int(s) for s in args.scales.split(",")):
@@ -178,16 +285,23 @@ def main() -> None:
                 cells = [label, name, fmt(m_api), fmt(t_api), fmt(m_cli), fmt(t_cli)]
                 rows.append("| " + " | ".join(cells) + " |")
                 print(rows[-1], file=sys.stderr)
+            der_rows.append(measure_der(tmp, scale, args.repeat))
+            print(der_rows[-1], file=sys.stderr)
 
     commit = subprocess.run(
         ["git", "rev-parse", "--short", "HEAD"], cwd=REPO_ROOT, capture_output=True, text=True
     ).stdout.strip()
     print(f"- machine: {machine()}")
-    print(f"- 版: tmolus {version('tmolus')} (commit {commit})、MeetEval {MEETEVAL_VERSION}")
+    print(
+        f"- 版: tmolus {version('tmolus')} (commit {commit})、MeetEval {MEETEVAL_VERSION}、"
+        f"pyannote.metrics {PYANNOTE_METRICS_VERSION}"
+    )
     print(f"- 回数: 1 回空回ししてから {args.repeat} 回測った中央値")
-    print(f"- tcpWER の collar: {TCP_COLLAR:g} 秒")
+    print(f"- tcpWER の collar: {TCP_COLLAR:g} 秒、DER の collar: 全幅 {DER_COLLAR_WIDTH:g} 秒")
     print()
     print("\n".join(rows))
+    print()
+    print("\n".join(der_rows))
 
 
 if __name__ == "__main__":

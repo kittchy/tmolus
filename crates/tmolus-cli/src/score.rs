@@ -1,18 +1,19 @@
 //! `tmolus score`：ref と hyp を採点し、表か JSON で出す。
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use clap::ValueEnum;
 use serde_json::{Value, json};
 use tmolus::bootstrap::{Bootstrap, ConfidenceInterval};
-use tmolus::io::{self};
+use tmolus::io::{self, validate::Warning};
 use tmolus::metric::{
     CpErrorRate, Der, DerOverlap, DerScore, ErrorRate, Metric, SessionScore, TcpErrorRate,
     check_collar_is_used,
 };
 use tmolus::model::Counts;
-use tmolus::report::{self, Report, Total, interval_json, session_score_json, total_json};
+use tmolus::model::Segment;
+use tmolus::report::{self, Report, Total, metric_total_json, session_score_json};
 use tmolus::text::{CerSpace, Normalizer};
 use tmolus::uem::Uem;
 
@@ -33,9 +34,31 @@ pub struct ScoreArgs {
     /// hyp の形式。省略すると拡張子で決める
     #[arg(long, value_enum)]
     hyp_format: Option<ReadFormatArg>,
+    #[command(flatten)]
+    metric: MetricOptions,
+    /// session ごとの結果も出す
+    #[arg(long)]
+    per_session: bool,
+    /// 全体の誤り率の信頼区間を、session を選び直す bootstrap で求める。値は選び直す回数（例: 1000）
+    #[arg(long, value_name = "N")]
+    bootstrap: Option<u32>,
+    /// 信頼区間の信頼水準。0 より大きく 1 より小さい値。省略すると 0.95
+    #[arg(long)]
+    confidence: Option<f64>,
+    /// bootstrap の乱数の種。同じ種なら同じ区間になる。省略すると 12345
+    #[arg(long)]
+    seed: Option<u64>,
+    /// 出力の形式
+    #[arg(long, value_enum, default_value = "table")]
+    format: OutputFormat,
+}
+
+/// 指標とその設定の引数。`score` と `compare` で共有する。
+#[derive(Debug, clap::Args)]
+pub(crate) struct MetricOptions {
     /// 採点する指標。`,` で区切って複数選べる
     #[arg(long, value_enum, value_delimiter = ',', required = true)]
-    metrics: Vec<MetricArg>,
+    pub(crate) metrics: Vec<MetricArg>,
     /// text の正規化。`,` で区切って組み合わせられる。適用の順は nfkc、lower、punct で固定
     #[arg(long, value_enum, value_delimiter = ',', default_value = "none")]
     normalizer: Vec<NormalizerArg>,
@@ -54,21 +77,6 @@ pub struct ScoreArgs {
     /// DER の評価区間（UEM）の file。無ければ、session ごとに ref と hyp の発話がある範囲の全体を採点する
     #[arg(long, value_name = "FILE")]
     uem: Option<PathBuf>,
-    /// session ごとの結果も出す
-    #[arg(long)]
-    per_session: bool,
-    /// 全体の誤り率の信頼区間を、session を選び直す bootstrap で求める。値は選び直す回数（例: 1000）
-    #[arg(long, value_name = "N")]
-    bootstrap: Option<u32>,
-    /// 信頼区間の信頼水準。0 より大きく 1 より小さい値。省略すると 0.95
-    #[arg(long)]
-    confidence: Option<f64>,
-    /// bootstrap の乱数の種。同じ種なら同じ区間になる。省略すると 12345
-    #[arg(long)]
-    seed: Option<u64>,
-    /// 出力の形式
-    #[arg(long, value_enum, default_value = "table")]
-    format: OutputFormat,
 }
 
 /// `--metrics` で選べる指標。core に実装があるものだけを並べる。
@@ -108,7 +116,7 @@ pub(crate) enum DerOverlapArg {
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
-enum OutputFormat {
+pub(crate) enum OutputFormat {
     Table,
     Json,
 }
@@ -164,77 +172,17 @@ pub(crate) fn check_collar(collar: Option<f64>, metrics: &[&dyn Metric]) {
 ///
 /// 警告は、表では標準 error に、JSON では `warnings` に出す。
 pub fn run(args: &ScoreArgs) -> Result<(), Box<dyn std::error::Error>> {
-    let normalizer = parse_normalizer(&args.normalizer);
-    if args.uem.is_some() && !args.metrics.contains(&MetricArg::Der) {
-        Cli::command()
-            .error(
-                ErrorKind::ArgumentConflict,
-                "--uem can be used only with --metrics der",
-            )
-            .exit()
-    }
     let bootstrap = Bootstrap::from_options(args.bootstrap, args.confidence, args.seed)
         .unwrap_or_else(|e| {
             Cli::command()
-                .error(ErrorKind::ArgumentConflict, format!("--bootstrap: {e}"))
+                .error(ErrorKind::ArgumentConflict, e.to_string())
                 .exit()
         });
-    let ref_format = read_format(&args.reference, args.ref_format, "--ref-format");
-    let hyp_format = read_format(&args.hypothesis, args.hyp_format, "--hyp-format");
-    let reference = io::load(&args.reference, Some(ref_format))?;
-    let hypothesis = io::load(&args.hypothesis, Some(hyp_format))?;
-    let load_warnings: Vec<_> = reference
-        .warnings
-        .into_iter()
-        .chain(hypothesis.warnings)
-        .collect();
-    let (reference, hypothesis) = (reference.segments, hypothesis.segments);
-    let uem = args.uem.as_ref().map(Uem::read).transpose()?;
-
-    let cer_space = match args.cer_space {
-        CerSpaceArg::Ignore => CerSpace::Ignore,
-        CerSpaceArg::Count => CerSpace::Count,
-    };
-    let der_overlap = match args.der_overlap {
-        DerOverlapArg::Include => DerOverlap::Include,
-        DerOverlapArg::Exclude => DerOverlap::Exclude,
-    };
-    let mut selected: Vec<MetricArg> = Vec::new();
-    for m in &args.metrics {
-        if !selected.contains(m) {
-            selected.push(*m);
-        }
-    }
-    let metrics: Vec<Box<dyn Metric>> = selected
-        .iter()
-        .map(|m| -> Box<dyn Metric> {
-            match m {
-                MetricArg::Wer => Box::new(ErrorRate::wer(normalizer)),
-                MetricArg::Cer => Box::new(ErrorRate::cer(normalizer, cer_space)),
-                MetricArg::Cpwer => Box::new(CpErrorRate::cpwer(normalizer)),
-                MetricArg::Cpcer => Box::new(CpErrorRate::cpcer(normalizer, cer_space)),
-                MetricArg::Tcpwer => tcp_metric(true, normalizer, cer_space, args.collar),
-                MetricArg::Tcpcer => tcp_metric(false, normalizer, cer_space, args.collar),
-                // DER の引数は、DER を選んだときだけ検証する
-                MetricArg::Der => {
-                    let der = Der::new(args.der_collar_width, der_overlap).unwrap_or_else(|e| {
-                        Cli::command()
-                            .error(
-                                ErrorKind::ValueValidation,
-                                format!("--der-collar-width: {e}"),
-                            )
-                            .exit()
-                    });
-                    Box::new(match &uem {
-                        Some(u) => der.with_uem(u.clone()),
-                        None => der,
-                    })
-                }
-            }
-        })
-        .collect();
+    let metrics = args.metric.build()?;
     let metrics: Vec<&dyn Metric> = metrics.iter().map(Box::as_ref).collect();
-    check_collar(args.collar, &metrics);
+    let (reference, ref_warnings) = load(&args.reference, args.ref_format, "--ref-format")?;
+    let (hypothesis, hyp_warnings) = load(&args.hypothesis, args.hyp_format, "--hyp-format")?;
+    let load_warnings: Vec<_> = ref_warnings.into_iter().chain(hyp_warnings).collect();
 
     let mut report = report::evaluate(&reference, &hypothesis, &metrics)?;
     if let Some(b) = &bootstrap {
@@ -250,8 +198,12 @@ pub fn run(args: &ScoreArgs) -> Result<(), Box<dyn std::error::Error>> {
         }
         OutputFormat::Json => to_json(&report, args.per_session)?,
     };
+    write_stdout(&output)
+}
+
+/// 標準出力に書く。`| head` のように読み手が先に閉じたときは、正常に終える。
+pub(crate) fn write_stdout(output: &str) -> Result<(), Box<dyn std::error::Error>> {
     match std::io::stdout().lock().write_all(output.as_bytes()) {
-        // `| head` のように読み手が先に閉じたときは、正常に終える
         Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => {
             Err(format!("cannot write to stdout: {e}").into())
         }
@@ -259,8 +211,82 @@ pub fn run(args: &ScoreArgs) -> Result<(), Box<dyn std::error::Error>> {
     }
 }
 
+/// file を読み、segment と読み込み時の警告を返す。形式は `format` か拡張子で決める。
+pub(crate) fn load(
+    path: &Path,
+    format: Option<ReadFormatArg>,
+    flag: &str,
+) -> Result<(Vec<Segment>, Vec<Warning>), Box<dyn std::error::Error>> {
+    let loaded = io::load(path, Some(read_format(path, format, flag)))?;
+    Ok((loaded.segments, loaded.warnings))
+}
+
+impl MetricOptions {
+    /// 選んだ指標を作る。引数の誤りは 2 で終了する。UEM の file が読めなければ error を返す。
+    pub(crate) fn build(&self) -> Result<Vec<Box<dyn Metric>>, Box<dyn std::error::Error>> {
+        let args = self;
+        let normalizer = parse_normalizer(&args.normalizer);
+        if args.uem.is_some() && !args.metrics.contains(&MetricArg::Der) {
+            Cli::command()
+                .error(
+                    ErrorKind::ArgumentConflict,
+                    "--uem can be used only with --metrics der",
+                )
+                .exit()
+        }
+        let uem = args.uem.as_ref().map(Uem::read).transpose()?;
+
+        let cer_space = match args.cer_space {
+            CerSpaceArg::Ignore => CerSpace::Ignore,
+            CerSpaceArg::Count => CerSpace::Count,
+        };
+        let der_overlap = match args.der_overlap {
+            DerOverlapArg::Include => DerOverlap::Include,
+            DerOverlapArg::Exclude => DerOverlap::Exclude,
+        };
+        let mut selected: Vec<MetricArg> = Vec::new();
+        for m in &args.metrics {
+            if !selected.contains(m) {
+                selected.push(*m);
+            }
+        }
+        let metrics: Vec<Box<dyn Metric>> = selected
+            .iter()
+            .map(|m| -> Box<dyn Metric> {
+                match m {
+                    MetricArg::Wer => Box::new(ErrorRate::wer(normalizer)),
+                    MetricArg::Cer => Box::new(ErrorRate::cer(normalizer, cer_space)),
+                    MetricArg::Cpwer => Box::new(CpErrorRate::cpwer(normalizer)),
+                    MetricArg::Cpcer => Box::new(CpErrorRate::cpcer(normalizer, cer_space)),
+                    MetricArg::Tcpwer => tcp_metric(true, normalizer, cer_space, args.collar),
+                    MetricArg::Tcpcer => tcp_metric(false, normalizer, cer_space, args.collar),
+                    // DER の引数は、DER を選んだときだけ検証する
+                    MetricArg::Der => {
+                        let der =
+                            Der::new(args.der_collar_width, der_overlap).unwrap_or_else(|e| {
+                                Cli::command()
+                                    .error(
+                                        ErrorKind::ValueValidation,
+                                        format!("--der-collar-width: {e}"),
+                                    )
+                                    .exit()
+                            });
+                        Box::new(match &uem {
+                            Some(u) => der.with_uem(u.clone()),
+                            None => der,
+                        })
+                    }
+                }
+            })
+            .collect();
+        let refs: Vec<&dyn Metric> = metrics.iter().map(Box::as_ref).collect();
+        check_collar(args.collar, &refs);
+        Ok(metrics)
+    }
+}
+
 /// 誤り率を百分率の文字列にする。率が無いときは `-` にする。
-fn format_rate(rate: Option<f64>) -> String {
+pub(crate) fn format_rate(rate: Option<f64>) -> String {
     rate.map_or_else(|| "-".to_owned(), |r| format!("{:.2}%", r * 100.0))
 }
 
@@ -420,11 +446,7 @@ fn to_json(report: &Report, per_session: bool) -> serde_json::Result<String> {
         .map(|m| {
             let mut obj = serde_json::Map::new();
             obj.insert("name".into(), m.name.clone().into());
-            obj.insert("signature".into(), m.signature.clone().into());
-            obj.extend(total_json(&m.total));
-            if let Some(ci) = &m.interval {
-                obj.insert("interval".into(), Value::Object(interval_json(ci)));
-            }
+            obj.extend(metric_total_json(m));
             if per_session {
                 let sessions: Vec<Value> = m
                     .sessions

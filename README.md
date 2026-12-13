@@ -83,24 +83,30 @@ cpcer  cpCER | tok=char | norm=none | tmolus 0.1.0
 
 ## 速さ
 
-MeetEval 0.4.3 と同じ入力で、cpWER と tcpWER の実行時間を測りました（tmolus は main の版）。測り方は [他のツールとの違い](docs/comparison.md#速さ) にあります。
+同じ入力で、cpWER・tcpWER を MeetEval 0.4.3 と、DER を pyannote.metrics 4.3.0 と比べました（tmolus は main の版）。測り方は [他のツールとの違い](docs/comparison.md#速さ) にあります。
 
 | 入力 | 指標 | MeetEval API | tmolus API | MeetEval CLI | tmolus CLI |
 | --- | --- | --: | --: | --: | --: |
-| ES2004a x1 (2,615 語) | cpWER | 42.0 ms | 7.2 ms | 501.6 ms | 8.8 ms |
-| ES2004a x1 (2,615 語) | tcpWER | 65.1 ms | 4.8 ms | 513.9 ms | 6.9 ms |
-| ES2004a x4 (10,460 語) | cpWER | 415.5 ms | 63.9 ms | 848.0 ms | 64.4 ms |
-| ES2004a x4 (10,460 語) | tcpWER | 321.1 ms | 14.9 ms | 763.4 ms | 21.2 ms |
-| ES2004a x16 (41,840 語) | cpWER | 6.13 s | 454.4 ms | 6.59 s | 462.3 ms |
-| ES2004a x16 (41,840 語) | tcpWER | 2.19 s | 48.2 ms | 2.78 s | 58.4 ms |
+| ES2004a x1 (2,615 語) | cpWER | 31.2 ms | 40.2 ms | 414.6 ms | 43.3 ms |
+| ES2004a x1 (2,615 語) | tcpWER | 49.7 ms | 3.8 ms | 501.8 ms | 6.9 ms |
+| ES2004a x4 (10,460 語) | cpWER | 365.4 ms | 642.6 ms | 749.1 ms | 650.7 ms |
+| ES2004a x4 (10,460 語) | tcpWER | 302.2 ms | 13.9 ms | 731.4 ms | 19.0 ms |
+| ES2004a x16 (41,840 語) | cpWER | 5.30 s | 2.75 s | 5.52 s | 2.74 s |
+| ES2004a x16 (41,840 語) | tcpWER | 2.09 s | 38.5 ms | 2.18 s | 49.0 ms |
 
-- 誤り数と ref の単語数は、API と CLI のすべての行で両者が一致しています。
+| 入力 | pyannote.metrics API | tmolus API | tmolus CLI |
+| --- | --: | --: | --: |
+| ES2004a x1 (260 発話) | 103.3 ms | 0.7 ms | 2.3 ms |
+| ES2004a x4 (1,040 発話) | 1.30 s | 1.7 ms | 4.5 ms |
+| ES2004a x16 (4,160 発話) | 18.18 s | 5.8 ms | 8.9 ms |
+
+どの行も、両者の値（cpWER・tcpWER は誤り数と ref の単語数、DER は誤り率）が一致することを確かめています。
 
 ## ドキュメント
 
 | 文書 | 内容 |
 | --- | --- |
-| [使い方](docs/usage.md) | Python と CLI（`evaluate`、`align`、`score`、`convert`）、入力の渡し方 |
+| [使い方](docs/usage.md) | Python と CLI（`evaluate`、`align`、`score`、`compare`、`convert`）、入力の渡し方、信頼区間と 2 つのモデルの比較 |
 | [数え方の設定](docs/scoring.md) | 正規化、単語の区切り、CER の空白、signature の読み方 |
 | [DER](docs/der.md) | 話者分離の指標、collar、評価区間（UEM） |
 | [入力](docs/formats.md) | 読める形式と列の意味 |

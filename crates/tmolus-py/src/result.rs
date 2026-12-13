@@ -9,8 +9,8 @@ use tmolus::bootstrap::{Bootstrap, Interval};
 use tmolus::metric::DerScore as CoreDerScore;
 use tmolus::model::Counts;
 use tmolus::report::{
-    AlignReport, MetricReport, Report, Total, alignment_json, interval_json, session_score_json,
-    total_json,
+    AlignReport, Comparison as CoreComparison, MetricReport, Report, Total, alignment_json,
+    comparison_json, metric_total_json, session_score_json,
 };
 
 use crate::TmolusError;
@@ -178,6 +178,214 @@ enum MetricScore {
     Der(DerScore),
 }
 
+impl MetricScore {
+    /// core の 1 指標の結果から、全体の値を作る。
+    fn from_metric(m: &MetricReport) -> Self {
+        match m.total {
+            Total::Text(counts) => Self::Text(Score {
+                counts,
+                signature: m.signature.clone(),
+                interval: interval(m),
+            }),
+            Total::Der(der) => Self::Der(DerScore {
+                der,
+                signature: m.signature.clone(),
+                interval: interval(m),
+            }),
+        }
+    }
+
+    /// Python の `Score` か `DerScore` にする。
+    fn to_py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        match self {
+            Self::Text(s) => Ok(Bound::new(py, s.clone())?.into_any()),
+            Self::Der(s) => Ok(Bound::new(py, s.clone())?.into_any()),
+        }
+    }
+
+    /// 全体の誤り率
+    fn rate(&self) -> Option<f64> {
+        match self {
+            Self::Text(s) => s.counts.rate(),
+            Self::Der(s) => s.der.rate(),
+        }
+    }
+}
+
+/// 1 つの指標の、2 つの hyp の差。`compare` の結果から `comparison["wer"]` で引く。
+#[pyclass(module = "tmolus", frozen)]
+#[derive(Debug, Clone)]
+pub struct Difference {
+    name: String,
+    difference: Option<f64>,
+    interval: Option<Interval>,
+    a: MetricScore,
+    b: MetricScore,
+}
+
+#[pymethods]
+impl Difference {
+    /// 指標の名前
+    #[getter]
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// hyp B の誤り率から hyp A の誤り率を引いた値。どちらかの率が無いときは `None`
+    #[getter]
+    fn difference(&self) -> Option<f64> {
+        self.difference
+    }
+
+    /// 差の信頼区間 `(low, high)`。session が 1 つのときなど、求められなかったときは `None`
+    #[getter]
+    fn interval(&self) -> Option<(f64, f64)> {
+        self.interval.map(|i| (i.low, i.high))
+    }
+
+    /// hyp A の全体の結果
+    #[getter]
+    fn a<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        self.a.to_py(py)
+    }
+
+    /// hyp B の全体の結果
+    #[getter]
+    fn b<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        self.b.to_py(py)
+    }
+
+    fn __repr__(&self) -> String {
+        let opt = |v: Option<f64>| v.map_or_else(|| "None".to_owned(), |v| v.to_string());
+        let interval = self
+            .interval
+            .map_or_else(|| "None".to_owned(), |i| format!("({}, {})", i.low, i.high));
+        format!(
+            "Difference(name={:?}, difference={}, interval={interval})",
+            self.name,
+            opt(self.difference)
+        )
+    }
+}
+
+/// `compare` の結果。`comparison["wer"]` で指標ごとの差を引く。
+#[pyclass(module = "tmolus", frozen)]
+pub struct Comparison {
+    /// 指標ごとの差。渡した指標の順
+    differences: Vec<Difference>,
+    /// 差の区間を求めた設定
+    bootstrap: Option<Bootstrap>,
+    /// `to_dict` と `to_json` が返す中身
+    value: Value,
+}
+
+impl Comparison {
+    /// core の結果から作る。片方の hyp だけの警告には `hyp A: ` か `hyp B: ` を付ける。
+    pub fn from_core(c: &CoreComparison) -> PyResult<Self> {
+        let differences = c
+            .differences
+            .iter()
+            .zip(c.a.metrics.iter().zip(&c.b.metrics))
+            .map(|(d, (ma, mb))| Difference {
+                name: d.name.clone(),
+                difference: d.difference,
+                interval: d.interval.interval,
+                a: MetricScore::from_metric(ma),
+                b: MetricScore::from_metric(mb),
+            })
+            .collect();
+        let mut metrics = Map::new();
+        for mut m in comparison_json(c) {
+            if let Some(obj) = m.as_object_mut() {
+                if let Some(Value::String(name)) = obj.remove("name") {
+                    metrics.insert(name, m);
+                }
+            }
+        }
+        let warnings: Vec<String> = c
+            .labeled_warnings()
+            .into_iter()
+            .map(|(hyp, w)| match hyp {
+                Some(h) => format!("hyp {}: {w}", h.to_uppercase()),
+                None => w.to_string(),
+            })
+            .collect();
+        Ok(Self {
+            differences,
+            bootstrap: c.differences.first().map(|d| d.interval.bootstrap),
+            value: json!({ "metrics": metrics, "warnings": warnings }),
+        })
+    }
+}
+
+#[pymethods]
+impl Comparison {
+    fn __getitem__(&self, name: &str) -> PyResult<Difference> {
+        self.differences
+            .iter()
+            .find(|d| d.name == name)
+            .cloned()
+            .ok_or_else(|| PyKeyError::new_err(name.to_owned()))
+    }
+
+    fn __contains__(&self, name: &Bound<'_, PyAny>) -> bool {
+        name.extract::<&str>()
+            .is_ok_and(|name| self.differences.iter().any(|d| d.name == name))
+    }
+
+    /// 指標ごとに A・B の率、差、差の区間を並べた表
+    fn __str__(&self) -> String {
+        let rate =
+            |r: Option<f64>| r.map_or_else(|| "-".to_owned(), |r| format!("{:.2}%", r * 100.0));
+        let point =
+            |d: Option<f64>| d.map_or_else(|| "-".to_owned(), |d| format!("{:+.2}pt", d * 100.0));
+        let mut out = format!(
+            "{:<8} {:>8} {:>8} {:>9} {:>22}\n",
+            "metric", "hyp A", "hyp B", "B - A", "ci (B - A)"
+        );
+        for d in &self.differences {
+            let ci = d.interval.map_or_else(
+                || "-".to_owned(),
+                |i| format!("[{:+.2}pt, {:+.2}pt]", i.low * 100.0, i.high * 100.0),
+            );
+            let _ = writeln!(
+                out,
+                "{:<8} {:>8} {:>8} {:>9} {:>22}",
+                d.name,
+                rate(d.a.rate()),
+                rate(d.b.rate()),
+                point(d.difference),
+                ci
+            );
+        }
+        if let Some(b) = &self.bootstrap {
+            let _ = write!(out, "ci: paired {b}");
+        }
+        out
+    }
+
+    fn __repr__(&self) -> String {
+        let names: Vec<&str> = self.differences.iter().map(|d| d.name.as_str()).collect();
+        format!("Comparison(metrics={names:?})")
+    }
+
+    /// 採点は続けたが、利用者に知らせる事柄
+    #[getter]
+    fn warnings<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        json_to_py(py, &self.value["warnings"])
+    }
+
+    /// `metrics`（指標の名前 → `difference`、`interval`、`a`、`b`）と `warnings` を持つ `dict` にする。
+    fn to_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        json_to_py(py, &self.value)
+    }
+
+    /// `to_dict` と同じ中身の JSON の文字列にする。
+    fn to_json(&self) -> String {
+        self.value.to_string()
+    }
+}
+
 /// `evaluate` の結果。`result["cer"]` で指標ごとの全体の値を引く。
 #[pyclass(module = "tmolus", name = "Result", frozen)]
 pub struct EvalResult {
@@ -196,24 +404,8 @@ impl EvalResult {
         let mut metrics = Map::new();
         let mut sessions: Vec<Map<String, Value>> = Vec::new();
         for m in &report.metrics {
-            let score = match m.total {
-                Total::Text(counts) => MetricScore::Text(Score {
-                    counts,
-                    signature: m.signature.clone(),
-                    interval: interval(m),
-                }),
-                Total::Der(der) => MetricScore::Der(DerScore {
-                    der,
-                    signature: m.signature.clone(),
-                    interval: interval(m),
-                }),
-            };
-            let mut total = total_json(&m.total);
-            total.insert("signature".into(), m.signature.clone().into());
-            if let Some(ci) = &m.interval {
-                total.insert("interval".into(), Value::Object(interval_json(ci)));
-            }
-            metrics.insert(m.name.clone(), Value::Object(total));
+            let score = MetricScore::from_metric(m);
+            metrics.insert(m.name.clone(), Value::Object(metric_total_json(m)));
             scores.push((m.name.clone(), score));
             // 指標はどれも ref の全 session を同じ順で返すので、番号で行をそろえる
             for (i, (id, score)) in m.sessions.iter().enumerate() {
@@ -328,8 +520,7 @@ impl EvalResult {
 impl EvalResult {
     fn __getitem__<'py>(&self, py: Python<'py>, name: &str) -> PyResult<Bound<'py, PyAny>> {
         match self.scores.iter().find(|(n, _)| n == name) {
-            Some((_, MetricScore::Text(s))) => Ok(Bound::new(py, s.clone())?.into_any()),
-            Some((_, MetricScore::Der(s))) => Ok(Bound::new(py, s.clone())?.into_any()),
+            Some((_, s)) => s.to_py(py),
             None => Err(PyKeyError::new_err(name.to_owned())),
         }
     }
