@@ -80,7 +80,7 @@ cpcer  cpCER | tok=char | norm=none | tmolus 0.1.0
 
 | 文書 | 内容 |
 | --- | --- |
-| [使い方](docs/usage.md) | Python と CLI（`evaluate`、`align`、`score`、`convert`）、入力の渡し方 |
+| [使い方](docs/usage.md) | Python と CLI（`evaluate`、`align`、`score`、`compare`、`convert`）、入力の渡し方、信頼区間と 2 つのモデルの比較 |
 | [数え方の設定](docs/scoring.md) | 正規化、単語の区切り、CER の空白、signature の読み方 |
 | [DER](docs/der.md) | 話者分離の指標、collar、評価区間（UEM） |
 | [入力](docs/formats.md) | 読める形式と列の意味 |

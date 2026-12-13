@@ -14,6 +14,9 @@ pub const DEFAULT_SEED: u64 = 12345;
 /// 信頼水準の既定値。
 pub const DEFAULT_CONFIDENCE: f64 = 0.95;
 
+/// 2 つの hyp を比べるときの、選び直す回数の既定値。
+pub const DEFAULT_RESAMPLES: u32 = 1000;
+
 /// 選び直す回数の上限。区間を貯める領域を確保できる大きさに抑える。
 pub const MAX_RESAMPLES: u32 = 1_000_000;
 
@@ -102,25 +105,57 @@ impl Bootstrap {
         let parts: Vec<(u128, u128)> = sessions.iter().map(parts).collect();
         let mut rates = Vec::with_capacity(self.resamples as usize);
         self.for_each_resample(parts.len(), |picks| {
-            let (mut errors, mut total) = (0u128, 0u128);
-            for &i in picks {
-                // picks は 0..parts.len() の番号だけを持つ
-                let (e, t) = parts[i];
-                errors += e;
-                total += t;
-            }
-            if total > 0 {
-                rates.push(errors as f64 / total as f64);
+            if let Some(rate) = resampled_rate(&parts, picks) {
+                rates.push(rate);
             }
         });
-        if rates.is_empty() {
+        self.percentile(rates)
+    }
+
+    /// 同じ session の組で選び直し、`b` の誤り率から `a` の誤り率を引いた差の信頼区間を求める
+    /// （対応のある bootstrap）。`a` と `b` は同じ順の同じ session の結果であること。
+    ///
+    /// session が 2 つ未満のときは `None` を返す。選び直した結果で、どちらかの分母が 0 の回は
+    /// 区間の計算から外し、すべての回が外れたら `None` を返す。
+    ///
+    /// # Errors
+    ///
+    /// `a` と `b` の session の数が違うときは [`Error::Config`] を返す。
+    pub fn difference(&self, a: &[SessionScore], b: &[SessionScore]) -> Result<Option<Interval>> {
+        if a.len() != b.len() {
+            return Err(Error::Config(format!(
+                "paired bootstrap needs the same sessions, got {} and {}",
+                a.len(),
+                b.len()
+            )));
+        }
+        if a.len() < 2 {
+            return Ok(None);
+        }
+        let parts_a: Vec<(u128, u128)> = a.iter().map(parts).collect();
+        let parts_b: Vec<(u128, u128)> = b.iter().map(parts).collect();
+        let mut diffs = Vec::with_capacity(self.resamples as usize);
+        self.for_each_resample(a.len(), |picks| {
+            if let (Some(ra), Some(rb)) = (
+                resampled_rate(&parts_a, picks),
+                resampled_rate(&parts_b, picks),
+            ) {
+                diffs.push(rb - ra);
+            }
+        });
+        Ok(self.percentile(diffs))
+    }
+
+    /// 選び直した値を並べ、信頼水準に合う両端の分位点を返す。値が無ければ `None`。
+    fn percentile(&self, mut values: Vec<f64>) -> Option<Interval> {
+        if values.is_empty() {
             return None;
         }
-        rates.sort_by(f64::total_cmp);
+        values.sort_by(f64::total_cmp);
         let alpha = (1.0 - self.confidence) / 2.0;
         Some(Interval {
-            low: quantile(&rates, alpha),
-            high: quantile(&rates, 1.0 - alpha),
+            low: quantile(&values, alpha),
+            high: quantile(&values, 1.0 - alpha),
         })
     }
 
@@ -165,6 +200,18 @@ pub struct ConfidenceInterval {
     pub bootstrap: Bootstrap,
     /// 区間。session が 2 つ未満のときなど、求められなかったときは `None`
     pub interval: Option<Interval>,
+}
+
+/// 選んだ session の誤りと分母を足して誤り率を返す。分母が 0 なら `None`。
+fn resampled_rate(parts: &[(u128, u128)], picks: &[usize]) -> Option<f64> {
+    let (mut errors, mut total) = (0u128, 0u128);
+    for &i in picks {
+        // picks は for_each_resample が 0..parts.len() から選んだ番号だけを持つ
+        let (e, t) = parts[i];
+        errors += e;
+        total += t;
+    }
+    (total > 0).then(|| errors as f64 / total as f64)
 }
 
 /// 1 session の誤りと分母。text の指標は token 数、DER はマイクロ秒で数える。
@@ -319,6 +366,38 @@ mod tests {
                 high: 0.25
             }
         );
+    }
+
+    #[test]
+    fn same_hypotheses_differ_by_zero() {
+        let sessions = [text(1, 10), text(5, 10), text(2, 8)];
+        let i = bootstrap(1).difference(&sessions, &sessions).unwrap();
+        assert_eq!(
+            i,
+            Some(Interval {
+                low: 0.0,
+                high: 0.0
+            })
+        );
+    }
+
+    #[test]
+    fn difference_is_b_minus_a_and_reproducible() {
+        let a = [text(3, 10), text(5, 10), text(4, 8), text(2, 6)];
+        let b = [text(1, 10), text(4, 10), text(2, 8), text(1, 6)];
+        let i = bootstrap(7).difference(&a, &b).unwrap().unwrap();
+        assert_eq!(Some(i), bootstrap(7).difference(&a, &b).unwrap());
+        // b はどの session でも a より誤りが少ないので、差はどの回も負
+        assert!(i.high < 0.0, "{i:?}");
+        let point = 8.0 / 34.0 - 14.0 / 34.0;
+        assert!(i.low <= point && point <= i.high, "{i:?}");
+    }
+
+    #[test]
+    fn difference_needs_same_sessions() {
+        let a = [text(1, 10), text(5, 10)];
+        assert!(bootstrap(1).difference(&a, &a[..1]).is_err());
+        assert_eq!(bootstrap(1).difference(&a[..1], &a[..1]), Ok(None));
     }
 
     #[test]

@@ -23,6 +23,16 @@ pub enum Total {
     Der(DerScore),
 }
 
+impl Total {
+    /// 合計から求めた誤り率。分母が 0 のときは `None`。
+    pub fn rate(&self) -> Option<f64> {
+        match self {
+            Self::Text(c) => c.rate(),
+            Self::Der(d) => d.rate(),
+        }
+    }
+}
+
 /// 1 つの指標の結果。
 #[derive(Debug, Clone, PartialEq)]
 pub struct MetricReport {
@@ -115,19 +125,121 @@ impl Report {
     /// 指標ごとに、全体の誤り率の信頼区間を session の bootstrap で求めて `interval` に入れる。
     /// session が 1 つしかないときは区間を `None` にし、[`Warning::TooFewSessions`] を足す。
     pub fn bootstrap(&mut self, bootstrap: &Bootstrap) {
+        if let Some(w) = self.fill_intervals(bootstrap) {
+            self.warnings.push(w);
+        }
+    }
+
+    /// 指標ごとに信頼区間を `interval` に入れる。session が 2 つ未満なら、その警告を返す。
+    fn fill_intervals(&mut self, bootstrap: &Bootstrap) -> Option<Warning> {
         let mut sessions = 0;
         for m in &mut self.metrics {
             sessions = m.sessions.len();
-            let scores: Vec<SessionScore> = m.sessions.iter().map(|(_, s)| s.clone()).collect();
             m.interval = Some(ConfidenceInterval {
                 bootstrap: *bootstrap,
-                interval: bootstrap.interval(&scores),
+                interval: bootstrap.interval(&scores(m)),
             });
         }
-        if sessions < 2 {
-            self.warnings.push(Warning::TooFewSessions { sessions });
-        }
+        (sessions < 2).then_some(Warning::TooFewSessions { sessions })
     }
+}
+
+/// session ごとの結果だけを、session の順に並べる。
+fn scores(m: &MetricReport) -> Vec<SessionScore> {
+    m.sessions.iter().map(|(_, s)| s.clone()).collect()
+}
+
+/// 1 つの指標の、2 つの hyp の差。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Difference {
+    /// 指標の名前
+    pub name: String,
+    /// hyp B の誤り率から hyp A の誤り率を引いた値。どちらかの率が無いときは `None`
+    pub difference: Option<f64>,
+    /// 差の信頼区間（対応のある bootstrap）
+    pub interval: ConfidenceInterval,
+}
+
+/// [`compare`] の結果。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Comparison {
+    /// hyp A の結果。指標ごとに信頼区間を持つ
+    pub a: Report,
+    /// hyp B の結果。指標ごとに信頼区間を持つ
+    pub b: Report,
+    /// 指標ごとの差。渡した指標の順
+    pub differences: Vec<Difference>,
+    /// 比べ方についての警告。hyp ごとの警告は `a` と `b` が持つ
+    pub warnings: Vec<Warning>,
+}
+
+impl Comparison {
+    /// すべての警告を、どちらの hyp のものか（`"a"` か `"b"`）と組にして返す。
+    /// 両方の hyp に同じ警告があるとき（ref についての警告など）は 1 つにまとめて `None` にする。
+    /// 比べ方についての警告も `None` で最後に置く。
+    pub fn labeled_warnings(&self) -> Vec<(Option<&'static str>, &Warning)> {
+        let in_a: HashSet<&Warning> = self.a.warnings.iter().collect();
+        let in_b: HashSet<&Warning> = self.b.warnings.iter().collect();
+        let mut out = Vec::new();
+        for w in &self.a.warnings {
+            out.push((if in_b.contains(w) { None } else { Some("a") }, w));
+        }
+        for w in &self.b.warnings {
+            if !in_a.contains(w) {
+                out.push((Some("b"), w));
+            }
+        }
+        out.extend(self.warnings.iter().map(|w| (None, w)));
+        out
+    }
+}
+
+/// 2 つの hyp を同じ ref で採点し、指標ごとに誤り率の差（B − A）とその信頼区間を求める。
+///
+/// 差の区間は、同じ session の組を両方の hyp に使う対応のある bootstrap で求める。
+/// session は ref にあるものをすべて使い、片方の hyp に無い session はその hyp を空として扱う
+/// （[`Warning::MissingHypSession`] はその hyp の `warnings` に入る）。
+/// session が 1 つしかないときは区間を求めず、[`Warning::TooFewSessions`] を `warnings` に足す。
+///
+/// # Errors
+///
+/// [`evaluate`] と同じ。
+pub fn compare(
+    reference: &[Segment],
+    hyp_a: &[Segment],
+    hyp_b: &[Segment],
+    metrics: &[&dyn Metric],
+    bootstrap: &Bootstrap,
+) -> Result<Comparison> {
+    let mut a = evaluate(reference, hyp_a, metrics)?;
+    let mut b = evaluate(reference, hyp_b, metrics)?;
+    let warning = a.fill_intervals(bootstrap);
+    b.fill_intervals(bootstrap);
+    let differences = a
+        .metrics
+        .iter()
+        .zip(&b.metrics)
+        .map(|(ma, mb)| {
+            let difference = match (ma.total.rate(), mb.total.rate()) {
+                (Some(ra), Some(rb)) => Some(rb - ra),
+                _ => None,
+            };
+            Ok(Difference {
+                name: ma.name.clone(),
+                difference,
+                interval: ConfidenceInterval {
+                    bootstrap: *bootstrap,
+                    interval: bootstrap.difference(&scores(ma), &scores(mb))?,
+                },
+            })
+        })
+        .collect::<Result<_>>()?;
+    Ok(Comparison {
+        a,
+        b,
+        differences,
+        warnings: warning.into_iter().collect(),
+    })
 }
 
 /// [`align`] の結果。
@@ -287,6 +399,36 @@ pub fn total_json(total: &Total) -> Map<String, Value> {
         Total::Text(c) => counts_json(c),
         Total::Der(d) => der_json(d),
     }
+}
+
+/// 1 つの指標の全体の結果を JSON の object にする。`signature`、合計の値、
+/// 信頼区間を求めていれば `interval` を持つ。CLI と Python の結果で同じ形にするために共有する。
+pub fn metric_total_json(m: &MetricReport) -> Map<String, Value> {
+    let mut map = Map::new();
+    map.insert("signature".into(), m.signature.clone().into());
+    map.extend(total_json(&m.total));
+    if let Some(ci) = &m.interval {
+        map.insert("interval".into(), Value::Object(interval_json(ci)));
+    }
+    map
+}
+
+/// 比べた結果を、指標ごとの JSON の object の列にする。各 object は `name`、`difference`
+/// （B − A）、差の `interval`、hyp ごとの全体の結果 `a`・`b` を持つ。
+pub fn comparison_json(c: &Comparison) -> Vec<Value> {
+    c.differences
+        .iter()
+        .zip(c.a.metrics.iter().zip(&c.b.metrics))
+        .map(|(d, (ma, mb))| {
+            let mut map = Map::new();
+            map.insert("name".into(), d.name.clone().into());
+            map.insert("difference".into(), d.difference.into());
+            map.insert("interval".into(), Value::Object(interval_json(&d.interval)));
+            map.insert("a".into(), Value::Object(metric_total_json(ma)));
+            map.insert("b".into(), Value::Object(metric_total_json(mb)));
+            Value::Object(map)
+        })
+        .collect()
 }
 
 /// 信頼区間を JSON の object にする。`low`・`high`（求められなかったときは `null`）、
@@ -550,6 +692,54 @@ mod tests {
         one.bootstrap(&b);
         assert_eq!(one.metrics[0].interval.unwrap().interval, None);
         assert_eq!(one.warnings, [Warning::TooFewSessions { sessions: 1 }]);
+    }
+
+    #[test]
+    fn compare_takes_b_minus_a_per_metric() {
+        let reference = [seg("a", "x y"), seg("b", "1 2 3 4")];
+        let hyp_a = [seg("a", "x z"), seg("b", "1 2 9 9")];
+        let hyp_b = [seg("a", "x y"), seg("b", "1 2 3 9")];
+        let wer = ErrorRate::wer(Normalizer::NONE);
+        let b = Bootstrap::new(200, 0.95, 1).unwrap();
+        let c = compare(&reference, &hyp_a, &hyp_b, &[&wer], &b).unwrap();
+        assert_eq!(c.differences[0].name, "wer");
+        let d = c.differences[0].difference.unwrap();
+        assert!((d - (1.0 / 6.0 - 3.0 / 6.0)).abs() < 1e-12, "{d}");
+        assert!(c.differences[0].interval.interval.unwrap().high < 0.0);
+        assert!(c.a.metrics[0].interval.unwrap().interval.is_some());
+        assert!(c.warnings.is_empty());
+        let json = comparison_json(&c);
+        assert_eq!(json[0]["name"], "wer");
+        assert_eq!(json[0]["a"]["errors"], 3);
+        assert_eq!(json[0]["b"]["errors"], 1);
+
+        let same = compare(&reference, &hyp_a, &hyp_a, &[&wer], &b).unwrap();
+        assert_eq!(same.differences[0].difference, Some(0.0));
+        let i = same.differences[0].interval.interval.unwrap();
+        assert_eq!((i.low, i.high), (0.0, 0.0));
+
+        let one = compare(&reference[..1], &hyp_a[..1], &hyp_b[..1], &[&wer], &b).unwrap();
+        assert_eq!(one.differences[0].interval.interval, None);
+        assert_eq!(one.warnings, [Warning::TooFewSessions { sessions: 1 }]);
+        assert!(one.a.warnings.is_empty());
+
+        let mut labeled = one.clone();
+        let shared = Warning::MissingUemSession {
+            session_id: "a".into(),
+        };
+        let only_b = Warning::MissingHypSession {
+            session_id: "a".into(),
+        };
+        labeled.a.warnings = vec![shared.clone()];
+        labeled.b.warnings = vec![shared.clone(), only_b.clone()];
+        assert_eq!(
+            labeled.labeled_warnings(),
+            [
+                (None, &shared),
+                (Some("b"), &only_b),
+                (None, &Warning::TooFewSessions { sessions: 1 })
+            ]
+        );
     }
 
     #[test]
