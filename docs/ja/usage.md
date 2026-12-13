@@ -14,7 +14,7 @@ result = tmolus.evaluate(
     metrics=["cer", "cpcer"],
 )
 print(result["cpcer"].rate)  # 0.3114754098360656（全体の値）
-print(result["cpcer"].signature)  # cpCER | tok=char | norm=none | tmolus 0.1.0
+print(result["cpcer"].signature)  # cpCER | tok=char | norm=none | tmolus 0.2.0
 for s in result.sessions:  # session ごとの内訳
     print(s["session_id"], s["cpcer"]["rate"], s["cpcer"]["assignment"])
 print(result.warnings)  # 採点は続けたが知らせたい事柄（str の list）
@@ -23,7 +23,7 @@ tmolus.cer("きょうはいい天気", "きょうはいい天気だ")
 # Score(rate=0.125, errors=1, n=8, substitutions=0, deletions=0, insertions=1)
 ```
 
-- `evaluate` の `metrics` に選べるのは `"wer"`、`"cer"`、`"cpwer"`、`"cpcer"` です。
+- `evaluate` の `metrics` に選べるのは `"wer"`、`"cer"`、`"cpwer"`、`"cpcer"`、`"tcpwer"`、`"tcpcer"`、`"der"` です。tcp 系には `collar` が要ります（[下](#時刻を見る指標tcpwer--tcpcer)）。DER は [DER](der.md) にあります。
 - 全体の値（`result["cpcer"]`）は、全 session の件数を足してから割った率です。
 - 話者の対応（ref の話者 → hyp の話者）は、`sessions` の cp 系の内訳にだけ載ります。`unmatched_ref`、`unmatched_hyp` は相手のいない話者です。
 - `result.to_dict()` は `{"metrics", "sessions", "warnings"}` の `dict` を、`result.to_json()` は同じ中身の JSON を返します。
@@ -55,8 +55,8 @@ metric    rate  errors   n  sub  del  ins
 cer      8.20%       5  61    2    2    1
 cpcer   31.15%      19  61    2    9    8
 
-cer    CER | tok=char | norm=none | tmolus 0.1.0
-cpcer  cpCER | tok=char | norm=none | tmolus 0.1.0
+cer    CER | tok=char | norm=none | tmolus 0.2.0
+cpcer  cpCER | tok=char | norm=none | tmolus 0.2.0
 ```
 
 `--per-session` で session ごとの行も出ます。`--format json` で JSON になります。
@@ -72,7 +72,7 @@ mtg-002   cpCER 9.4%   (S 1 / D 1 / I 1 / N 32)
  0.0s C  [t→T]hebudgetisready{+.+}
  2.6s D  great[-,-]sendittome
 
-cpCER | tok=char | norm=none | tmolus 0.1.0
+cpCER | tok=char | norm=none | tmolus 0.2.0
 ```
 
 `[a→b]` は置換、`[-a-]` は削除、`{+a+}` は挿入です。`--session` で 1 session だけ、`--format json` で JSON を出します。
@@ -95,6 +95,31 @@ $ tmolus convert examples/ref.seglst.json ref.jsonl
 
 `convert` は SegLST と JSONL を相互に変換します。読み込み時と同じ検証を通します。
 
+## 時刻を見る指標（tcpWER / tcpCER）
+
+tcpWER と tcpCER は、cpWER と cpCER に「時刻が重ならない ref と hyp の token は、一致や置換として結ばない」という規則を足した指標です。`speaker`、`start_time`、`end_time` が要り、`--collar`（Python は `collar=`）の指定は必須です。
+
+```console
+$ tmolus score examples/ref.seglst.json examples/hyp.seglst.json --metrics cpcer,tcpcer --collar 5
+metric    rate  errors   n  sub  del  ins
+cpcer   31.15%      19  61    2    9    8
+tcpcer  31.15%      19  61    2    9    8
+
+cpcer   cpCER | tok=char | norm=none | tmolus 0.2.0
+tcpcer  tcpCER | tok=char | norm=none | collar=5.0s | timing=ref:segment,hyp:segment | tmolus 0.2.0
+```
+
+token の時刻は MeetEval の既定と同じ方法で推定します。[単語ごとの時刻](formats.md#単語ごとの時刻)を持つ segment では、その値を使います。
+
+| 側 | token の時刻（推定） | token の時刻（単語ごとの時刻あり） |
+| --- | --- | --- |
+| ref | 発話の区間を token の文字数に比例して分けた区間 | 単語の区間 |
+| hyp | 同じ方法で分けた区間の中心の 1 点を、前後に collar 秒広げた範囲 | 単語の区間を、前後に collar 秒広げた範囲 |
+
+- tcpWER の件数は MeetEval 0.4.3 の tcpWER と一致します。MeetEval に tcpCER は無く、tcpCER は区間を 1 文字ずつ等分します。
+- `--collar` は tcp 系の指標にだけ効きます。DER は `--der-collar-width` を使います。
+- signature の `timing` は、側ごとに時刻を推定したか（`segment`）、単語ごとの時刻を使ったか（`word`）、混ざっているか（`mixed`。MeetEval では再現できません）を示します。
+
 ## 信頼区間と 2 つのモデルの比較
 
 誤り率がどのくらい揺れうるかは、session を重複ありで選び直す bootstrap で見積もります。区間は percentile 法で取り、既定は 95%・乱数の種 12345 です。同じ種なら同じ区間が出ます。session が 1 つしかないときは区間を出さず、警告を返します。
@@ -106,7 +131,7 @@ $ tmolus score examples/ref.seglst.json examples/hyp.seglst.json --metrics cpcer
 metric    rate               ci  errors   n  sub  del  ins
 cpcer   31.15%  [9.38%, 55.17%]      19  61    2    9    8
 
-cpcer  cpCER | tok=char | norm=none | tmolus 0.1.0
+cpcer  cpCER | tok=char | norm=none | tmolus 0.2.0
 ci: percentile bootstrap over sessions, confidence=0.95, resamples=1000, seed=12345
 ```
 
@@ -117,7 +142,7 @@ $ tmolus compare examples/ref.seglst.json examples/hyp.seglst.json examples/ref.
 metric   hyp A  hyp B     B - A           ci (B - A)
 cpcer   31.15%  0.00%  -31.15pt  [-55.17pt, -9.38pt]
 
-cpcer  cpCER | tok=char | norm=none | tmolus 0.1.0
+cpcer  cpCER | tok=char | norm=none | tmolus 0.2.0
 ci: paired percentile bootstrap over sessions, confidence=0.95, resamples=1000, seed=12345
 ```
 

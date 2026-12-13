@@ -1,6 +1,6 @@
 # DER (speaker diarization)
 
-Available in the main branch (not in 0.1.0). Only `speaker`, `start_time` and `end_time` are needed; `words` is not.
+Available from 0.2.0. Only `speaker`, `start_time` and `end_time` are needed; `words` is not, so RTTM can be used as input.
 
 ```python
 result = tmolus.evaluate(ref, hyp, metrics=["der"], der_collar_width=0.5)
@@ -10,6 +10,8 @@ print(result["der"])  # DerScore(rate=..., miss=..., false_alarm=..., confusion=
 ```sh
 tmolus score ref.seglst.json hyp.seglst.json --metrics der --der-collar-width 0.5
 ```
+
+`report` takes the same options and draws where the miss, false alarm and confusion fall on a timeline ([Usage](usage.md#cli)).
 
 - miss, false alarm, confusion and total are in "speaker × seconds". One second in which two people speak counts as two seconds.
 - Time is not split into frames. It is summed exactly from utterance boundaries.
@@ -25,6 +27,8 @@ The meaning of "collar" differs by a factor of two between tools. Like pyannote.
 The speaker mapping is decided on the time left after removing collars and overlaps (same as pyannote.metrics). md-eval decides it before removing them, so its numbers can differ on inputs where the mapping changes.
 
 When utterances of the same speaker overlap (a warning is shown on load), the overlapping time is counted once per utterance (same as pyannote.metrics; md-eval counts it once). With `exclude`, that time is removed.
+
+Zero-length utterances are ignored (same as pyannote.metrics). md-eval still puts collars around their boundaries.
 
 ## Evaluation regions (UEM)
 
@@ -46,4 +50,4 @@ result = tmolus.evaluate(
 - Without a UEM, md-eval scores only the extent of the ref utterances, so hyp utterances outside it are not counted as false alarms. When comparing with md-eval, pass the same UEM to both.
 - The UEM only affects DER. Passing it without selecting DER is an error.
 
-The signature shows the collar as both full width and per side, and how the evaluation region was chosen (`uem=given` with a UEM, `uem=extent` without), e.g. `DER | collar=0.50s(±0.25s) | overlap=include | uem=extent | tmolus 0.1.0`.
+The signature shows the collar as both full width and per side, and how the evaluation region was chosen (`uem=given` with a UEM, `uem=extent` without), e.g. `DER | collar=0.50s(±0.25s) | overlap=include | uem=extent | tmolus 0.2.0`.

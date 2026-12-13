@@ -2,10 +2,10 @@
 
 同じ入力でも、ツールによって数え方が違います。下の表は、各ツールの公式の source と文書を読んで確かめた違いです。
 
-| | tmolus 0.1.0 | jiwer 4.0.0 | MeetEval 0.4.3 | ESPnet（v.202612 の `asr.sh`） |
+| | tmolus 0.2.0 | jiwer 4.0.0 | MeetEval 0.4.3 | ESPnet（v.202612 の `asr.sh`） |
 | --- | --- | --- | --- | --- |
-| 指標 | WER、CER、cpWER、cpCER | WER、CER（MER、WIL、WIP も） | WER、cpWER、ORC WER、MIMO WER、tcpWER など。CER は無い | WER、CER、TER（BPE の token） |
-| 話者の扱い | cp 系は session ごとに話者を 1 対 1 で対応させる（Hungarian 法） | 扱わない | cp 系は session ごとに話者を 1 対 1 で対応させる（tmolus はこれに合わせている） | 扱わない。複数話者の分離 model では、発話ごとに出力と ref の最良の順列を選ぶ |
+| 指標 | WER、CER、cpWER、cpCER、tcpWER、tcpCER、DER | WER、CER（MER、WIL、WIP も） | WER、cpWER、ORC WER、MIMO WER、tcpWER など。CER は無い | WER、CER、TER（BPE の token） |
+| 話者の扱い | cp 系と tcp 系は session ごとに話者を 1 対 1 で対応させる（Hungarian 法） | 扱わない | cp 系は session ごとに話者を 1 対 1 で対応させる（tmolus はこれに合わせている） | 扱わない。複数話者の分離 model では、発話ごとに出力と ref の最良の順列を選ぶ |
 | alignment の cost（一致・挿入・削除・置換） | 0・1・1・1 | 0・1・1・1（rapidfuzz の Levenshtein） | 0・1・1・1（kaldialign） | 0・3・3・4（sclite） |
 | 単語の区切り | `str.isspace` の空白すべて | 半角 space だけ（続く空白は 1 つにまとめる） | `str.split()`（空白すべて） | `str.split()` で区切り直して半角 space でつなぐ |
 | CER の空白 | 既定は数えない。`count` で、両端を除き 1 つずつ数える | 両端を除き 1 つずつ数える | ― | 単語の間を `<space>` という 1 token として数える。続く空白は 1 つにまとめる |
@@ -17,6 +17,8 @@ tmolus と数字が一致するもの:
 
 - **jiwer**: WER と CER（`cer_space="count"`）の件数。[`tests/parity/jiwer/`](../../tests/parity/jiwer) で確かめています。
 - **MeetEval**: cpWER の件数、内訳、話者の対応。[`tests/parity/meeteval-cpwer/`](../../tests/parity/meeteval-cpwer) で、MeetEval の example と AMI の 1 会議を使って確かめています。
+- **MeetEval**: tcpWER の件数、内訳、話者の対応。[`tests/parity/meeteval-tcpwer/`](../../tests/parity/meeteval-tcpwer) で、同じ入力と単語ごとの時刻を持つ入力を使って確かめています。
+- **pyannote.metrics 4.3.0 と md-eval**: DER の miss、false alarm、confusion。[`tests/parity/der/`](../../tests/parity/der) で確かめています。pyannote.metrics とはすべての case で一致します。md-eval とは [DER](der.md) に書いた差が出ない case（AMI ES2004a を含む）だけを比べ、一致しています。
 
 一致しない条件と理由は [`tests/parity/README.md` の「分かっている差」](../../tests/parity/README.md#分かっている差) にあります。主なものは次のとおりです。
 
