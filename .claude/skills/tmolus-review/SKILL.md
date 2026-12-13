@@ -12,7 +12,7 @@ pull request の差分を読み、下の観点で問題を探して GitHub に�
 1. `gh pr view <番号>` で PR の目的を読む
 2. `gh pr diff <番号>` で差分を読む。必要なら周辺のコードも読む
 3. 設計書 `docs/prd.html`（要件）と `docs/dd.html`（詳細設計）のうち、差分に関わる箇所を読む
-4. Rust の差分があるときは `.claude/rules/rust.md`（Rust の規約）を読む
+4. Rust の差分があるときは `.claude/rules/rust.md`（Rust の規約）を、Markdown・HTML の差分があるときは `.claude/rules/docs.md`（文書の規約）を読む
 5. 下の「レビュー観点」で問題を探す
 6. 「コメントの書き方」に従って投稿する
 
@@ -25,7 +25,7 @@ pull request の差分を読み、下の観点で問題を探して GitHub に�
 - 性能上の問題（不要なコピー、計算量）
 - テストの不足。追加・変更した振る舞いにテストがあるか
 - 設計書（`docs/prd.html`, `docs/dd.html`）と食い違っていないか
-- 利用者向けの文書（`README.md` / `README.ja.md`、`docs/en/` / `docs/ja/`）を片方の言語だけ直していないか
+- `.claude/rules/docs.md` に沿っているか。他の言語版や、同じ事柄を書いた文書と食い違っていないか
 
 ### Rust（`crates/`）
 
