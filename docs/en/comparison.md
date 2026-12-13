@@ -47,6 +47,6 @@ The speed tables in the README were measured as follows.
 - DER input: the RTTM and UEM of the same meeting (`ref.rttm`, `vibevoice.rttm`, `ref.uem`). Collar 0.5 s full width (0.25 s on each side of a boundary), overlaps included in scoring. For pyannote.metrics, timing starts from reading the files and building `Annotation`s.
 - MeetEval's DER (which calls md-eval-22.pl) was not measured.
 - API timings run from passing file paths to getting the result; CLI timings from starting the process to reading the result. Median of 5 runs after one warm-up run.
-- Machine: Intel Xeon @ 2.30GHz (cloud VM, 4 logical cores), Linux, Python 3.13. tmolus was a release build of commit `5740738`.
+- Machine: Intel Xeon @ 2.10GHz (cloud VM, 4 logical cores), Linux, Python 3.13. tmolus was a release build of PR #96.
 
 `uv run --reinstall-package tmolus tools/bench.py` reproduces the tables (see [`tools/README.md`](../../tools/README.md), Japanese).
