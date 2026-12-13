@@ -17,6 +17,7 @@ tmolus と数字が一致するもの:
 
 - **jiwer**: WER と CER（`cer_space="count"`）の件数。[`tests/parity/jiwer/`](../../tests/parity/jiwer) で確かめています。
 - **MeetEval**: cpWER の件数、内訳、話者の対応。[`tests/parity/meeteval-cpwer/`](../../tests/parity/meeteval-cpwer) で、MeetEval の example と AMI の 1 会議を使って確かめています。
+- **MeetEval**: ORC-WER（`orcwer`、`greedy-orcwer`）の件数、内訳、segment ごとの割り当て。[`tests/parity/meeteval-orcwer/`](../../tests/parity/meeteval-orcwer) で確かめています。AMI の会議は、厳密な `orcwer` を MeetEval でも計算できないので、`greedy-orcwer` だけで比べています。
 
 一致しない条件と理由は [`tests/parity/README.md` の「分かっている差」](../../tests/parity/README.md#分かっている差) にあります。主なものは次のとおりです。
 

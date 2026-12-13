@@ -95,6 +95,34 @@ $ tmolus convert examples/ref.seglst.json ref.jsonl
 
 `convert` は SegLST と JSONL を相互に変換します。読み込み時と同じ検証を通します。
 
+## 話者の名前を見ない採点（ORC-WER）
+
+ORC-WER は ref の話者を見ず、ref の発話ごとに hyp の話者を 1 人選び、誤りが最も少なくなる割り当てで比べます。話者の取り違えは誤りにならないので、cpWER との差が話者の割り当てによる誤りの量になります。`mtg-001` では 3 つ目の発話が `spk1` に割り当てられ、cpCER より低くなります。
+
+```console
+$ tmolus score examples/ref.seglst.json examples/hyp.seglst.json --metrics cpcer,orccer,greedy-orccer
+metric           rate  errors   n  sub  del  ins
+cpcer          31.15%      19  61    2    9    8
+orccer          8.20%       5  61    2    2    1
+greedy-orccer   8.20%       5  61    2    2    1
+
+cpcer          cpCER | tok=char | norm=none | tmolus 0.1.0
+orccer         orcCER | tok=char | norm=none | tmolus 0.1.0
+greedy-orccer  greedy-orcCER | tok=char | norm=none | tmolus 0.1.0
+```
+
+| 指標 | 割り当て | 計算量 |
+| --- | --- | --- |
+| `orcwer`、`orccer` | 誤りが最も少ない割り当て（MeetEval の `orcwer` と同じ） | hyp の話者ごとの token 数の積で増える。hyp の話者が 3 人以上だと計算できないことが多く、表が 1 億セルを超えると error を返す |
+| `greedy-orcwer`、`greedy-orccer` | cpWER の対応から始め、誤りが減る限り発話を動かす（MeetEval の `greedy_orcwer` と同じ）。誤りは `orcwer` より多くなることがある | cpWER と同じくらい。AMI ES2004a（17 分、hyp の話者 4 人）で約 0.1 秒 |
+
+session ごとの内訳には、ref の segment ごとの hyp の話者 `segment_assignment` が入力の順に載ります。token の無い segment は `None`（JSON では `null`）です。
+
+```python
+result = tmolus.evaluate("examples/ref.seglst.json", "examples/hyp.seglst.json", metrics=["orccer"])
+result.sessions[0]["orccer"]["segment_assignment"]  # ['spk0', 'spk1', 'spk1']
+```
+
 ## 信頼区間と 2 つのモデルの比較
 
 誤り率がどのくらい揺れうるかは、session を重複ありで選び直す bootstrap で見積もります。区間は percentile 法で取り、既定は 95%・乱数の種 12345 です。同じ種なら同じ区間が出ます。session が 1 つしかないときは区間を出さず、警告を返します。

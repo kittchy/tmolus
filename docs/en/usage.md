@@ -95,6 +95,34 @@ $ tmolus convert examples/ref.seglst.json ref.jsonl
 
 `convert` converts between SegLST and JSONL, running the same validation as when reading.
 
+## Scoring without speaker labels (ORC-WER)
+
+ORC-WER ignores the ref speakers and assigns each ref utterance to one hyp speaker, choosing the assignment with the fewest errors. A speaker mix-up costs nothing, so the gap from cpWER shows how much of the error comes from speaker attribution. In `mtg-001`, the third utterance is assigned to `spk1`, and the error rate drops below cpCER.
+
+```console
+$ tmolus score examples/ref.seglst.json examples/hyp.seglst.json --metrics cpcer,orccer,greedy-orccer
+metric           rate  errors   n  sub  del  ins
+cpcer          31.15%      19  61    2    9    8
+orccer          8.20%       5  61    2    2    1
+greedy-orccer   8.20%       5  61    2    2    1
+
+cpcer          cpCER | tok=char | norm=none | tmolus 0.1.0
+orccer         orcCER | tok=char | norm=none | tmolus 0.1.0
+greedy-orccer  greedy-orcCER | tok=char | norm=none | tmolus 0.1.0
+```
+
+| Metric | Assignment | Cost |
+| --- | --- | --- |
+| `orcwer`, `orccer` | Fewest errors (same as MeetEval's `orcwer`) | Grows with the product of each hyp speaker's token count. With 3 or more hyp speakers it often cannot be computed, and it returns an error when the table exceeds 100 million cells |
+| `greedy-orcwer`, `greedy-orccer` | Starts from the cpWER mapping and moves utterances while errors decrease (same as MeetEval's `greedy_orcwer`). Errors can be higher than `orcwer` | About the same as cpWER. AMI ES2004a (17 minutes, 4 hyp speakers) takes about 0.1 seconds |
+
+The per-session breakdown has `segment_assignment`: the hyp speaker for each ref segment, in input order. Segments without tokens are `None` (`null` in JSON).
+
+```python
+result = tmolus.evaluate("examples/ref.seglst.json", "examples/hyp.seglst.json", metrics=["orccer"])
+result.sessions[0]["orccer"]["segment_assignment"]  # ['spk0', 'spk1', 'spk1']
+```
+
 ## Confidence intervals and comparing two models
 
 How much an error rate could vary is estimated by bootstrap, resampling sessions with replacement. Intervals use the percentile method, with 95% and random seed 12345 by default. The same seed gives the same interval. With only one session, no interval is computed and a warning is returned.

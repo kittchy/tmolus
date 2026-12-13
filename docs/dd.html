@@ -525,6 +525,26 @@ ES2004a 1 0.00 1049.72</code></pre>
 <pre><code>tcpCER | tok=char | norm=nfkc | collar=5.0s | timing=ref:segment,hyp:segment | tmolus 0.1.0
 DER    | collar=0.50s(±0.25s) | overlap=include | uem=extent | tmolus 0.1.0</code></pre>
   <p>項目の順は固定します。結果に影響する設定は、既定値のままでも必ず出します。</p>
+  <h3 id="orc">5.8 ORC-WER / ORC-CER</h3>
+  <p>ref の話者を見ず、ref の発話ごとに hyp の話者（stream）を 1 つ選びます。stream ごとに、割り当てた ref の発話を <code>start_time</code> の順でつなぎ、その hyp の話者の発話と比べます。誤りの総数が最小になる割り当てを選びます。話者の取り違えは誤りにならないので、cpWER との差が話者の割り当てによる誤りの量になります。</p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th style="width:11em">指標</th><th>割り当ての求め方</th><th>計算量</th></tr></thead>
+    <tbody>
+      <tr><td><code>orcwer</code>、<code>orccer</code></td><td>厳密な最小。hyp の各 stream の位置の組をセルとする表を、ref の発話を 1 つずつ足しながら埋める（MeetEval の <code>orcwer</code> と同じ手順）</td><td>表のセル数は hyp の stream ごとの token 数 + 1 の積。これと ref の発話の数の積が 1 億を超えたら <code>Error::Config</code>（Python は <code>ConfigError</code>）を返し、greedy 版を勧める。AMI ES2004a（hyp 4 話者）は MeetEval でも 29 万 GB 要ると断られる</td></tr>
+      <tr><td><code>greedy-orcwer</code>、<code>greedy-orccer</code></td><td>cpWER の話者の対応から始める。対応する stream の無い ref の話者の発話は、単独で比べて誤りが最も少ない stream に置く。発話を前から 1 つずつ、誤りが最も減る stream に動かす操作を、割り当てが変わらなくなるまで（最大 49 回）繰り返す。置換の費用を 2 にして収めてから、1 にして収める（MeetEval の <code>greedy_orcwer</code> と同じ手順）</td><td>cpWER と同程度。誤りの総数は厳密な最小以上になる</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <ul>
+    <li>件数は、決めた割り当てで stream ごとに 5.2 の規則で数えて足します。</li>
+    <li>token の無い ref の発話は割り当てに関わらないので除きます。</li>
+    <li>stream の順は、hyp の発話を時刻の順に並べて最初に現れた順です。同点のときは、厳密版は番号の小さい stream を、greedy 版は今の割り当てを、次に番号の小さい stream を選びます。MeetEval と同じなので、同点でも同じ割り当てになります。</li>
+    <li>greedy 版の初めの対応は cpWER の Hungarian 法で決めるので、cpWER の対応が同点のときに MeetEval と別の対応から始まることがあります（5.4）。そのときは greedy 版の値も変わりえます。</li>
+    <li>session ごとの内訳には、ref の segment ごとに割り当てた hyp の話者 <code>segment_assignment</code> を、session の中での入力の順の list で載せます。token の無い segment は <code>null</code> です。cp 系の <code>assignment</code> は持ちません。</li>
+    <li>alignment（8 章）は出しません。<code>align</code> と <code>report</code> には選べません。</li>
+  </ul>
+  <p class="note">時刻の制約を足した tcORC-WER は、まだ実装していません。</p>
 </section>
 
 <section id="py">
@@ -562,7 +582,7 @@ def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></
       <tr><td><code>Segments</code></td><td><code>load</code> の結果。読んで検証した segment の列。<code>len()</code>、<code>to_list()</code>（SegLST と同じ形の <code>list[dict]</code>）。<code>warnings</code> で読み込みの警告（STM の label の行、RTTM で読み飛ばした行）。<code>evaluate</code> と <code>align</code> に渡すと、この警告も結果の <code>warnings</code> に載る</td></tr>
       <tr><td><code>Score</code></td><td><code>rate</code>、<code>errors</code>、<code>n</code>、<code>substitutions</code>、<code>deletions</code>、<code>insertions</code>、<code>signature</code>。全 session の合計で、話者の対応は持たない</td></tr>
       <tr><td><code>DerScore</code></td><td><code>rate</code>、<code>miss</code>、<code>false_alarm</code>、<code>confusion</code>、<code>total</code>（秒）、<code>signature</code></td></tr>
-      <tr><td><code>Result</code></td><td><code>result["tcpcer"]</code> で全体の値。<code>result.sessions</code> で session ごとの内訳。cp 系の内訳は <code>assignment</code>（ref の話者 → hyp の話者）、<code>unmatched_ref</code>、<code>unmatched_hyp</code> も持つ（CLI の JSON と同じ形）。<code>result.warnings</code> で警告。<code>to_dict()</code>、<code>to_json()</code></td></tr>
+      <tr><td><code>Result</code></td><td><code>result["tcpcer"]</code> で全体の値。<code>result.sessions</code> で session ごとの内訳。cp 系の内訳は <code>assignment</code>（ref の話者 → hyp の話者）、<code>unmatched_ref</code>、<code>unmatched_hyp</code> も持つ。ORC 系の内訳は <code>segment_assignment</code>（5.8）を持つ（CLI の JSON と同じ形）。<code>result.warnings</code> で警告。<code>to_dict()</code>、<code>to_json()</code></td></tr>
       <tr><td><code>Alignment</code></td><td>8 章の形式の 1 session。<code>session_id</code>、<code>metric</code>、<code>signature</code>、<code>assignment</code>、<code>ops</code>。<code>to_dict()</code>、<code>to_json()</code></td></tr>
       <tr><td><code>Alignments</code></td><td><code>align</code> の結果。session の id の順に並んだ <code>Alignment</code> の列。<code>result.warnings</code> で警告。<code>to_dict()</code> は CLI の <code>--format json</code> と同じ <code>{alignments, warnings}</code></td></tr>
     </tbody>

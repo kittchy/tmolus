@@ -13,6 +13,7 @@ CI は JSON と比べるだけで、相手のツールは入れません。
 | `meeteval/` | MeetEval 0.4.3 | `ref.*`、`hyp.*`（STM、SegLST、RTTM ほか） | `meeteval-cpwer/expected.json`（cpWER）、`meeteval-tcpwer/expected.json`（tcpWER） | MeetEval v0.4.3 の `example_files`。MIT（`meeteval/LICENSE`） |
 | `meeteval-cpwer/` | MeetEval 0.4.3 | `cases.json`（`meeteval/` と `ami/` の SegLST を指す） | `expected.json` | 自作。repo と同じ MIT OR Apache-2.0 |
 | `meeteval-tcpwer/` | MeetEval 0.4.3 | `cases.json`（`meeteval/`、`ami/`、`meeteval-tcpwer/` の SegLST を指す）、`word.*.seglst.json`（単語時刻つき） | `expected.json` | 自作。repo と同じ MIT OR Apache-2.0 |
+| `meeteval-orcwer/` | MeetEval 0.4.3 | `cases.json`（`meeteval/`、`ami/`、`examples/`、`meeteval-orcwer/` の SegLST を指す）、`random.*.seglst.json`（乱数） | `expected.json` | 自作。repo と同じ MIT OR Apache-2.0 |
 | `der/` | pyannote.metrics 4.3.0、md-eval-22.pl | `cases.json`（`der/`、`meeteval/`、`ami/` の RTTM と UEM を指す）、`*.rttm`、`*.uem` | `expected.pyannote.json`、`expected.md-eval.json` | 自作。repo と同じ MIT OR Apache-2.0 |
 | `ami/` | MeetEval 0.4.3、pyannote.metrics 4.3.0、md-eval-22.pl | `<会議>/ref.*`、`<会議>/vibevoice.*`（SegLST、RTTM、UEM） | `meeteval-cpwer/expected.json`（cpWER）、`meeteval-tcpwer/expected.json`（tcpWER） | AMI Meeting Corpus から変換（CC BY 4.0）と、pyannote/AMI-diarization-setup（Apache-2.0）。詳細は `ami/README.md` |
 
@@ -22,6 +23,7 @@ CI は JSON と比べるだけで、相手のツールは入れません。
 uv run tools/gen_parity.py jiwer
 uv run tools/gen_parity.py meeteval-cpwer
 uv run tools/gen_parity.py meeteval-tcpwer
+uv run tools/gen_parity.py meeteval-orcwer
 uv run tools/gen_parity.py pyannote-der
 uv run tools/gen_parity.py md-eval   # perl が要る
 ```
@@ -102,6 +104,26 @@ tmolus は時刻をマイクロ秒に丸めるので、1 マイクロ秒未満�
 - **話者の対応の同点**: 誤りの総数が同じになる話者の対応が複数あるとき、tmolus と MeetEval が別の対応を選ぶことがあります。総数は同じで、内訳と対応が変わります。cpWER でも同じです（PR #68 の乱数の入力で cpWER 152 組、tcpWER 15 組）。今の case には同点の入力を入れていません
 - **時刻と collar を float で渡したとき**: MeetEval に float の時刻と collar を渡すと、丸め誤差のために境界が接する token の組が重なる扱いになることがあります（AMI ES2004a の collar 0.5 秒で誤りが 1853 から 1852 に減る）。tmolus は時刻をマイクロ秒の整数で比べるので、Decimal で渡した MeetEval と一致します。Decimal の時刻に float の collar を渡すと、MeetEval は TypeError で止まります
 - **MeetEval の CLI**: MeetEval 0.4.3 の CLI に `--collar 0.5` のような小数を渡すと、Decimal と float を引けずに TypeError で止まります。期待値は API で作ります
+
+## MeetEval（ORC-WER）
+
+`meeteval-orcwer/cases.json` は `id`、`ref`、`hyp`、`algorithm` を持つ case の list です。
+`algorithm` は厳密な `orcwer` か、近似の `greedy_orcwer` で、MeetEval の同じ名前の関数を正規化なしで呼びます。
+期待値は session ごとに `n`、`errors`、`substitutions`、`deletions`、`insertions` と、ref の segment ごとの hyp の話者 `segment_assignment`（入力の順）を持ちます。
+MeetEval は単語の無い segment にも stream の名前を入れますが、割り当てに意味が無いので `null` にしています。
+
+| 入力 | 確かめること |
+| --- | --- |
+| `meeteval/*.seglst.json` | session が 2 つ。厳密版と greedy 版 |
+| `examples/*.seglst.json` | repo の例。厳密版と greedy 版 |
+| `ami/ES2004a/` | 実際の会議。greedy 版だけ。hyp の話者が 4 人で、厳密版は MeetEval でも計算できない（29 万 GB 要ると MemoryError） |
+| `meeteval-orcwer/random.*.seglst.json` | 乱数で作った 60 session。ref・hyp の話者は 1〜3 人、単語の無い ref の segment を含む。厳密版と greedy 版 |
+
+すべての case で、内訳と割り当てまで MeetEval と一致します。
+
+### 分かっている差
+
+- **greedy 版の初めの対応**: greedy 版は cpWER の話者の対応から始めるので、cpWER の対応が同点のとき MeetEval と別の対応から始まり、割り当てと誤りの総数が変わることがあります。乱数の入力 900 session で 1 session でした。今の case には入れていません
 
 ## DER（pyannote.metrics・md-eval）
 

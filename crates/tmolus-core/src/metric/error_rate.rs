@@ -58,6 +58,7 @@ impl Metric for ErrorRate {
         Ok(SessionScore::Text(TextScore {
             counts: align::counts(&reference.ids, &hypothesis.ids),
             assignment: None,
+            segment_assignment: None,
             warnings,
         }))
     }

@@ -17,6 +17,7 @@ Where tmolus matches other tools exactly:
 
 - **jiwer**: WER and CER (`cer_space="count"`) counts, checked in [`tests/parity/jiwer/`](../../tests/parity/jiwer).
 - **MeetEval**: cpWER counts, breakdown and speaker mapping, checked in [`tests/parity/meeteval-cpwer/`](../../tests/parity/meeteval-cpwer) with MeetEval's examples and one AMI meeting.
+- **MeetEval**: ORC-WER (`orcwer`, `greedy-orcwer`) counts, breakdown and per-segment assignment, checked in [`tests/parity/meeteval-orcwer/`](../../tests/parity/meeteval-orcwer). The AMI meeting is checked only with `greedy-orcwer`, because the exact `orcwer` cannot be computed for it by MeetEval either.
 
 Cases that do not match, and why, are listed under "Known differences" in [`tests/parity/README.md`](../../tests/parity/README.md#分かっている差) (Japanese). The main ones:
 
