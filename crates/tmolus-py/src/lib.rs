@@ -16,7 +16,7 @@ use tmolus::metric::{
     CpErrorRate, Der, DerOverlap, ErrorRate, Metric, TcpErrorRate, check_collar_is_used,
 };
 use tmolus::model::{Segment, Words};
-use tmolus::report;
+use tmolus::report::{self, AlignReport, html};
 use tmolus::text::{CerSpace, Normalizer};
 
 use crate::result::{Alignment, Alignments, DerScore, EvalResult, Score};
@@ -206,6 +206,46 @@ fn align(
     cer_space: &str,
     collar: Option<f64>,
 ) -> PyResult<Alignments> {
+    let report = align_report(
+        py, reference, hypothesis, metric, normalizer, cer_space, collar,
+    )?;
+    Ok(Alignments::from_report(&report))
+}
+
+/// ref と hyp の alignment を、1 つの file で開ける HTML の文字列にして返す。
+#[pyfunction]
+#[pyo3(signature = (reference, hypothesis, *, metric, normalizer = None, cer_space = "ignore", collar = None, title = None))]
+#[pyo3(name = "report")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Python の keyword 引数をそのまま受ける"
+)]
+fn report_html(
+    py: Python<'_>,
+    reference: &Bound<'_, PyAny>,
+    hypothesis: &Bound<'_, PyAny>,
+    metric: &str,
+    normalizer: Option<&Bound<'_, PyAny>>,
+    cer_space: &str,
+    collar: Option<f64>,
+    title: Option<&str>,
+) -> PyResult<String> {
+    let report = align_report(
+        py, reference, hypothesis, metric, normalizer, cer_space, collar,
+    )?;
+    Ok(py.detach(|| html::render(&report, title)))
+}
+
+/// `align` と `report` の共通部分。入力を読み、alignment を求める。読み込みの警告は先頭に入れる。
+fn align_report(
+    py: Python<'_>,
+    reference: &Bound<'_, PyAny>,
+    hypothesis: &Bound<'_, PyAny>,
+    metric: &str,
+    normalizer: Option<&Bound<'_, PyAny>>,
+    cer_space: &str,
+    collar: Option<f64>,
+) -> PyResult<AlignReport> {
     let (norm, custom) = parse_normalizer(normalizer)?;
     let metric = parse_metric(metric, norm, parse_cer_space(cer_space)?, collar, || {
         Ok(Der::default())
@@ -227,7 +267,7 @@ fn align(
         .detach(|| report::align(&reference, &hypothesis, metric.as_ref(), None))
         .map_err(to_py_err)?;
     report.warnings.splice(0..0, load_warnings);
-    Ok(Alignments::from_report(&report))
+    Ok(report)
 }
 
 /// 指標の名前から core の指標を作る。`collar` は tcp 系だけが使い、`der` は DER を選んだときだけ呼ぶ。
@@ -407,7 +447,7 @@ mod _tmolus {
     #[pymodule_export]
     use super::{
         Alignment, Alignments, ConfigError, DerScore, EvalResult, FormatError, MissingKeyError,
-        Score, Segments, TmolusError, align, cer, evaluate, load, wer,
+        Score, Segments, TmolusError, align, cer, evaluate, load, report_html, wer,
     };
 
     use pyo3::prelude::*;

@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- 外部への通信をさせない。音声だけは利用者の file（相対 path か drop した file）を読む -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src * blob:; img-src data:">
+<title>tmolus report</title>
+<style>
+:root {
+  --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --panel: #f6f8fa;
+  --accent: #0969da;
+  --sub-bg: #fff1c2; --sub-fg: #7a4a00; --sub-bd: #bf8700;
+  --del-bg: #ffe0e0; --del-fg: #a40e26; --del-bd: #cf222e;
+  --ins-bg: #d8f5dd; --ins-fg: #116329; --ins-bd: #1a7f37;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --line: #3d444d; --panel: #151b23;
+    --accent: #4493f8;
+    --sub-bg: #3d2e00; --sub-fg: #f2cc60; --sub-bd: #d29922;
+    --del-bg: #4c1219; --del-fg: #ffa198; --del-bd: #f85149;
+    --ins-bg: #0f3d1d; --ins-fg: #7ee787; --ins-bd: #3fb950;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 14px/1.6 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif; }
+main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 120px; }
+h1 { font-size: 22px; margin: 0 0 4px; }
+h2 { font-size: 17px; margin: 32px 0 8px; }
+.muted { color: var(--muted); }
+code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+.summary { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 12px 0; }
+.summary .big { font-size: 28px; font-weight: 600; }
+details.warnings { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--sub-bd); border-radius: 6px; }
+table { border-collapse: collapse; width: 100%; }
+th, td { padding: 4px 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+td.text { text-align: left; white-space: normal; }
+th button { all: unset; cursor: pointer; font-weight: 600; }
+th button:focus-visible { outline: 2px solid var(--accent); }
+th[aria-sort="ascending"] button::after { content: " ▲"; }
+th[aria-sort="descending"] button::after { content: " ▼"; }
+tbody tr.session { cursor: pointer; }
+tbody tr.session:hover { background: var(--panel); }
+tbody tr.session[aria-selected="true"] { background: var(--panel); box-shadow: inset 3px 0 var(--accent); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 0; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 8px 0; }
+.lines { border-top: 1px solid var(--line); }
+.line { display: grid; grid-template-columns: 64px 120px 28px 1fr; gap: 8px; padding: 4px 0;
+  border-bottom: 1px solid var(--line); align-items: baseline; }
+.line .time { text-align: right; color: var(--muted); }
+.line .speaker { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.line .side { font-size: 11px; color: var(--muted); }
+.line .text { white-space: pre-wrap; word-break: break-word; }
+button.play { border: 1px solid var(--line); background: var(--panel); color: var(--fg); border-radius: 4px;
+  cursor: pointer; padding: 0 6px; line-height: 20px; }
+button.play:disabled { opacity: .3; cursor: default; }
+/* 色が無くても区別できるよう、記号（[a→b]、[-a-]、{+a+}）と線の形も変える */
+.op { border-radius: 3px; padding: 0 1px; }
+.op .mark { opacity: .7; }
+.op.sub { background: var(--sub-bg); color: var(--sub-fg); border: 1px dashed var(--sub-bd); }
+.op.del { background: var(--del-bg); color: var(--del-fg); text-decoration: line-through; text-decoration-thickness: 2px; }
+.op.ins { background: var(--ins-bg); color: var(--ins-fg); text-decoration: underline double; }
+.op.del .mark, .op.ins .mark { text-decoration: none; display: inline-block; }
+.player { position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel); border-top: 1px solid var(--line);
+  padding: 8px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.player audio { height: 32px; }
+.player.dragging { outline: 3px dashed var(--accent); outline-offset: -6px; }
+.player .status { flex: 1; min-width: 200px; }
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="title"></h1>
+    <div class="muted mono" id="signature"></div>
+    <div class="summary" id="summary"></div>
+    <div id="warnings"></div>
+  </header>
+
+  <section aria-labelledby="sessions-heading">
+    <h2 id="sessions-heading">session</h2>
+    <p class="muted">見出しで並べ替え、行を選ぶと下に alignment を出します。</p>
+    <table id="sessions"><thead></thead><tbody></tbody></table>
+  </section>
+
+  <section aria-labelledby="confusions-heading">
+    <h2 id="confusions-heading">よく間違える組み合わせ</h2>
+    <p class="muted">続く置換は 1 つにまとめて数えます。</p>
+    <table id="confusions"><thead><tr><th>ref → hyp</th><th>回数</th></tr></thead><tbody></tbody></table>
+    <p><button type="button" id="confusions-more" class="play hidden"></button></p>
+  </section>
+
+  <section aria-labelledby="alignment-heading">
+    <h2 id="alignment-heading">alignment</h2>
+    <div class="legend" id="legend"></div>
+    <div class="toolbar">
+      <strong id="alignment-session"></strong>
+      <span id="alignment-counts" class="muted"></span>
+      <label><input type="checkbox" id="only-errors"> 誤りのある行だけ</label>
+    </div>
+    <div class="muted" id="assignment"></div>
+    <div class="lines" id="lines"></div>
+  </section>
+</main>
+
+<div class="player" id="player">
+  <audio id="audio" controls preload="none"></audio>
+  <span class="status" id="audio-status">▶ で発話の区間を再生します。音声が見つからないときは、ここに file を drop するか選んでください。</span>
+  <label class="play">音声 file を選ぶ <input type="file" id="audio-file" accept="audio/*,video/*" multiple class="hidden"></label>
+</div>
+
+<script type="application/json" id="tmolus-data">"__TMOLUS_DATA__"</script>
+<script>
+"use strict";
+(function () {
+  const data = JSON.parse(document.getElementById("tmolus-data").textContent);
+
+  /** 要素を作る。文字列の子は text node にするので、入力の文字列は HTML として解釈されない */
+  function el(tag, attrs, ...children) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k === "class") node.className = v;
+      else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+      else node.setAttribute(k, v === true ? "" : v);
+    }
+    for (const c of children.flat()) {
+      if (c === null || c === undefined) continue;
+      node.append(c instanceof Node ? c : String(c));
+    }
+    return node;
+  }
+  const pct = (r) => (r === null || r === undefined ? "-" : (r * 100).toFixed(1) + "%");
+  const secs = (t) => (t === null || t === undefined ? "" : t.toFixed(1) + "s");
+  const metricName = data.signature.split(" | ")[0] || data.metric;
+  const sep = data.separator;
+
+  // 見出し
+  document.title = data.title;
+  document.getElementById("title").textContent = data.title;
+  document.getElementById("signature").textContent = data.signature;
+  const t = data.total;
+  document.getElementById("summary").append(
+    el("div", {}, el("div", { class: "muted" }, metricName), el("div", { class: "big" }, pct(t.rate))),
+    el("div", {}, el("div", { class: "muted" }, "S / D / I / N"),
+      el("div", { class: "big" }, `${t.substitutions} / ${t.deletions} / ${t.insertions} / ${t.n}`)),
+    el("div", {}, el("div", { class: "muted" }, "session"), el("div", { class: "big" }, data.sessions.length)),
+  );
+  if (data.warnings.length > 0) {
+    document.getElementById("warnings").append(
+      el("details", { class: "warnings" },
+        el("summary", {}, `警告 ${data.warnings.length} 件`),
+        el("ul", {}, data.warnings.map((w) => el("li", { class: "mono" }, w)))));
+  }
+
+  // session 一覧
+  const columns = [
+    { key: "session_id", label: "session", get: (s) => s.session_id, text: true },
+    { key: "rate", label: metricName, get: (s) => s.counts.rate, fmt: pct },
+    { key: "errors", label: "誤り", get: (s) => s.counts.errors },
+    { key: "substitutions", label: "S", get: (s) => s.counts.substitutions },
+    { key: "deletions", label: "D", get: (s) => s.counts.deletions },
+    { key: "insertions", label: "I", get: (s) => s.counts.insertions },
+    { key: "n", label: "N", get: (s) => s.counts.n },
+  ];
+  let sort = { key: "rate", dir: -1 };
+  let selected = null;
+  const sessionTable = document.getElementById("sessions");
+
+  function compare(a, b, col) {
+    const x = col.get(a), y = col.get(b);
+    if (x === y) return 0;
+    // 率が求まらない session（N が 0）は、向きによらず末尾に置く
+    if (x === null) return 1;
+    if (y === null) return -1;
+    return (col.text ? String(x).localeCompare(String(y)) : x - y) * sort.dir;
+  }
+  function sortedSessions() {
+    const col = columns.find((c) => c.key === sort.key);
+    return [...data.sessions].sort((a, b) => compare(a, b, col) || a.session_id.localeCompare(b.session_id));
+  }
+  function renderSessions() {
+    const head = el("tr", {}, columns.map((c) => el("th", {
+      "aria-sort": c.key === sort.key ? (sort.dir > 0 ? "ascending" : "descending") : "none",
+    }, el("button", {
+      type: "button",
+      onclick: () => {
+        sort = c.key === sort.key ? { key: c.key, dir: -sort.dir } : { key: c.key, dir: c.text ? 1 : -1 };
+        renderSessions();
+      },
+    }, c.label))));
+    sessionTable.tHead.replaceChildren(head);
+    sessionTable.tBodies[0].replaceChildren(...sortedSessions().map((s) => el("tr", {
+      class: "session", tabindex: "0", "aria-selected": s === selected ? "true" : "false",
+      onclick: () => select(s),
+      onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(s); } },
+    }, columns.map((c) => el("td", {}, (c.fmt || String)(c.get(s)))))));
+  }
+
+  // よく間違える組み合わせ
+  let showAllConfusions = false;
+  function renderConfusions() {
+    const all = data.confusions;
+    const shown = showAllConfusions ? all : all.slice(0, 20);
+    const body = document.getElementById("confusions").tBodies[0];
+    if (all.length === 0) {
+      body.replaceChildren(el("tr", {}, el("td", { colspan: "2", class: "muted" }, "置換はありません")));
+    } else {
+      body.replaceChildren(...shown.map((c) => el("tr", {},
+        el("td", { class: "text" }, renderRun("sub", [c.ref], [c.hyp])), el("td", {}, c.count))));
+    }
+    const more = document.getElementById("confusions-more");
+    more.classList.toggle("hidden", all.length <= 20);
+    more.textContent = showAllConfusions ? "上位 20 件だけ表示" : `すべて表示（${all.length} 件）`;
+    more.onclick = () => { showAllConfusions = !showAllConfusions; renderConfusions(); };
+  }
+
+  /** 同じ種類の操作の並びを、CLI と同じ記号（[a→b]、[-a-]、{+a+}）つきで描く */
+  function renderRun(kind, refs, hyps) {
+    const mark = (s) => el("span", { class: "mark", "aria-hidden": "true" }, s);
+    if (kind === "match") return hyps.join(sep);
+    if (kind === "sub") {
+      return el("span", { class: "op sub", title: "置換 (S)" },
+        mark("["), refs.join(sep), mark("→"), hyps.join(sep), mark("]"));
+    }
+    if (kind === "del") {
+      return el("span", { class: "op del", title: "削除 (D)" }, mark("[-"), refs.join(sep), mark("-]"));
+    }
+    return el("span", { class: "op ins", title: "挿入 (I)" }, mark("{+"), hyps.join(sep), mark("+}"));
+  }
+  document.getElementById("legend").append(
+    el("span", {}, renderRun("sub", ["a"], ["b"]), " 置換 S"),
+    el("span", {}, renderRun("del", ["a"], []), " 削除 D"),
+    el("span", {}, renderRun("ins", [], ["a"]), " 挿入 I"),
+  );
+
+  function renderOps(ops) {
+    const parts = [];
+    let i = 0;
+    while (i < ops.length) {
+      let j = i;
+      while (j < ops.length && ops[j].op === ops[i].op) j++;
+      const run = ops.slice(i, j);
+      const refs = run.filter((o) => "ref_token" in o).map((o) => o.ref_token);
+      const hyps = run.filter((o) => "hyp_token" in o).map((o) => o.hyp_token);
+      if (parts.length > 0 && sep) parts.push(sep);
+      parts.push(renderRun(ops[i].op, refs, hyps));
+      i = j;
+    }
+    return parts;
+  }
+
+  // alignment
+  const onlyErrors = document.getElementById("only-errors");
+  onlyErrors.addEventListener("change", () => renderAlignment());
+
+  function select(session) {
+    selected = session;
+    history.replaceState(null, "", "#session=" + encodeURIComponent(session.session_id));
+    renderSessions();
+    renderAlignment();
+    document.getElementById("alignment-heading").scrollIntoView({ block: "start" });
+  }
+
+  /** 行の音声。持ち主の segment の audio_path、無ければ session の中で最初に見つかる audio_path */
+  function audioPath(session, owner) {
+    const own = owner && owner.extra && owner.extra.audio_path;
+    if (typeof own === "string" && own) return own;
+    for (const seg of [...session.segments.ref, ...session.segments.hyp]) {
+      if (typeof seg.extra.audio_path === "string" && seg.extra.audio_path) return seg.extra.audio_path;
+    }
+    return null;
+  }
+
+  function renderAlignment() {
+    const s = selected;
+    const box = document.getElementById("lines");
+    if (!s) { box.replaceChildren(); return; }
+    const c = s.counts;
+    document.getElementById("alignment-session").textContent = s.session_id;
+    document.getElementById("alignment-counts").textContent =
+      `${metricName} ${pct(c.rate)}   (S ${c.substitutions} / D ${c.deletions} / I ${c.insertions} / N ${c.n})`;
+    const a = s.alignment;
+    const assignment = a.assignment
+      ? "話者の対応 (ref → hyp): " + Object.entries(a.assignment).map(([r, h]) => `${r} → ${h}`).join(", ")
+        + (a.unmatched_ref.length ? `　対応なしの ref: ${a.unmatched_ref.join(", ")}` : "")
+        + (a.unmatched_hyp.length ? `　対応なしの hyp: ${a.unmatched_hyp.join(", ")}` : "")
+      : "";
+    document.getElementById("assignment").textContent = assignment;
+    const rows = [];
+    for (const line of s.lines) {
+      const ops = a.ops.slice(line.start, line.end);
+      if (onlyErrors.checked && ops.every((o) => o.op === "match")) continue;
+      const owner = s.segments[line.side][line.segment] || null;
+      const start = owner ? owner.start_time : null;
+      const end = owner ? owner.end_time : null;
+      const path = audioPath(s, owner);
+      const playable = path !== null && start !== null;
+      rows.push(el("div", { class: "line" },
+        el("span", { class: "time mono" }, secs(start)),
+        el("span", { class: "speaker", title: owner && owner.speaker ? owner.speaker : "" },
+          owner && owner.speaker ? owner.speaker : "", " ", el("span", { class: "side" }, line.side)),
+        el("button", {
+          type: "button", class: "play", disabled: !playable,
+          "aria-label": playable ? `${secs(start)} から再生` : "音声がありません",
+          onclick: () => play(path, start, end),
+        }, "▶"),
+        el("span", { class: "text" }, renderOps(ops))));
+    }
+    if (rows.length === 0) rows.push(el("div", { class: "muted" }, "表示する行がありません"));
+    box.replaceChildren(...rows);
+  }
+
+  // 音声。audio_path は HTML の場所からの相対 path としてそのまま使う
+  const audio = document.getElementById("audio");
+  const status = document.getElementById("audio-status");
+  const dropped = new Map();
+  let stopAt = null;
+  let last = null;
+  const baseName = (p) => p.split(/[\\/]/).pop();
+
+  function play(path, start, end) {
+    last = { path, start, end };
+    const url = dropped.get(baseName(path)) || dropped.get("*") || path;
+    const range = end === null ? `${start}` : `${start},${end}`;
+    stopAt = end;
+    audio.src = `${url}#t=${range}`;
+    status.textContent = `${path}  ${secs(start)}–${secs(end)}`;
+    audio.play().catch(() => {});
+  }
+  audio.addEventListener("timeupdate", () => {
+    if (stopAt !== null && audio.currentTime >= stopAt) { audio.pause(); stopAt = null; }
+  });
+  audio.addEventListener("error", () => {
+    if (!last) return;
+    status.textContent = `音声が開けません: ${last.path}。この file をここに drop するか「音声 file を選ぶ」で渡してください。`;
+  });
+
+  function addFiles(files) {
+    const list = [...files];
+    for (const f of list) dropped.set(f.name, URL.createObjectURL(f));
+    // file が 1 つなら、名前が違っても全部の音声として使う
+    if (list.length === 1) dropped.set("*", dropped.get(list[0].name));
+    if (list.length > 0) {
+      status.textContent = `音声を読み込みました: ${list.map((f) => f.name).join(", ")}`;
+      if (last) play(last.path, last.start, last.end);
+    }
+  }
+  document.getElementById("audio-file").addEventListener("change", (e) => addFiles(e.target.files));
+  const player = document.getElementById("player");
+  document.addEventListener("dragover", (e) => { e.preventDefault(); player.classList.add("dragging"); });
+  document.addEventListener("dragleave", (e) => { if (e.target === document.documentElement) player.classList.remove("dragging"); });
+  document.addEventListener("drop", (e) => {
+    e.preventDefault();
+    player.classList.remove("dragging");
+    if (e.dataTransfer) addFiles(e.dataTransfer.files);
+  });
+
+  // 初期表示: URL の #session=… か、並べ替えた先頭の session
+  renderConfusions();
+  const fromHash = decodeURIComponent((location.hash.match(/^#session=(.*)$/) || [])[1] || "");
+  selected = data.sessions.find((s) => s.session_id === fromHash) || sortedSessions()[0] || null;
+  renderSessions();
+  renderAlignment();
+})();
+</script>
+</body>
+</html>

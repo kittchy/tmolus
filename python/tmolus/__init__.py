@@ -16,6 +16,7 @@ from tmolus._tmolus import (
     cer,
     evaluate,
     load,
+    report,
     wer,
 )
 
@@ -35,5 +36,6 @@ __all__ = [
     "cer",
     "evaluate",
     "load",
+    "report",
     "wer",
 ]

@@ -1,5 +1,7 @@
 //! 集計、signature、alignment の出力。
 
+pub mod html;
+
 use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};

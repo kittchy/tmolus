@@ -5,6 +5,7 @@
 
 mod align;
 mod convert;
+mod report;
 mod score;
 
 use std::path::Path;
@@ -31,6 +32,8 @@ enum Command {
     Align(align::AlignArgs),
     /// 入力 file の形式を変換する。
     Convert(convert::ConvertArgs),
+    /// ref と hyp の alignment を、1 つの file で開ける HTML に書き出す。
+    Report(report::ReportArgs),
 }
 
 fn main() -> ExitCode {
@@ -39,6 +42,7 @@ fn main() -> ExitCode {
         Command::Score(args) => score::run(&args),
         Command::Align(args) => align::run(&args),
         Command::Convert(args) => convert::run(&args).map_err(Into::into),
+        Command::Report(args) => report::run(&args),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
