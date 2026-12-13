@@ -29,5 +29,5 @@ Markdown と HTML を編集するときは、同じ内容を書いた別の言�
 
 ## 言語が 1 つしかない文書
 
-- `docs/prd.html`、`docs/dd.html`、`tests/parity/README.md`、`tools/README.md`、`.claude/` 以下は日本語だけで、他の言語版は作らない
+- 上の組に当てはまらない文書は日本語だけで、他の言語版は作らない。`docs/prd.html`、`docs/dd.html`、`tests/parity/` と `tools/`・`fuzz/` の README、`.claude/` 以下がこれに当たる
 - これらを変えるときも、同じ事柄を書いた利用者向けの文書（`README.md`・`README.ja.md`、`docs/en/`・`docs/ja/`）と食い違わないかを確かめる。たとえば DD で option の名前や既定値を変えたら、使い方の文書も同じ PR で直す
