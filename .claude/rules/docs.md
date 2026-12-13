@@ -2,6 +2,7 @@
 paths:
   - "**/*.md"
   - "**/*.html"
+  - "**/*.mdx"
 ---
 
 # 文書の規約
@@ -16,6 +17,7 @@ Markdown と HTML を編集するときは、同じ内容を書いた別の言�
   | --- | --- |
   | `README.md` | `README.ja.md` |
   | `docs/en/<名前>.md` | `docs/ja/<名前>.md` |
+  | `website/src/content/docs/index.mdx` | `website/src/content/docs/ja/index.mdx` |
 
 - 表に無い文書でも、`<名前>.ja.md` や `en/`・`ja/` の同じ名前の file があれば組とみなす
 - 他の言語版があれば、同じ PR で両方を直す。片方だけの PR にしない

@@ -1,0 +1,47 @@
+---
+title: tmolus
+description: Evaluate meeting speech recognition — who said what, and when — in a single call.
+template: splash
+sidebar:
+  hidden: true
+hero:
+  tagline: Who said what, and when. Evaluate meeting speech recognition in a single call.
+  actions:
+    - text: Get started
+      link: /tmolus/usage/
+      icon: right-arrow
+    - text: Sample reports
+      link: /tmolus/reports/
+      icon: document
+      variant: secondary
+    - text: GitHub
+      link: https://github.com/kittchy/tmolus
+      icon: github
+      variant: minimal
+---
+
+import { Card, CardGrid } from "@astrojs/starlight/components";
+
+## Install
+
+```sh
+uv add tmolus            # Python
+cargo install tmolus-cli # CLI
+```
+
+## Why tmolus
+
+<CardGrid>
+  <Card title="One-line install" icon="rocket">
+    Just `uv add tmolus`. No compiler or required dependencies (the core is Rust, the wheel is abi3).
+  </Card>
+  <Card title="Conditions travel with the numbers" icon="document">
+    Normalization and token units are attached to each result as a one-line signature.
+  </Card>
+  <Card title="From numbers back to causes" icon="magnifier">
+    Errors are reported in a form that leads back to the original utterances.
+  </Card>
+  <Card title="Numbers match MeetEval 0.4.3 and pyannote.metrics 4.3.0" icon="approve-check">
+    No new definitions; the same numbers, faster. Japanese CER works out of the box.
+  </Card>
+</CardGrid>

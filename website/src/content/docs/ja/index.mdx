@@ -1,0 +1,47 @@
+---
+title: tmolus
+description: 誰が、いつ、何を言ったか。会議の音声認識を 1 回の呼び出しで評価する。
+template: splash
+sidebar:
+  hidden: true
+hero:
+  tagline: 誰が、いつ、何を言ったか。会議の音声認識を 1 回の呼び出しで評価する。
+  actions:
+    - text: 使い方を読む
+      link: /tmolus/ja/usage/
+      icon: right-arrow
+    - text: report の例
+      link: /tmolus/reports/
+      icon: document
+      variant: secondary
+    - text: GitHub
+      link: https://github.com/kittchy/tmolus
+      icon: github
+      variant: minimal
+---
+
+import { Card, CardGrid } from "@astrojs/starlight/components";
+
+## install
+
+```sh
+uv add tmolus            # Python
+cargo install tmolus-cli # CLI
+```
+
+## なぜ tmolus か
+
+<CardGrid>
+  <Card title="1 行で入る" icon="rocket">
+    `uv add tmolus` だけ。compiler も必須依存も要りません（core は Rust、wheel は abi3）。
+  </Card>
+  <Card title="条件が数字に付いてくる" icon="document">
+    正規化と文字の単位を 1 行の signature として結果に付けます。
+  </Card>
+  <Card title="数字から原因に戻れる" icon="magnifier">
+    誤りの位置を、元の発話に戻れる形で出します。
+  </Card>
+  <Card title="数値は MeetEval 0.4.3 と pyannote.metrics 4.3.0 に合わせる" icon="approve-check">
+    新しい定義は作らず、同じ数字を軽く出します。日本語の CER も標準で扱います。
+  </Card>
+</CardGrid>
