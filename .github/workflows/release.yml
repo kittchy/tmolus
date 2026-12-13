@@ -1,7 +1,8 @@
 name: Release
 
 # main で Cargo.toml の版を上げると、wheel と sdist を build して install を確かめ、その版の tag（例: v0.1.0）を
-# 作ってから PyPI に公開する。同じ版で tmolus（計算の library）と tmolus-cli を crates.io に公開する。
+# 作ってから PyPI に公開する。同じ版で tmolus（計算の library）と tmolus-cli を crates.io に公開し、
+# 最後に CLI の binary を付けた GitHub Release を作る。
 # tag は GITHUB_TOKEN で作るので、tag の push では別の run は起きない。build から公開までこの run の中で行う。
 # 手で v で始まる tag を push したときも、同じく公開する。
 # main への push では、前の commit から版が変わったときだけ公開する（依存の更新などで Cargo.toml が変わっても公開しない）。
@@ -188,6 +189,59 @@ jobs:
       # publish = false の tmolus-py は対象から外れる
       - run: cargo publish --workspace --locked --dry-run
 
+  # cargo の無い人向けに、platform ごとの CLI の binary を作る。Linux は musl で静的に link し、glibc の版に依らず動かす。
+  cli-binaries:
+    name: CLI binary (${{ matrix.target }})
+    needs: [prepare]
+    if: needs.prepare.outputs.build == 'true'
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+          - runner: macos-latest
+            target: aarch64-apple-darwin
+          - runner: windows-latest
+            target: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - run: cargo build --release --locked -p tmolus-cli --target ${{ matrix.target }}
+      - name: 動くことを確かめて圧縮する
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          exe=""
+          if [[ "$TARGET" == *windows* ]]; then exe=".exe"; fi
+          bin="target/$TARGET/release/tmolus$exe"
+          "$bin" --version
+          "$bin" score --metrics wer,cpwer examples/ref.seglst.json examples/hyp.seglst.json
+          name="tmolus-v$VERSION-$TARGET"
+          mkdir -p "dist/$name"
+          cp "$bin" README.md LICENSE-MIT LICENSE-APACHE "dist/$name/"
+          cd dist
+          if [ -n "$exe" ]; then
+            7z a "$name.zip" "$name" > /dev/null
+          else
+            tar czf "$name.tar.gz" "$name"
+          fi
+          rm -r "$name"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cli-${{ matrix.target }}
+          path: dist
+
   # compiler の無い環境で、build 済みの wheel だけを使って install できることを確かめる。
   test-wheels:
     name: install 確認 (${{ matrix.name }})
@@ -251,7 +305,7 @@ jobs:
   create-tag:
     name: tag を作る
     if: needs.prepare.outputs.publish == 'true'
-    needs: [prepare, sdist, crates-package, test-wheels]
+    needs: [prepare, sdist, crates-package, test-wheels, cli-binaries]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -344,3 +398,32 @@ jobs:
             sleep 30
           done
           exit 1
+
+  # registry への公開が済んでから、tag に GitHub Release を作り CLI の binary を付ける。
+  # job を再実行したときは、作成済みの Release に file を上書きで付け直す。
+  github-release:
+    name: GitHub Release を作る
+    if: needs.prepare.outputs.publish == 'true'
+    needs: [prepare, create-tag, cli-binaries, publish-crates]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: cli-*
+          path: dist
+          merge-multiple: true
+      - name: Release を作り binary を付ける
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          cd dist
+          sha256sum tmolus-* > SHA256SUMS
+          tag="v$VERSION"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$tag" ./* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$tag" ./* --repo "$GITHUB_REPOSITORY" --verify-tag --title "$tag" --generate-notes
+          fi
