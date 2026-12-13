@@ -75,7 +75,7 @@ impl Metric for CpErrorRate {
         let mut vocab = Vocab::new();
         let reference = self.streams(ctx.reference, &mut vocab)?;
         let hypothesis = self.streams(ctx.hypothesis, &mut vocab)?;
-        let (counts, assignment, _) = assign(&reference, &hypothesis, cp_counts)?;
+        let (counts, assignment, _) = assign(&reference, &hypothesis, cp_distance, cp_counts)?;
         Ok(SessionScore::Text(TextScore {
             counts,
             assignment: Some(assignment),
@@ -87,15 +87,43 @@ impl Metric for CpErrorRate {
         let mut vocab = Vocab::new();
         let reference = self.streams(ctx.reference, &mut vocab)?;
         let hypothesis = self.streams(ctx.hypothesis, &mut vocab)?;
-        align_by_speaker(ctx, &reference, &hypothesis, &vocab, cp_counts, |r, h| {
-            align::align(&r.ids, &h.ids)
-        })
+        align_by_speaker(
+            ctx,
+            &reference,
+            &hypothesis,
+            &vocab,
+            (cp_distance, cp_counts),
+            |r, h| align::align(&r.ids, &h.ids),
+        )
     }
 }
 
-/// cp 系の 1 組の誤りの件数。
-fn cp_counts(r: &Stream, h: &Stream) -> Counts {
-    align::counts(&r.ids, &h.ids)
+/// cp 系の 1 組の誤りの総数。話者の組の総当たりでは内訳を求めず、これだけを使う。
+fn cp_distance(r: &Stream, h: &Stream) -> u64 {
+    align::distance(&r.ids, &h.ids)
+}
+
+/// cp 系の、総数が `distance` と分かっている 1 組の誤りの件数。
+fn cp_counts(r: &Stream, h: &Stream, distance: u64) -> Counts {
+    align::counts_with_distance(&r.ids, &h.ids, distance)
+}
+
+/// 話者の組の総当たりで求める値。誤りの総数を話者の対応の cost にする。
+pub(super) trait PairCost: Copy + Default + Send + Sync {
+    /// 誤りの総数
+    fn errors(&self) -> u64;
+}
+
+impl PairCost for u64 {
+    fn errors(&self) -> u64 {
+        *self
+    }
+}
+
+impl PairCost for Counts {
+    fn errors(&self) -> u64 {
+        Counts::errors(self)
+    }
 }
 
 /// 1 話者ぶんの token の列。cp 系では [`Stream`] そのもの、tcp 系では時刻も持つ。
@@ -134,13 +162,16 @@ pub(super) fn by_speaker(metric: &str, segments: &[Segment]) -> Result<Vec<(Stri
 }
 
 /// 誤りの総数が最小になる話者の対応を選び、件数、対応表、組の番号を返す。
-/// `counts` は 1 組の誤りの件数を求める。
-pub(super) fn assign<S: SpeakerTokens>(
+/// `cost` はすべての組について求め、`counts` は対応した組だけについて、その組の `cost` を
+/// 受け取って誤りの件数を求める。
+pub(super) fn assign<S: SpeakerTokens, C: PairCost>(
     reference: &[(String, S)],
     hypothesis: &[(String, S)],
-    counts: impl Fn(&S, &S) -> Counts + Sync,
+    cost: impl Fn(&S, &S) -> C + Sync,
+    counts: impl Fn(&S, &S, C) -> Counts + Sync,
 ) -> Result<(Counts, Assignment, Matching)> {
-    let pairs = pair_counts(reference, hypothesis, counts);
+    let parallel = token_count(reference, hypothesis) >= PARALLEL_MIN_TOKENS;
+    let pairs = pair_costs(reference, hypothesis, cost, parallel);
     let cost: Vec<Vec<f64>> = pairs
         .iter()
         .map(|row| row.iter().map(|c| c.errors() as f64).collect())
@@ -150,14 +181,27 @@ pub(super) fn assign<S: SpeakerTokens>(
     let hyp_alone: Vec<f64> = hypothesis.iter().map(|s| len(s) as f64).collect();
     let matching = hungarian::solve(&cost, &ref_alone, &hyp_alone)?;
 
+    let matched: Vec<(usize, usize, C)> = matching
+        .pairs
+        .iter()
+        .map(|&(r, h)| {
+            let c = pairs
+                .get(r)
+                .and_then(|row| row.get(h))
+                .ok_or_else(|| Error::Config("speaker pair is out of range".into()))?;
+            Ok((r, h, *c))
+        })
+        .collect::<Result<_>>()?;
+    // matched の r と h は pairs の範囲内と確かめたので、reference と hypothesis の範囲内
+    let matched_counts = parallel_map(matched.len(), parallel, |k| {
+        let (r, h, c) = matched[k];
+        counts(&reference[r].1, &hypothesis[h].1, c)
+    });
+
     let mut total = Counts::default();
     let mut assignment = Assignment::default();
-    for &(r, h) in &matching.pairs {
-        let c = pairs
-            .get(r)
-            .and_then(|row| row.get(h))
-            .ok_or_else(|| Error::Config("speaker pair is out of range".into()))?;
-        total += *c;
+    for (&(r, h, _), c) in matched.iter().zip(matched_counts) {
+        total += c;
         assignment
             .pairs
             .push((reference[r].0.clone(), hypothesis[h].0.clone()));
@@ -180,15 +224,18 @@ pub(super) fn assign<S: SpeakerTokens>(
 
 /// 話者の対応を選び、対応した組ごとの alignment を、元の segment の位置に戻した行にする。
 /// 余った話者の token は、すべて削除か挿入になる。
-pub(super) fn align_by_speaker<S: SpeakerTokens>(
+pub(super) fn align_by_speaker<S: SpeakerTokens, C: PairCost>(
     ctx: &SessionContext<'_>,
     reference: &[(String, S)],
     hypothesis: &[(String, S)],
     vocab: &Vocab,
-    counts: impl Fn(&S, &S) -> Counts + Sync,
+    (cost, counts): (
+        impl Fn(&S, &S) -> C + Sync,
+        impl Fn(&S, &S, C) -> Counts + Sync,
+    ),
     pair_align: impl Fn(&S, &S) -> Alignment,
 ) -> Result<SessionAlignment> {
-    let (counts, assignment, matching) = assign(reference, hypothesis, counts)?;
+    let (counts, assignment, matching) = assign(reference, hypothesis, cost, counts)?;
     let empty = Stream::default();
     let mut lines = Vec::new();
     let mut push = |r: &Stream, h: &Stream, ops: &[Op]| -> Result<()> {
@@ -225,65 +272,78 @@ pub(super) fn align_by_speaker<S: SpeakerTokens>(
 /// 起動の手間が計算より大きくなる。1 時間の会議の CER（2〜3 万文字）くらいから並列にする。
 const PARALLEL_MIN_TOKENS: usize = 20_000;
 
-/// ref の話者 × hyp の話者のすべての組について、誤りの件数を求める。
-/// token が [`PARALLEL_MIN_TOKENS`] 以上なら、組を thread に振り分けて並列に計算する。
-fn pair_counts<S: SpeakerTokens>(
+/// ref と hyp の token 数の合計。
+fn token_count<S: SpeakerTokens>(reference: &[(String, S)], hypothesis: &[(String, S)]) -> usize {
+    reference
+        .iter()
+        .chain(hypothesis)
+        .map(|(_, s)| s.stream().ids.len())
+        .sum()
+}
+
+/// ref の話者 × hyp の話者のすべての組について、`cost` を求める。
+fn pair_costs<S: SpeakerTokens, C: PairCost>(
     reference: &[(String, S)],
     hypothesis: &[(String, S)],
-    counts: impl Fn(&S, &S) -> Counts + Sync,
-) -> Vec<Vec<Counts>> {
+    cost: impl Fn(&S, &S) -> C + Sync,
+    parallel: bool,
+) -> Vec<Vec<C>> {
     let cols = hypothesis.len();
     if cols == 0 {
         return vec![Vec::new(); reference.len()];
     }
-    let total = reference.len() * cols;
-    let mut flat = vec![Counts::default(); total];
-    let tokens: usize = reference
-        .iter()
-        .chain(hypothesis)
-        .map(|(_, s)| s.stream().ids.len())
-        .sum();
-    let threads = if tokens < PARALLEL_MIN_TOKENS {
-        1
-    } else {
+    // k 番目の組は (k / cols, k % cols)。k < reference.len() * cols なので範囲内
+    let flat = parallel_map(reference.len() * cols, parallel, |k| {
+        cost(&reference[k / cols].1, &hypothesis[k % cols].1)
+    });
+    flat.chunks(cols).map(<[C]>::to_vec).collect()
+}
+
+/// `0..len` の各番号について `f` を求め、番号の順に並べる。
+/// `parallel` なら、番号を thread に振り分けて並列に計算する。
+fn parallel_map<T: Copy + Default + Send>(
+    len: usize,
+    parallel: bool,
+    f: impl Fn(usize) -> T + Sync,
+) -> Vec<T> {
+    let threads = if parallel {
         std::thread::available_parallelism()
             .map_or(1, |n| n.get())
-            .min(total)
-    };
-    // k 番目の組は (k / cols, k % cols)。k < total = reference.len() * cols なので範囲内
-    let pair = |k: usize| counts(&reference[k / cols].1, &hypothesis[k % cols].1);
-    if threads <= 1 {
-        for (k, c) in flat.iter_mut().enumerate() {
-            *c = pair(k);
-        }
+            .min(len)
     } else {
-        let next = AtomicUsize::new(0);
-        let results: Vec<Vec<(usize, Counts)>> = std::thread::scope(|scope| {
-            let handles: Vec<_> = (0..threads)
-                .map(|_| {
-                    scope.spawn(|| {
-                        let mut done = Vec::new();
-                        loop {
-                            let k = next.fetch_add(1, Ordering::Relaxed);
-                            if k >= total {
-                                break done;
-                            }
-                            done.push((k, pair(k)));
-                        }
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                // thread の panic は呼び出し元へそのまま伝える
-                .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
-                .collect()
-        });
-        for (k, c) in results.into_iter().flatten() {
-            flat[k] = c;
-        }
+        1
+    };
+    if threads <= 1 {
+        return (0..len).map(f).collect();
     }
-    flat.chunks(cols).map(<[Counts]>::to_vec).collect()
+    let next = AtomicUsize::new(0);
+    let results: Vec<Vec<(usize, T)>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..threads)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut done = Vec::new();
+                    loop {
+                        let k = next.fetch_add(1, Ordering::Relaxed);
+                        if k >= len {
+                            break done;
+                        }
+                        done.push((k, f(k)));
+                    }
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            // thread の panic は呼び出し元へそのまま伝える
+            .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
+    });
+    let mut out = vec![T::default(); len];
+    // k は fetch_add で 1 度ずつ配った len 未満の番号なので範囲内
+    for (k, value) in results.into_iter().flatten() {
+        out[k] = value;
+    }
+    out
 }
 
 #[cfg(test)]

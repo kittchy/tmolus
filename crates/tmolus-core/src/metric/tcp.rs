@@ -369,6 +369,11 @@ fn tcp_counts(r: &TimedStream, h: &TimedStream) -> Counts {
     time_constrained::align(&r.tokens, &h.tokens).counts()
 }
 
+/// 話者の組の総当たりで求めた件数を、対応した組の件数としてそのまま使う。
+fn keep(_: &TimedStream, _: &TimedStream, counts: Counts) -> Counts {
+    counts
+}
+
 impl Metric for TcpErrorRate {
     fn name(&self) -> &str {
         match self.tokenizer {
@@ -411,7 +416,7 @@ impl Metric for TcpErrorRate {
         let mut vocab = Vocab::new();
         let reference = self.streams(ctx, Side::Reference, &mut vocab)?;
         let hypothesis = self.streams(ctx, Side::Hypothesis, &mut vocab)?;
-        let (counts, assignment, _) = assign(&reference, &hypothesis, tcp_counts)?;
+        let (counts, assignment, _) = assign(&reference, &hypothesis, tcp_counts, keep)?;
         Ok(SessionScore::Text(TextScore {
             counts,
             assignment: Some(assignment),
@@ -424,9 +429,14 @@ impl Metric for TcpErrorRate {
         let mut vocab = Vocab::new();
         let reference = self.streams(ctx, Side::Reference, &mut vocab)?;
         let hypothesis = self.streams(ctx, Side::Hypothesis, &mut vocab)?;
-        align_by_speaker(ctx, &reference, &hypothesis, &vocab, tcp_counts, |r, h| {
-            time_constrained::align(&r.tokens, &h.tokens)
-        })
+        align_by_speaker(
+            ctx,
+            &reference,
+            &hypothesis,
+            &vocab,
+            (tcp_counts, keep),
+            |r, h| time_constrained::align(&r.tokens, &h.tokens),
+        )
     }
 }
 
