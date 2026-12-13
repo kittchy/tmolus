@@ -3,11 +3,13 @@
 mod cp;
 mod der;
 mod error_rate;
+mod jer;
 mod tcp;
 
 pub use cp::CpErrorRate;
 pub use der::{Der, DerOverlap, DerTimeline};
 pub use error_rate::ErrorRate;
+pub use jer::Jer;
 pub use tcp::{TcpErrorRate, check_collar_is_used};
 
 use crate::align::{AlignedOp, AlignedToken, SessionAlignment, TokenAt};
@@ -121,6 +123,55 @@ impl DerScore {
     }
 }
 
+/// JER の、ref の話者 1 人の結果。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct SpeakerJer {
+    /// ref の話者
+    pub reference: String,
+    /// 対応した hyp の話者。対応が無ければ `None`
+    pub hypothesis: Option<String>,
+    /// ref の話者と hyp の話者がどちらも話している時間。対応が無ければ 0
+    pub intersection: Time,
+    /// ref の話者と hyp の話者の少なくとも一方が話している時間。対応が無ければ ref の話者の時間
+    pub union: Time,
+}
+
+impl SpeakerJer {
+    /// 話者の誤り率 (union − intersection) / union。union が 0 のときは 1。
+    pub fn rate(&self) -> f64 {
+        let union = self.union.as_micros();
+        if union <= 0 {
+            return 1.0;
+        }
+        union.saturating_sub(self.intersection.as_micros()) as f64 / union as f64
+    }
+}
+
+/// JER の結果。全体の結果は、全 session の ref の話者を並べたもの。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct JerScore {
+    /// ref の話者ごとの結果。session の中では話者の名前の順
+    pub speakers: Vec<SpeakerJer>,
+}
+
+impl std::ops::AddAssign for JerScore {
+    fn add_assign(&mut self, other: Self) {
+        self.speakers.extend(other.speakers);
+    }
+}
+
+impl JerScore {
+    /// 話者ごとの誤り率の合計。
+    pub fn error_sum(&self) -> f64 {
+        self.speakers.iter().map(SpeakerJer::rate).sum()
+    }
+
+    /// 話者ごとの誤り率の平均。ref の話者がいないときは `None`。
+    pub fn rate(&self) -> Option<f64> {
+        (!self.speakers.is_empty()).then(|| self.error_sum() / self.speakers.len() as f64)
+    }
+}
+
 /// 1 session の結果。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionScore {
@@ -128,6 +179,8 @@ pub enum SessionScore {
     Text(TextScore),
     /// DER の結果
     Der(DerScore),
+    /// JER の結果
+    Jer(JerScore),
 }
 
 /// 指標の共通 interface。session をまたいで並列に呼ばれる。

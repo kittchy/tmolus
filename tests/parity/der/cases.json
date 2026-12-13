@@ -394,5 +394,41 @@
     "collar_width": 0.5,
     "overlap": "exclude",
     "md_eval": false
+  },
+  {
+    "id": "examples/uem=none/collar=0.0/include",
+    "ref": "../../examples/ref.seglst.json",
+    "hyp": "../../examples/hyp.seglst.json",
+    "uem": null,
+    "collar_width": 0.0,
+    "overlap": "include",
+    "md_eval": false
+  },
+  {
+    "id": "examples/uem=none/collar=0.0/exclude",
+    "ref": "../../examples/ref.seglst.json",
+    "hyp": "../../examples/hyp.seglst.json",
+    "uem": null,
+    "collar_width": 0.0,
+    "overlap": "exclude",
+    "md_eval": false
+  },
+  {
+    "id": "examples/uem=none/collar=0.5/include",
+    "ref": "../../examples/ref.seglst.json",
+    "hyp": "../../examples/hyp.seglst.json",
+    "uem": null,
+    "collar_width": 0.5,
+    "overlap": "include",
+    "md_eval": false
+  },
+  {
+    "id": "examples/uem=none/collar=0.5/exclude",
+    "ref": "../../examples/ref.seglst.json",
+    "hyp": "../../examples/hyp.seglst.json",
+    "uem": null,
+    "collar_width": 0.5,
+    "overlap": "exclude",
+    "md_eval": false
   }
 ]

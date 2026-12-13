@@ -1,4 +1,4 @@
-# DER（話者分離）
+# DER と JER（話者分離）
 
 main の版で使えます（0.1.0 には入っていません）。`speaker`、`start_time`、`end_time` があれば、`words` は要りません。
 
@@ -44,6 +44,29 @@ result = tmolus.evaluate(
 - 1 列目は session の id とそのまま比べます。md-eval のように file 名の一部を削ることはしません。
 - UEM が無いとき、または UEM に無い session は、ref と hyp の発話のうち最も早い始まりから最も遅い終わりまでを採点します（pyannote.metrics、dscore と同じ）。UEM に無い session と、ref に無い UEM の session は警告を出します。
 - md-eval は UEM が無いと ref の発話の範囲だけを採点するので、ref の範囲の外にある hyp の発話を false alarm に数えません。md-eval と比べるときは、両方に同じ UEM を渡してください。
-- UEM は DER だけに効きます。DER を選ばずに渡すと error です。
+- UEM は DER と JER だけに効きます。どちらも選ばずに渡すと error です。
 
 signature には全幅と片側の両方と、評価区間の取り方（UEM を渡したら `uem=given`、無ければ `uem=extent`）を出します（例: `DER | collar=0.50s(±0.25s) | overlap=include | uem=extent | tmolus 0.1.0`）。
+
+## JER
+
+JER（Jaccard error rate）は ref の話者ごとの誤り率を平均するので、発話の少ない話者の誤りが、よく話す話者に埋もれません。pyannote.metrics 4.3.0 の `JaccardErrorRate` に合わせています。
+
+```python
+result = tmolus.evaluate(ref, hyp, metrics=["der", "jer"], der_collar_width=0.5)
+print(result["jer"])  # JerScore(rate=..., speaker_count=...)
+print(
+    result.sessions[0]["jer"]["speakers"]
+)  # per ref speaker: reference, hypothesis, rate, intersection, union
+```
+
+```sh
+tmolus score ref.rttm hyp.rttm --metrics der,jer --der-collar-width 0.5
+```
+
+- ref の話者ごとの率は (union − intersection) / union です。intersection は ref の話者と対応した hyp の話者がどちらも話している時間、union は少なくとも一方が話している時間です。
+- `--der-collar-width`、`--der-overlap`、`--uem` は JER にも効きます。話者の対応は DER と同じです。
+- 対応する hyp の話者がいない ref の話者の率は 1 です。余った hyp の話者は数えません。
+- 同じ話者の発話どうしの重なりは 1 回だけ数えます（pyannote.metrics と同じ。DER とは違います）。
+- 全体の値は、全 session の ref の話者をまとめて平均します。ref の話者がいない session の率は無し（`None`）です。pyannote.metrics はここで 1 を返します。
+- 重なった時間がちょうど同じ話者の組が 2 つあると、pyannote.metrics は float の丸めで片方を選ぶので、tmolus と値がずれることがあります。

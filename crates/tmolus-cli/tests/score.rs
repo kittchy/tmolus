@@ -326,6 +326,56 @@ fn der_table_and_json() {
 }
 
 #[test]
+fn jer_table_and_json() {
+    let (reference, hypothesis) = der_example("jer");
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_tmolus"))
+            .arg("score")
+            .arg(&reference)
+            .arg(&hypothesis)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    // A と X は誤り 2 秒 / 和 12 秒、B と Y は誤り 4 秒 / 和 10 秒。平均は 28.33%
+    let table = stdout(&run(&["--metrics", "der,jer"]));
+    let version = env!("CARGO_PKG_VERSION");
+    assert!(
+        table.contains("metric    rate  speakers\njer     28.33%         2\n"),
+        "{table}"
+    );
+    assert!(
+        table.contains(&format!(
+            "jer  JER | collar=0.00s(±0.00s) | overlap=include | uem=extent | tmolus {version}\n"
+        )),
+        "{table}"
+    );
+
+    let json = stdout(&run(&[
+        "--metrics",
+        "jer",
+        "--format",
+        "json",
+        "--per-session",
+    ]));
+    let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let jer = &value["metrics"][0];
+    assert_eq!(jer["speaker_count"], 2);
+    assert!(jer.get("speakers").is_none());
+    let speakers = &jer["sessions"][0]["speakers"];
+    assert_eq!(
+        speakers[1],
+        serde_json::json!({"reference": "B", "hypothesis": "Y", "rate": 0.4, "intersection": 6.0, "union": 10.0})
+    );
+
+    // --uem は JER だけを選んでも使える
+    let uem = reference.with_file_name("eval.uem");
+    fs::write(&uem, "s 1 0 10\n").unwrap();
+    let output = run(&["--metrics", "jer", "--uem", uem.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+}
+
+#[test]
 fn der_and_text_metrics_get_separate_tables() {
     let output = score(&["--metrics", "wer,der"]);
     let text = stdout(&output);

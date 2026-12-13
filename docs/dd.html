@@ -100,7 +100,7 @@ header h1{font-size:1.9rem}
 │   │       ├── align/         # Levenshtein、時刻制約つき Levenshtein
 │   │       ├── assign/        # 話者の対応（Hungarian 法）
 │   │       ├── timeline.rs    # 時間軸の class の重なり。DER と、時間経由の label 評価（14 章）で使う
-│   │       ├── metric/        # wer、cp、tcp、der、Metric trait
+│   │       ├── metric/        # wer、cp、tcp、der、jer、Metric trait
 │   │       └── report/        # 集計、signature、alignment の出力
 │   ├── tmolus-cli/            # command line（binary 名は tmolus）
 │   └── tmolus-py/             # PyO3 の binding
@@ -521,9 +521,24 @@ ES2004a 1 0.00 1049.72</code></pre>
     </tbody>
   </table>
   </div>
-  <h3>5.7 signature</h3>
+  <h3 id="jer">5.7 JER</h3>
+  <div class="def">JER = ref の話者ごとの (union − intersection) ÷ union の平均。intersection は ref の話者と対応した hyp の話者がどちらも話している時間、union は少なくとも一方が話している時間。</div>
+  <p>DER は話した時間で重みが付くので、発話の少ない話者の誤りが埋もれます。JER は話者ごとの誤り率を等しく平均するので、それが見えます。定義は DIHARD II の評価計画と pyannote.metrics 4.3.0 の <code>JaccardErrorRate</code> に合わせます。</p>
+  <ul>
+    <li>collar、重なりの扱い、UEM、長さ 0 の発話の扱いは DER と同じで、同じ引数（<code>der_collar_width</code>、<code>der_overlap</code>、<code>uem</code>）を使います。外した時間は、ref と hyp のどちらからも除きます。</li>
+    <li>話者の対応は DER と同じ行列（外した後の重なった時間の合計）で決めます。重なりの無い組は対応させません。</li>
+    <li>対応の無い ref の話者の誤り率は 1 です。対応の無い hyp の話者は数えません（DER の false alarm・confusion と違い、余計な話者は罰しません）。</li>
+    <li>intersection と union は、同じ話者の発話どうしの重なりを 1 回だけ数えます（pyannote.metrics と同じ。DER の数え方とは違います）。</li>
+    <li>外した後に時間の残らない ref の話者は数えません。ref の話者がいない session の率は <code>None</code> です（pyannote.metrics は 1 を返しますが、全体の値には効きません）。</li>
+    <li>全体の値は、全 session の ref の話者をまとめて平均します（session ごとの率の平均ではありません。pyannote.metrics の集計と同じ）。</li>
+    <li>話者の対応で重なった時間が同点の組があると、pyannote.metrics は float の丸めで片方を選ぶので、値がずれることがあります。tmolus は時刻を整数で持つので、同点は同点として扱います。</li>
+  </ul>
+  <p>5.6 の計算例（collar 0）では、A と X は intersection 10 秒・union 12 秒、B と Y は 6 秒・10 秒で、JER は (2/12 + 4/10) ÷ 2 = 28.3% です（DER は 20.0%）。</p>
+  <p>結果の内訳（CLI の JSON、Python の <code>result.sessions</code>）は <code>rate</code>、<code>speaker_count</code> と、ref の話者ごとの <code>speakers</code>（<code>reference</code>、<code>hypothesis</code>（無ければ <code>null</code>）、<code>rate</code>、<code>intersection</code>・<code>union</code> の秒）を持ちます。全体の値は <code>rate</code> と <code>speaker_count</code> だけです。</p>
+  <h3>5.8 signature</h3>
 <pre><code>tcpCER | tok=char | norm=nfkc | collar=5.0s | timing=ref:segment,hyp:segment | tmolus 0.1.0
-DER    | collar=0.50s(±0.25s) | overlap=include | uem=extent | tmolus 0.1.0</code></pre>
+DER    | collar=0.50s(±0.25s) | overlap=include | uem=extent | tmolus 0.1.0
+JER    | collar=0.50s(±0.25s) | overlap=include | uem=extent | tmolus 0.1.0</code></pre>
   <p>項目の順は固定します。結果に影響する設定は、既定値のままでも必ず出します。</p>
 </section>
 
@@ -540,7 +555,7 @@ def report(ref, hyp, *, metric, hyp_b=None, normalizer="none", cer_space="ignore
 def wer(ref, hyp, *, normalizer="none") -&gt; Score      # 文字列か文字列の list
 def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></pre>
   <p><code>collar</code> は tcp 系の指標を選んだときだけ必須です（U1）。指定がなければ <code>ConfigError</code> にします。tcp 系を選ばずに <code>collar</code> を渡したときも、DER の <code>der_collar_width</code> との取り違えを防ぐため <code>ConfigError</code> にします（CLI は終了 code 2）。<code>der_collar_width</code> は全幅の秒数です（U3）。</p>
-  <p><code>uem</code> は DER を選んだときだけ渡せます。DER を選ばずに渡すと <code>ConfigError</code> にします（CLI の <code>--uem</code> の引数の誤りに当たります）。<code>uem</code> の形式は 5.6 に書きました。</p>
+  <p><code>uem</code> は DER か JER を選んだときだけ渡せます。どちらも選ばずに渡すと <code>ConfigError</code> にします（CLI の <code>--uem</code> の引数の誤りに当たります）。<code>uem</code> の形式は 5.6 に書きました。</p>
   <h3>4 つの使い方</h3>
   <div class="scroll">
   <table>
@@ -562,6 +577,7 @@ def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></
       <tr><td><code>Segments</code></td><td><code>load</code> の結果。読んで検証した segment の列。<code>len()</code>、<code>to_list()</code>（SegLST と同じ形の <code>list[dict]</code>）。<code>warnings</code> で読み込みの警告（STM の label の行、RTTM で読み飛ばした行）。<code>evaluate</code> と <code>align</code> に渡すと、この警告も結果の <code>warnings</code> に載る</td></tr>
       <tr><td><code>Score</code></td><td><code>rate</code>、<code>errors</code>、<code>n</code>、<code>substitutions</code>、<code>deletions</code>、<code>insertions</code>、<code>signature</code>。全 session の合計で、話者の対応は持たない</td></tr>
       <tr><td><code>DerScore</code></td><td><code>rate</code>、<code>miss</code>、<code>false_alarm</code>、<code>confusion</code>、<code>total</code>（秒）、<code>signature</code></td></tr>
+      <tr><td><code>JerScore</code></td><td><code>rate</code>、<code>speaker_count</code>（平均を取った ref の話者の数）、<code>signature</code>。話者ごとの値は <code>result.sessions</code> の内訳（5.7）</td></tr>
       <tr><td><code>Result</code></td><td><code>result["tcpcer"]</code> で全体の値。<code>result.sessions</code> で session ごとの内訳。cp 系の内訳は <code>assignment</code>（ref の話者 → hyp の話者）、<code>unmatched_ref</code>、<code>unmatched_hyp</code> も持つ（CLI の JSON と同じ形）。<code>result.warnings</code> で警告。<code>to_dict()</code>、<code>to_json()</code></td></tr>
       <tr><td><code>Alignment</code></td><td>8 章の形式の 1 session。<code>session_id</code>、<code>metric</code>、<code>signature</code>、<code>assignment</code>、<code>ops</code>。<code>to_dict()</code>、<code>to_json()</code></td></tr>
       <tr><td><code>Alignments</code></td><td><code>align</code> の結果。session の id の順に並んだ <code>Alignment</code> の列。<code>result.warnings</code> で警告。<code>to_dict()</code> は CLI の <code>--format json</code> と同じ <code>{alignments, warnings}</code></td></tr>
@@ -710,7 +726,8 @@ tmolus report  &lt;ref&gt; &lt;hyp&gt; [&lt;hyp_b&gt;] --metric cpcer -o report.
     <li>形式は拡張子で決めます。<code>.seglst.json</code>（<code>.json</code>）、<code>.jsonl</code>、<code>.stm</code>、<code>.rttm</code>、<code>.ctm</code> です。各形式の列の解釈は 3 章に書きました。</li>
     <li>Lhotse の manifest は拡張子で決められないので、<code>convert</code> では <code>--from lhotse</code>、<code>score</code> と <code>align</code> では <code>--ref-format lhotse</code> / <code>--hyp-format lhotse</code> で指定します。</li>
     <li>書き出せる形式は SegLST、JSONL、STM、RTTM です。CTM と Lhotse を <code>--to</code> に指定したときは引数の誤り（2）です。</li>
-    <li><code>score</code> と <code>compare</code> の <code>--uem</code> は DER を選んだときだけ使えます。DER を選ばずに渡したときは引数の誤り（2）です。</li>
+    <li><code>score</code> と <code>compare</code> の <code>--uem</code> は DER か JER を選んだときだけ使えます。どちらも選ばずに渡したときは引数の誤り（2）です。<code>--der-collar-width</code>・<code>--der-overlap</code>・<code>--uem</code> は JER にも効きます。</li>
+    <li><code>score</code> の表は、text の指標・DER・JER で列が違うので、表を分けます。JER の表は <code>rate</code> と平均を取った話者の数 <code>speakers</code> を出します。</li>
     <li><code>report</code> は <code>align</code> と同じ入力の option（形式、<code>--metric</code>、<code>--normalizer</code>、<code>--cer-space</code>、<code>--collar</code>）を受け、8 章の HTML レポートを <code>-o</code> の file に書きます。timeline の DER の設定は <code>score</code> と同じ <code>--der-collar-width</code>、<code>--der-overlap</code>、<code>--uem</code> で渡します。警告は標準 error にも出します。3 つ目の位置引数に hyp B を渡すと、2 つの hyp を比べる HTML にします。</li>
   </ul>
 </section>
@@ -735,6 +752,7 @@ tmolus report  &lt;ref&gt; &lt;hyp&gt; [&lt;hyp_b&gt;] --metric cpcer -o report.
       <tr><td>WER / CER</td><td>jiwer 4.0.0</td><td>総数と N。CER は <code>cer_space="count"</code> で比べる</td></tr>
       <tr><td>cpWER、tcpWER</td><td>MeetEval 0.4.3</td><td>総数、N、話者の対応。内訳は 5.2 のとおり</td></tr>
       <tr><td>DER</td><td>pyannote.metrics 4.3.0、md-eval</td><td>miss、false alarm、confusion、合計の秒数</td></tr>
+      <tr><td>JER</td><td>pyannote.metrics 4.3.0</td><td>平均を取った ref の話者の数、話者ごとの誤り率の合計</td></tr>
       <tr><td>WER</td><td>sclite</td><td>差を記録するだけ。一致は求めない</td></tr>
     </tbody>
   </table>
@@ -802,7 +820,7 @@ tmolus report  &lt;ref&gt; &lt;hyp&gt; [&lt;hyp_b&gt;] --metric cpcer -o report.
 <pre><code>pub trait Metric {
     fn name(&amp;self) -&gt; &amp;str;
     fn requires(&amp;self) -&gt; Requirements;                        // 必要な key
-    fn signature(&amp;self) -&gt; String;                            // 設定を表す 1 行（5.7）
+    fn signature(&amp;self) -&gt; String;                            // 設定を表す 1 行（5.8）
     fn score(&amp;self, ctx: &amp;SessionContext) -&gt; Result&lt;SessionScore&gt;;
 }</code></pre>
   <p><code>SessionContext</code> は 1 session ぶんの segment、token、話者の対応、alignment を持ちます。同じ alignment を複数の指標が使うとき、計算は 1 回です。</p>

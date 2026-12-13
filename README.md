@@ -110,7 +110,7 @@ Every row was checked to give the same values in both tools (error counts and re
 | --- | --- |
 | [Usage](docs/en/usage.md) | Python and CLI (`evaluate`, `align`, `score`, `compare`, `report`, `convert`), input types, confidence intervals and comparing two models |
 | [Scoring settings](docs/en/scoring.md) | Normalization, word splitting, spaces in CER, reading the signature |
-| [DER](docs/en/der.md) | Diarization metric, collar, evaluation regions (UEM) |
+| [DER and JER](docs/en/der.md) | Diarization metrics, collar, evaluation regions (UEM) |
 | [Input](docs/en/formats.md) | Supported formats and fields |
 | [Differences from other tools](docs/en/comparison.md) | How counting differs from jiwer, MeetEval and ESPnet; how speed was measured |
 | [Development](docs/en/development.md) | Architecture, development commands, release steps |

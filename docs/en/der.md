@@ -1,4 +1,4 @@
-# DER (speaker diarization)
+# DER and JER (speaker diarization)
 
 Available in the main branch (not in 0.1.0). Only `speaker`, `start_time` and `end_time` are needed; `words` is not.
 
@@ -44,6 +44,29 @@ result = tmolus.evaluate(
 - The first column is compared with the session id as is. Unlike md-eval, tmolus does not strip parts of file names.
 - Without a UEM, or for a session missing from the UEM, tmolus scores from the earliest start to the latest end of the ref and hyp utterances (same as pyannote.metrics and dscore). It warns about sessions missing from the UEM and UEM sessions missing from the ref.
 - Without a UEM, md-eval scores only the extent of the ref utterances, so hyp utterances outside it are not counted as false alarms. When comparing with md-eval, pass the same UEM to both.
-- The UEM only affects DER. Passing it without selecting DER is an error.
+- The UEM only affects DER and JER. Passing it without selecting either is an error.
 
 The signature shows the collar as both full width and per side, and how the evaluation region was chosen (`uem=given` with a UEM, `uem=extent` without), e.g. `DER | collar=0.50s(±0.25s) | overlap=include | uem=extent | tmolus 0.1.0`.
+
+## JER
+
+JER (Jaccard error rate) averages an error rate per ref speaker, so errors on speakers who talk little are not buried under the ones who talk most. It follows pyannote.metrics 4.3.0's `JaccardErrorRate`.
+
+```python
+result = tmolus.evaluate(ref, hyp, metrics=["der", "jer"], der_collar_width=0.5)
+print(result["jer"])  # JerScore(rate=..., speaker_count=...)
+print(
+    result.sessions[0]["jer"]["speakers"]
+)  # per ref speaker: reference, hypothesis, rate, intersection, union
+```
+
+```sh
+tmolus score ref.rttm hyp.rttm --metrics der,jer --der-collar-width 0.5
+```
+
+- Per ref speaker, the rate is (union − intersection) / union, where intersection is the time both the ref speaker and its mapped hyp speaker speak, and union is the time at least one of them speaks.
+- `--der-collar-width`, `--der-overlap` and `--uem` apply to JER too. Speakers are mapped as in DER.
+- A ref speaker with no mapped hyp speaker has a rate of 1. Extra hyp speakers are not counted.
+- Overlaps between utterances of the same speaker are counted once (same as pyannote.metrics; unlike DER).
+- The total averages over all ref speakers of all sessions. A session with no ref speaker has no rate (`None`); pyannote.metrics returns 1 there.
+- When two speaker pairs overlap for exactly the same time, pyannote.metrics picks one by floating-point rounding, so its value can differ from tmolus.
