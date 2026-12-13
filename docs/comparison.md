@@ -38,3 +38,14 @@ tmolus と数字が一致するもの:
 [char_tokenizer.py](https://github.com/espnet/espnet/blob/v.202612/espnet2/text/char_tokenizer.py)、
 [eval_perm_free_error.py](https://github.com/espnet/espnet/blob/v.202612/egs2/TEMPLATE/asr1/pyscripts/utils/eval_perm_free_error.py)、
 [sclite の文書](https://github.com/usnistgov/SCTK/blob/master/doc/sclite.htm)
+
+## 速さ
+
+README の速さの表は、次の条件で測りました。
+
+- 入力は AMI ES2004a の参照と VibeVoice-ASR の仮説（[`tests/parity/ami/ES2004a/`](../tests/parity/ami/ES2004a)）。xN は、この会議を時刻をずらして N 回並べた 1 session です。正規化はしていません。
+- tcpWER の collar は 5 秒。MeetEval の時刻の推定は既定のままです。
+- API は file の path を渡してから結果が返るまで、CLI は process の起動から結果を読み取るまでの時間です。1 回空回ししてから 5 回測った中央値です。
+- machine: Intel Xeon @ 2.30GHz（cloud の VM、4 論理 core）、Linux、Python 3.13。tmolus は commit `6473f0a` を release build しました。
+
+`uv run --reinstall-package tmolus tools/bench.py` で同じ表を作れます（手順は [`tools/README.md`](../tools/README.md)）。

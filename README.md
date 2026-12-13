@@ -76,6 +76,24 @@ cer    CER | tok=char | norm=none | tmolus 0.1.0
 cpcer  cpCER | tok=char | norm=none | tmolus 0.1.0
 ```
 
+## 速さ
+
+MeetEval 0.4.3 と同じ入力で、cpWER と tcpWER の実行時間を測りました（tmolus は main の版）。測り方は [他のツールとの違い](docs/comparison.md#速さ) にあります。
+
+| 入力 | 指標 | MeetEval API | tmolus API | MeetEval CLI | tmolus CLI |
+| --- | --- | --: | --: | --: | --: |
+| ES2004a x1 (2,615 語) | cpWER | 33.2 ms | 47.8 ms | 499.5 ms | 42.8 ms |
+| ES2004a x1 (2,615 語) | tcpWER | 48.0 ms | 3.7 ms | 484.1 ms | 5.8 ms |
+| ES2004a x4 (10,460 語) | cpWER | 365.8 ms | 642.8 ms | 751.1 ms | 643.4 ms |
+| ES2004a x4 (10,460 語) | tcpWER | 303.8 ms | 13.9 ms | 700.2 ms | 17.0 ms |
+| ES2004a x16 (41,840 語) | cpWER | 5.19 s | 2.81 s | 5.64 s | 2.76 s |
+| ES2004a x16 (41,840 語) | tcpWER | 2.02 s | 35.9 ms | 2.52 s | 51.0 ms |
+
+- **tcpWER** は、どの長さでも tmolus が速いです（API で 13〜56 倍）。
+- **cpWER** は、x1・x4 では MeetEval が速く（API で 1.4〜1.8 倍）、x16 では tmolus が約 1.9 倍速いです。
+- **CLI** は、MeetEval では Python の起動と import に毎回約 0.4 秒かかります。
+- 誤り数と ref の単語数は、API と CLI のすべての行で両者が一致しています。
+
 ## ドキュメント
 
 | 文書 | 内容 |
@@ -84,7 +102,7 @@ cpcer  cpCER | tok=char | norm=none | tmolus 0.1.0
 | [数え方の設定](docs/scoring.md) | 正規化、単語の区切り、CER の空白、signature の読み方 |
 | [DER](docs/der.md) | 話者分離の指標、collar、評価区間（UEM） |
 | [入力](docs/formats.md) | 読める形式と列の意味 |
-| [他のツールとの違い](docs/comparison.md) | jiwer、MeetEval、ESPnet との数え方の差 |
+| [他のツールとの違い](docs/comparison.md) | jiwer、MeetEval、ESPnet との数え方の差、速さの測り方 |
 | [開発](docs/development.md) | 構成、開発の command、リリース手順 |
 | [PRD](docs/prd.html)・[DD](docs/dd.html) | 要件と設計 |
 

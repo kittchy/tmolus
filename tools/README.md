@@ -7,6 +7,7 @@
 | `fetch_data.py` | 公開データを取り、参照を SegLST・RTTM で書く |
 | `infer_vibevoice.py` | VibeVoice-ASR で仮説の SegLST・RTTM を書く。GPU 向け |
 | `infer_pyannote_whisper.py` | pyannote と Whisper で仮説の SegLST・RTTM を書く。CPU でも動く |
+| `bench.py` | MeetEval 0.4.3 と cpWER・tcpWER の実行時間を比べる |
 
 音声と仮説は `data/` に置き、commit しません（`.gitignore` 済み）。
 
@@ -55,6 +56,18 @@
 
    - MeetEval 0.4.3 は、結果を書くのに `simplejson` を使うのに依存に入れていません。そのため `--with simplejson` が要ります
    - DER は初回に `md-eval-22.pl` を GitHub から取ります。実行には perl が要ります
+
+## 手順: MeetEval と速さを比べる
+
+```sh
+uv run --reinstall-package tmolus tools/bench.py
+```
+
+- tmolus は repo の source を release build して入れます。`--reinstall-package tmolus` を外すと、前に build したものを使い回すことがあります
+- CLI は `cargo build --release` で作った `target/release/tmolus` を使います。script が build も行います
+- 入力は `tests/parity/ami/ES2004a/` です。`--scales 1,4,16` で会議を並べる回数を、`--repeat` で測る回数を変えられます
+- API と CLI のどれかで、誤り数か ref の単語数が MeetEval と食い違ったら、測るのをやめて止まります
+- 結果は README に貼れる markdown の表で出ます。CI では動かしません
 
 ## 出典と license
 
