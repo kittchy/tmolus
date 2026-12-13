@@ -11,6 +11,8 @@ print(result["der"])  # DerScore(rate=..., miss=..., false_alarm=..., confusion=
 tmolus score ref.seglst.json hyp.seglst.json --metrics der --der-collar-width 0.5
 ```
 
+`report` takes the same options and draws where the miss, false alarm and confusion fall on a timeline ([Usage](usage.md#cli)).
+
 - miss, false alarm, confusion and total are in "speaker × seconds". One second in which two people speak counts as two seconds.
 - Time is not split into frames. It is summed exactly from utterance boundaries.
 - Speakers are mapped one-to-one so that the total overlapping time is maximal (same as pyannote.metrics).

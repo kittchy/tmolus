@@ -49,7 +49,7 @@ tmolus は、これを 1 つの package にまとめます。
 | tcpWER、tcpCER | cp 系と同じ。ただし時刻が重なる token どうしだけを結ぶ | `words`、`speaker`、時刻 |
 | DER | 話者分離の誤り（miss、false alarm、confusion）の秒数 | `speaker`、時刻 |
 
-入力は SegLST、JSONL、STM、RTTM、CTM、Lhotse の manifest を読めます。どの誤り率にも bootstrap の信頼区間を付けられ、`compare` で 2 つのモデルの差が偶然の範囲かを確かめられます。`report` は誤りを 1 つの HTML file に書き出します。
+入力は SegLST、JSONL、STM、RTTM、CTM、Lhotse の manifest を読めます。どの誤り率にも bootstrap の信頼区間を付けられ、`compare` で 2 つのモデルの差が偶然の範囲かを確かめられます。`report` は、誤りと、DER の帯を重ねた話者ごとの timeline を 1 つの HTML file に書き出します。
 
 ## install
 

@@ -49,7 +49,7 @@ tmolus puts these into one package.
 | tcpWER, tcpCER | Same as cp, but tokens can match only if their times overlap | `words`, `speaker`, times |
 | DER | Diarization errors (miss, false alarm, confusion) in seconds | `speaker`, times |
 
-Inputs can be SegLST, JSONL, STM, RTTM, CTM or Lhotse manifests. Any rate can come with a bootstrap confidence interval, and `compare` tells whether two models differ by more than chance. `report` writes the errors into a single HTML file.
+Inputs can be SegLST, JSONL, STM, RTTM, CTM or Lhotse manifests. Any rate can come with a bootstrap confidence interval, and `compare` tells whether two models differ by more than chance. `report` writes the errors and a per-speaker timeline with DER bands into a single HTML file.
 
 ## Install
 

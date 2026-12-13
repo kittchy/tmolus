@@ -11,6 +11,8 @@ print(result["der"])  # DerScore(rate=..., miss=..., false_alarm=..., confusion=
 tmolus score ref.seglst.json hyp.seglst.json --metrics der --der-collar-width 0.5
 ```
 
+`report` も同じ option を受け、miss・false alarm・confusion の位置を timeline に描きます（[使い方](usage.md#cli)）。
+
 - miss、false alarm、confusion、total は「話者 × 秒」です。2 人が同時に話した 1 秒は 2 秒と数えます。
 - 時間は frame に区切らず、発話の端の時刻で厳密に足します。
 - 話者の対応は、重なった時間の合計が最大になる 1 対 1 の対応です（pyannote.metrics と同じ）。
