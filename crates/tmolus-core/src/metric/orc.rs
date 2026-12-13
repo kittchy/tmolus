@@ -157,7 +157,7 @@ impl Metric for OrcErrorRate {
                 OrcAlgorithm::Exact => exact(&utterances, &streams)?,
                 OrcAlgorithm::Greedy => {
                     let initial = cp_initial(&p)?;
-                    greedy(&utterances, &streams, initial)
+                    greedy(&utterances, &streams, initial)?
                 }
             }
         };
@@ -295,6 +295,8 @@ fn argmin<T: Ord>(values: impl Iterator<Item = T>) -> usize {
 /// 表は hyp の各 stream の位置の組をセルとし、発話を 1 つずつ足しながら、
 /// どの stream に割り当てるかの最小の誤りを求める。同点なら番号の小さい stream を選ぶ。
 fn exact(utterances: &[&[u32]], streams: &[&[u32]]) -> Result<Vec<usize>> {
+    // dims と strides は stream ごとに 1 つ作るので [k] は範囲内。セルの番号 i は size 未満で、
+    // cost・next・stream_of・link は size の長さで作るので [i] も範囲内
     let mut dims = Vec::with_capacity(streams.len());
     let mut strides = Vec::with_capacity(streams.len());
     let mut size: usize = 1;
@@ -410,11 +412,24 @@ fn levenshtein_row(row: &mut [(u32, u32)], reference: &[u32], hypothesis: &[u32]
 /// greedy の ORC の割り当てを、発話ごとの stream の番号で返す。`streams` は空でないこと。
 ///
 /// 置換の費用を 2 にして収まるまで直し、続けて 1 にして収まるまで直す。
-fn greedy(utterances: &[&[u32]], streams: &[&[u32]], mut assignment: Vec<usize>) -> Vec<usize> {
+///
+/// # Errors
+///
+/// 初めの割り当ての長さが発話の数と違うか、stream の番号が範囲外なら [`Error::Config`] を返す。
+fn greedy(
+    utterances: &[&[u32]],
+    streams: &[&[u32]],
+    mut assignment: Vec<usize>,
+) -> Result<Vec<usize>> {
+    if assignment.len() != utterances.len() || assignment.iter().any(|&a| a >= streams.len()) {
+        return Err(Error::Config(
+            "initial ORC assignment does not match the streams".into(),
+        ));
+    }
     for substitution in [2, 1] {
         assignment = greedy_pass(utterances, streams, assignment, substitution);
     }
-    assignment
+    Ok(assignment)
 }
 
 /// 置換の費用を `substitution` にして、割り当てが変わらなくなるまで発話を 1 つずつ動かす。
@@ -424,6 +439,9 @@ fn greedy_pass(
     mut assignment: Vec<usize>,
     substitution: u64,
 ) -> Vec<usize> {
+    // backward、stream_costs、backward_index、forward、with、without、difference、updated は
+    // どれも stream の数 k の長さで作る。assignment の値は greedy で k 未満と確かめ、
+    // 新しい値も argmin で選んだ k 未満の番号なので、[s]・[current]・[best] は範囲内
     let k = streams.len();
     for _ in 0..GREEDY_MAX_ITERATIONS {
         // stream ごとに、割り当てた発話の後ろから求めた列。b[s][n] は n 番目の発話より後ろの分

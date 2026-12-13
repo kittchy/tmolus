@@ -540,7 +540,7 @@ ES2004a 1 0.00 1049.72</code></pre>
 DER    | collar=0.50s(±0.25s) | overlap=include | uem=extent | tmolus 0.1.0
 JER    | collar=0.50s(±0.25s) | overlap=include | uem=extent | tmolus 0.1.0</code></pre>
   <p>項目の順は固定します。結果に影響する設定は、既定値のままでも必ず出します。</p>
-  <h3 id="orc">5.8 ORC-WER / ORC-CER</h3>
+  <h3 id="orc">5.9 ORC-WER / ORC-CER</h3>
   <p>ref の話者を見ず、ref の発話ごとに hyp の話者（stream）を 1 つ選びます。stream ごとに、割り当てた ref の発話を <code>start_time</code> の順でつなぎ、その hyp の話者の発話と比べます。誤りの総数が最小になる割り当てを選びます。話者の取り違えは誤りにならないので、cpWER との差が話者の割り当てによる誤りの量になります。</p>
   <div class="scroll">
   <table>
@@ -598,7 +598,7 @@ def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></
       <tr><td><code>Score</code></td><td><code>rate</code>、<code>errors</code>、<code>n</code>、<code>substitutions</code>、<code>deletions</code>、<code>insertions</code>、<code>signature</code>。全 session の合計で、話者の対応は持たない</td></tr>
       <tr><td><code>DerScore</code></td><td><code>rate</code>、<code>miss</code>、<code>false_alarm</code>、<code>confusion</code>、<code>total</code>（秒）、<code>signature</code></td></tr>
       <tr><td><code>JerScore</code></td><td><code>rate</code>、<code>speaker_count</code>（平均を取った ref の話者の数）、<code>signature</code>。話者ごとの値は <code>result.sessions</code> の内訳（5.7）</td></tr>
-      <tr><td><code>Result</code></td><td><code>result["tcpcer"]</code> で全体の値。<code>result.sessions</code> で session ごとの内訳。cp 系の内訳は <code>assignment</code>（ref の話者 → hyp の話者）、<code>unmatched_ref</code>、<code>unmatched_hyp</code> も持つ。ORC 系の内訳は <code>segment_assignment</code>（5.8）を持つ（CLI の JSON と同じ形）。<code>result.warnings</code> で警告。<code>to_dict()</code>、<code>to_json()</code></td></tr>
+      <tr><td><code>Result</code></td><td><code>result["tcpcer"]</code> で全体の値。<code>result.sessions</code> で session ごとの内訳。cp 系の内訳は <code>assignment</code>（ref の話者 → hyp の話者）、<code>unmatched_ref</code>、<code>unmatched_hyp</code> も持つ。ORC 系の内訳は <code>segment_assignment</code>（5.9）を持つ（CLI の JSON と同じ形）。<code>result.warnings</code> で警告。<code>to_dict()</code>、<code>to_json()</code></td></tr>
       <tr><td><code>Alignment</code></td><td>8 章の形式の 1 session。<code>session_id</code>、<code>metric</code>、<code>signature</code>、<code>assignment</code>、<code>ops</code>。<code>to_dict()</code>、<code>to_json()</code></td></tr>
       <tr><td><code>Alignments</code></td><td><code>align</code> の結果。session の id の順に並んだ <code>Alignment</code> の列。<code>result.warnings</code> で警告。<code>to_dict()</code> は CLI の <code>--format json</code> と同じ <code>{alignments, warnings}</code></td></tr>
     </tbody>
