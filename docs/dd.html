@@ -645,7 +645,8 @@ def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></
       "score": {"rate": 0.39, "miss": 0.6, "false_alarm": 0.0, "confusion": 2.3, "total": 7.4},
       "assignment": {"A": "spk0", "B": "spk1"}, "unmatched_ref": [], "unmatched_hyp": [],
       "regions": [{"kind": "confusion", "start": 5.4, "end": 7.7, "count": 1}]
-    }
+    },
+    "audio": [{"path": "mtg-001.wav", "start": 5.3, "end": 7.8, "data": "UklGR…"}]
   }],
   "confusions": [{"ref": "共有", "hyp": "強要", "count": 3}],
   "der": {"signature": "DER | collar=0.00s(±0.00s) | overlap=include | uem=extent | tmolus 0.1.0", "total": {…}},
@@ -661,10 +662,12 @@ def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></
     <li><code>der</code> は timeline に重ねる DER です。すべての session のすべての segment に話者と時刻があるときだけ求め、無ければ上の階層も session ごとも <code>null</code> にします。設定は <code>score</code> の DER と同じ引数で渡し、値も同じになります。</li>
     <li><code>der.score</code> と <code>der.total</code> は score の JSON の DER と同じ形です。<code>assignment</code>、<code>unmatched_ref</code>、<code>unmatched_hyp</code> は DER の話者の対応で、text の指標の対応とは別に求めます。重なりの無い組は対応に入れず、対応なしに入れます。UEM に無い session などの DER の警告は <code>warnings</code> に足し、CLI は標準 error にも出します。</li>
     <li><code>regions</code> は誤りが起きた時間の区間です。時刻の各点で ref の発話の数を R、hyp を H、対応した話者の組ごとの min(ref の発話の数, hyp の発話の数) の合計を C とし、<code>miss</code> は R − H、<code>false_alarm</code> は H − R、<code>confusion</code> は min(R, H) − C が正の時間です。<code>count</code> はその値です。<code>excluded</code> は発話があるのに collar・重なり・UEM で採点から外した時間で、<code>count</code> は 1 です。種類と <code>count</code> が同じで隣り合う区間はつなぎます。種類ごとの「長さ × <code>count</code>」の合計は <code>score</code> の時間に等しくなります。</li>
+    <li><code>audio</code> は埋め込んだ音声の区間です（下の「音声の埋め込み」）。埋め込まないときは空の配列です。<code>path</code> は segment の <code>audio_path</code> そのまま、<code>start</code>・<code>end</code> は元の音声での秒、<code>data</code> は切り出した WAV の base64 です。</li>
     <li>JSON の中の <code>&lt;</code> は <code>\u003c</code> にし、発話の文字列で script 要素が閉じないようにします。</li>
   </ul>
   <p>画面には、session 一覧（見出しで並べ替え。既定は誤り率の高い順。件数は S / D / I / N の略号でなく「置換」「削除」「挿入」「ref の単語数（文字数）」と書く）、よく間違える組み合わせ、選んだ session の timeline と alignment を出します。S / D / I は色に加えて CLI と同じ記号と線の形（置換は破線の枠、削除は取り消し線、挿入は二重下線）で区別します。</p>
   <p>timeline は、上から時間軸、DER の miss・false alarm・confusion・採点しない時間の帯、話者ごとの行を並べます。話者の行は ref の話者を名前の順に並べ、それぞれの下に DER で対応した hyp の話者を置きます。対応の無い hyp の話者は最後です。誤りを含む発話には印を付けます。発話を選ぶと、その segment を持ち主とする alignment の行（無ければその segment の token を含む最初の行）へ移ります。帯を選ぶと、その時間と重なる発話を持ち主とする最初の行へ移ります。誤りのある行だけを出しているときに移り先が隠れていれば、絞り込みを外します。</p>
+  <p>音声がある（下の探し方で <code>audio_path</code> が見つかる）ときは、発話や帯を選ぶとその区間を再生し、移り先の行には印だけを付けてページは動かしません。timeline を見たまま再生位置を追えるようにするためです。印を付けた行へは「印を付けた行へ移る」で移ります。帯の音声は、その session で最初に見つかる <code>audio_path</code> です。再生中は timeline に再生位置の縦線を引き、線が表示の外に出たら timeline を横に scroll します。線は再生中の音声の session を表示しているときだけ出し、alignment の ▶ で再生したときも動きます。</p>
   <h3 id="html-compare">HTML レポートでの 2 つの hyp の比較</h3>
   <p>hyp を 2 つ渡すと（CLI は 3 つ目の位置引数、Python は <code>hyp_b</code>）、1 つ目を A、2 つ目を B として比べる HTML を出します。JSON は A の結果を上の形で持ち、次の key を足します。</p>
   <div class="scroll">
@@ -685,6 +688,17 @@ def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></
     <li>画面は、session 一覧に A・B の誤り率と差を並べ（既定は差の大きい順）、alignment は組にした行を A、B の順に出します。「B だけの誤り（A は正しい）」「A だけの誤り（B は正しい）」で行を絞り込め、片方だけの誤りは枠で囲みます。timeline は出しません。</li>
   </ul>
   <p>音声は、行の持ち主の segment の <code>audio_path</code>（無ければ同じ session で最初に見つかる <code>audio_path</code>）を、HTML の場所からの相対 path として使い、<code>#t=開始,終了</code> で区間を再生します。path は <code>\</code> を <code>/</code> に直し、要素ごとに encode します。scheme つきの URL と <code>//</code> で始まる path は外部への通信になるので使いません（CSP も <code>media-src 'self' blob:</code>）。開けないときは、画面に file を drop するか選ぶと、file 名が同じ <code>audio_path</code> の代わりに使います。file が 1 つなら、名前が違ってもすべての発話に使います。</p>
+  <h3>音声の埋め込み</h3>
+  <p><code>--embed-audio errors</code>（Python は <code>embed_audio="errors"</code>）を渡すと、誤りの区間だけを WAV から切り出して HTML に埋め込み、HTML 1 つで再生できるようにします。codec は持たず、依存も増やしません。</p>
+  <ul>
+    <li>切り出す区間は、誤りを含む行の持ち主の segment の <code>start_time</code>〜<code>end_time</code> と、timeline の DER の miss・false alarm・confusion の区間です。比べる HTML では、A と B のどちらかで誤りを含む行です。時刻の無い行は切り出しません</li>
+    <li>音声は再生と同じ探し方で決めます（持ち主の <code>audio_path</code>、無ければ session で最初に見つかるもの。URL は使わない）。同じ音声の重なるか接する区間は 1 つにまとめ、frame の境界まで外側に広げます</li>
+    <li><code>audio_path</code> は、CLI では <code>-o</code> の folder からの相対 path として探します。再生のときと同じ基準です。Python は HTML の場所を知らないので、<code>audio_dir</code>（省略すると今の作業 folder）を基準にします</li>
+    <li>読めるのは RIFF/WAVE の PCM と float（format tag 1、3、0xFFFE）で、sample rate と channel 数は問いません。data は byte のまま切り出し、<code>fmt </code> chunk を書き戻します。data chunk が file の残りより長ければ、残りの分だけを使います</li>
+    <li>音声の file が読めない、または WAV でないときは <code>FormatError</code> です（CLI は終了 code 1）</li>
+    <li>大きさの目安: 16 kHz・16 bit mono で 1 分ぶんが約 1.9 MB、base64 で約 2.6 MB です</li>
+  </ul>
+  <p>画面では、再生する区間が埋め込みの区間に含まれれば、その WAV を blob URL にして再生します（CSP は <code>media-src 'self' blob:</code> のまま）。含まれなければ、渡された file、<code>audio_path</code> の相対 path の順に使います。</p>
 </section>
 
 <section id="cli">
@@ -700,7 +714,8 @@ tmolus align   &lt;ref&gt; &lt;hyp&gt; --metric cpcer [--session ID] [--only-err
                               [--color auto|always|never] [--format text|json]
 tmolus convert &lt;in&gt; &lt;out&gt;  [--from FORMAT] [--to FORMAT]
 tmolus report  &lt;ref&gt; &lt;hyp&gt; [&lt;hyp_b&gt;] --metric cpcer -o report.html [--title TITLE] [--language en|ja]
-                              [--der-collar-width 0.5] [--der-overlap exclude] [--uem FILE]</code></pre>
+                              [--der-collar-width 0.5] [--der-overlap exclude] [--uem FILE]
+                              [--embed-audio errors]</code></pre>
   <ul>
     <li>色は端末に出すときだけ付けます。pipe や file への出力では付けません。環境変数 <code>NO_COLOR</code> があれば付けません。</li>
     <li>色が無くても読めるよう、記号を併用します。<code>[a→b]</code> が置換、<code>[-a-]</code> が削除、<code>{+a+}</code> が挿入です。</li>
@@ -711,7 +726,7 @@ tmolus report  &lt;ref&gt; &lt;hyp&gt; [&lt;hyp_b&gt;] --metric cpcer -o report.
     <li>Lhotse の manifest は拡張子で決められないので、<code>convert</code> では <code>--from lhotse</code>、<code>score</code> と <code>align</code> では <code>--ref-format lhotse</code> / <code>--hyp-format lhotse</code> で指定します。</li>
     <li>書き出せる形式は SegLST、JSONL、STM、RTTM です。CTM と Lhotse を <code>--to</code> に指定したときは引数の誤り（2）です。</li>
     <li><code>score</code> と <code>compare</code> の <code>--uem</code> は DER を選んだときだけ使えます。DER を選ばずに渡したときは引数の誤り（2）です。</li>
-    <li><code>report</code> は <code>align</code> と同じ入力の option（形式、<code>--metric</code>、<code>--normalizer</code>、<code>--cer-space</code>、<code>--collar</code>）を受け、8 章の HTML レポートを <code>-o</code> の file に書きます。timeline の DER の設定は <code>score</code> と同じ <code>--der-collar-width</code>、<code>--der-overlap</code>、<code>--uem</code> で渡します。警告は標準 error にも出します。3 つ目の位置引数に hyp B を渡すと、2 つの hyp を比べる HTML にします。</li>
+    <li><code>report</code> は <code>align</code> と同じ入力の option（形式、<code>--metric</code>、<code>--normalizer</code>、<code>--cer-space</code>、<code>--collar</code>）を受け、8 章の HTML レポートを <code>-o</code> の file に書きます。timeline の DER の設定は <code>score</code> と同じ <code>--der-collar-width</code>、<code>--der-overlap</code>、<code>--uem</code> で渡します。警告は標準 error にも出します。3 つ目の位置引数に hyp B を渡すと、2 つの hyp を比べる HTML にします。<code>--embed-audio errors</code> で誤りの区間の音声を埋め込みます（8 章「音声の埋め込み」）。</li>
   </ul>
 </section>
 
