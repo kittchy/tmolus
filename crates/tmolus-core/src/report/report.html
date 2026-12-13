@@ -93,6 +93,8 @@ button.play:disabled { opacity: .3; cursor: default; }
 .tl-der.false_alarm { background: repeating-linear-gradient(135deg, var(--ins-bd) 0 3px, var(--ins-bg) 3px 6px); }
 .tl-der.confusion { background: var(--sub-bg); border: 1px dashed var(--sub-bd); }
 .tl-der.excluded { background: var(--line); cursor: default; }
+.tl-playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent);
+  pointer-events: none; z-index: 2; }
 .line.focus { background: var(--panel); box-shadow: inset 3px 0 var(--accent); }
 .hidden { display: none !important; }
 /* 2 つの hyp を比べるとき。片方だけの誤りは太い枠で示す */
@@ -142,6 +144,7 @@ caption { text-align: left; font-weight: 600; }
       <button type="button" class="play" id="zoom-out" data-t="zoomOut"></button>
       <button type="button" class="play" id="zoom-in" data-t="zoomIn"></button>
       <button type="button" class="play" id="zoom-fit" data-t="zoomFit"></button>
+      <button type="button" class="play" id="show-line" data-t="showLine"></button>
     </div>
     <div class="muted" id="der-assignment"></div>
     <div class="timeline" id="timeline"></div>
@@ -221,7 +224,7 @@ caption { text-align: left; font-weight: 600; }
       onlyHere: "Error only in this hyp",
       compareHelp: "Outlined errors are spots that the other hyp got right.",
       timeline: "Timeline",
-      timelineHelp: "Utterances per speaker lane, with DER errors as bands on top. Click an utterance or a band to jump to its alignment.",
+      timelineHelp: "Utterances per speaker lane, with DER errors as bands on top. Click an utterance or a band to play from there and mark its line in the alignment (without audio, it jumps to the line). The line shows the playback position.",
       miss: "Miss",
       falseAlarm: "False alarm",
       confusion: "Confusion",
@@ -231,6 +234,8 @@ caption { text-align: left; font-weight: 600; }
       zoomIn: "Zoom in",
       zoomOut: "Zoom out",
       zoomFit: "Fit",
+      showLine: "Go to the marked line",
+      embedded: "embedded",
     },
     ja: {
       sessions: "session",
@@ -273,7 +278,7 @@ caption { text-align: left; font-weight: 600; }
       onlyHere: "この hyp だけの誤り",
       compareHelp: "枠で囲んだ誤りは、もう片方の hyp では正しい箇所です。",
       timeline: "timeline",
-      timelineHelp: "話者ごとの行に発話を並べ、上に DER の誤りを帯で重ねます。発話か帯を選ぶと、その alignment へ移ります。",
+      timelineHelp: "話者ごとの行に発話を並べ、上に DER の誤りを帯で重ねます。発話か帯を選ぶと、そこから再生し、alignment の行に印を付けます（音声が無ければその行へ移ります）。縦の線が再生位置です。",
       miss: "miss（未検出）",
       falseAlarm: "false alarm（誤検出）",
       confusion: "confusion（話者の取り違え）",
@@ -283,6 +288,8 @@ caption { text-align: left; font-weight: 600; }
       zoomIn: "拡大",
       zoomOut: "縮小",
       zoomFit: "全体",
+      showLine: "印を付けた行へ移る",
+      embedded: "埋め込み",
     },
   };
   const tr = messages[data.language] || messages.en;
@@ -625,8 +632,8 @@ caption { text-align: left; font-weight: 600; }
     return errors;
   }
 
-  /** alignment の行へ移る。誤りのある行だけを出しているときに隠れた行なら、絞り込みを外す */
-  function goToLine(index) {
+  /** alignment の行に印を付け、`scroll` が真ならその行へ移る。誤りのある行だけを出しているときに隠れた行なら、絞り込みを外す */
+  function goToLine(index, scroll = true) {
     if (index < 0) return;
     const s = selected;
     const line = s.lines[index];
@@ -639,7 +646,19 @@ caption { text-align: left; font-weight: 600; }
     if (!row) return;
     for (const old of document.querySelectorAll(".line.focus")) old.classList.remove("focus");
     row.classList.add("focus");
-    row.scrollIntoView({ block: "center" });
+    if (scroll) row.scrollIntoView({ block: "center" });
+  }
+  document.getElementById("show-line").addEventListener("click", () => {
+    const row = document.querySelector(".line.focus");
+    if (row) row.scrollIntoView({ block: "center" });
+  });
+
+  /** timeline の発話か帯を押したとき。音声があればその区間を再生して行に印を付け、無ければ行へ移る */
+  function playOrGo(s, owner, start, end, index) {
+    const path = audioPath(s, owner);
+    if (path === null) { goToLine(index); return; }
+    goToLine(index, false);
+    play(path, start, end);
   }
 
   /** segment を持ち主とする行、無ければその segment の token を含む最初の行 */
@@ -703,7 +722,7 @@ caption { text-align: left; font-weight: 600; }
         if (kind === "excluded") return el("span", { class: "tl-block tl-der excluded", style, title: text });
         return el("button", {
           type: "button", class: "tl-block tl-der " + kind, style, title: text, "aria-label": text,
-          onclick: () => goToLine(lineAtTime(s, r.start, r.end)),
+          onclick: () => playOrGo(s, null, r.start, r.end, lineAtTime(s, r.start, r.end)),
         });
       });
       labels.push(el("div", { class: "tl-label", title: label }, label));
@@ -731,14 +750,17 @@ caption { text-align: left; font-weight: 600; }
         blocks.push(el("button", {
           type: "button", class: `tl-block tl-seg ${side}` + (n > 0 ? " err" : ""),
           style: `left:${x(seg.start_time)};width:${w(seg.start_time, seg.end_time)}`,
-          title: text, "aria-label": text, onclick: () => goToLine(lineOfSegment(s, side, index)),
+          title: text, "aria-label": text,
+          onclick: () => playOrGo(s, seg, seg.start_time, seg.end_time, lineOfSegment(s, side, index)),
         }));
       });
       labels.push(el("div", { class: "tl-label", title: speaker }, speaker, " ", el("span", { class: "side" }, side)));
       rows.push(el("div", { class: "tl-row" }, blocks));
     }
     timelineBox.firstChild.replaceChildren(...labels);
-    scroll.append(el("div", { class: "tl-track", style: `width:${x(duration)}` }, rows));
+    scroll.append(el("div", { class: "tl-track", style: `width:${x(duration)}` }, rows,
+      el("div", { class: "tl-playhead hidden", id: "playhead" })));
+    updatePlayhead(false);
   }
   /** 拡大・縮小する。`factor` が null なら幅に合わせる */
   function zoom(factor) {
@@ -755,25 +777,83 @@ caption { text-align: left; font-weight: 600; }
   document.getElementById("zoom-out").addEventListener("click", () => zoom(0.5));
   document.getElementById("zoom-fit").addEventListener("click", () => zoom(null));
 
-  // 音声。audio_path は HTML の場所からの相対 path としてそのまま使う
+  // 音声。埋め込んだ区間（session の audio）にあればそれを、無ければ渡された file か、
+  // audio_path を HTML の場所からの相対 path として使う
   const audio = document.getElementById("audio");
   const status = document.getElementById("audio-status");
   const dropped = new Map();
+  const clipUrls = new Map();
   let stopAt = null;
   let last = null;
+  // 再生中の音声の 0 秒が、元の音声の何秒か。埋め込んだ区間では区間の始まり
+  let offset = 0;
+  // 再生中の音声の session。timeline の線はこの session を表示しているときだけ出す
+  let playing = null;
+  // 再生を始める前の、線を置く時刻（元の音声の秒）。読み込みが終わるまで currentTime は使えない
+  let pendingAt = null;
   const baseName = (p) => p.split(/[\\/]/).pop();
+
+  /** path と区間を含む埋め込みの区間 */
+  function findClip(s, path, start, end) {
+    const eps = 1e-6;
+    return (s.audio || []).find((c) => c.path === path && c.start <= start + eps
+      && (end === null ? start < c.end : end <= c.end + eps)) || null;
+  }
+  /** 埋め込みの区間の blob URL。base64 を戻すのは最初の 1 回だけ */
+  function clipUrl(c) {
+    if (!clipUrls.has(c)) {
+      const bin = atob(c.data);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      clipUrls.set(c, URL.createObjectURL(new Blob([bytes], { type: "audio/wav" })));
+    }
+    return clipUrls.get(c);
+  }
 
   function play(path, start, end) {
     last = { path, start, end };
-    const url = dropped.get(baseName(path)) || dropped.get("*") || pathUrl(path);
-    const range = end === null ? `${start}` : `${start},${end}`;
-    stopAt = end;
-    audio.src = `${url}#t=${range}`;
-    status.textContent = `${path}  ${secs(start)}–${secs(end)}`;
+    playing = selected;
+    const clip = selected ? findClip(selected, path, start, end) : null;
+    const url = clip ? clipUrl(clip) : dropped.get(baseName(path)) || dropped.get("*") || pathUrl(path);
+    offset = clip ? clip.start : 0;
+    const from = Math.max(0, start - offset);
+    const to = end === null ? null : end - offset;
+    stopAt = to;
+    pendingAt = start;
+    audio.src = `${url}#t=${to === null ? from : `${from},${to}`}`;
+    status.textContent = `${path}  ${secs(start)}–${secs(end)}` + (clip ? ` (${tr.embedded})` : "");
     audio.play().catch(() => {});
+    updatePlayhead(true);
   }
+
+  /** timeline の再生位置の線を動かす。`follow` が真なら、線が見えるよう timeline を横に scroll する */
+  function updatePlayhead(follow) {
+    const head = document.getElementById("playhead");
+    if (!head) return;
+    const shown = playing !== null && playing === selected && last !== null;
+    head.classList.toggle("hidden", !shown);
+    if (!shown) return;
+    const at = pendingAt !== null ? pendingAt : offset + audio.currentTime;
+    const pos = at * shownPxPerSec;
+    head.style.left = pos.toFixed(1) + "px";
+    const box = head.closest(".tl-scroll");
+    if (follow && box && (pos < box.scrollLeft || pos > box.scrollLeft + box.clientWidth - 20)) {
+      box.scrollLeft = Math.max(0, pos - box.clientWidth * 0.2);
+    }
+  }
+  let frame = null;
+  function tick() {
+    updatePlayhead(true);
+    frame = audio.paused ? null : requestAnimationFrame(tick);
+  }
+  audio.addEventListener("playing", () => {
+    pendingAt = null;
+    if (frame === null) frame = requestAnimationFrame(tick);
+  });
+  audio.addEventListener("seeked", () => { pendingAt = null; updatePlayhead(true); });
   audio.addEventListener("timeupdate", () => {
     if (stopAt !== null && audio.currentTime >= stopAt) { audio.pause(); stopAt = null; }
+    if (audio.paused) updatePlayhead(false);
   });
   audio.addEventListener("error", () => {
     if (!last) return;

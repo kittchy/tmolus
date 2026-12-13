@@ -1,7 +1,11 @@
 """report が、結果の JSON を埋め込んだ HTML を返すことを確かめる。"""
 
+import base64
+import io
 import json
 import re
+import wave
+from pathlib import Path
 
 import pytest
 import tmolus
@@ -89,3 +93,32 @@ def test_report_without_times_has_no_timeline() -> None:
     data = embedded(tmolus.report(ref, ref, metric="cer"))
     assert data["der"] is None
     assert data["sessions"][0]["der"] is None
+
+
+def write_wav(path: Path, seconds: int) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(b"\0\0" * 16000 * seconds)
+
+
+def test_report_embeds_error_audio(tmp_path: Path) -> None:
+    write_wav(tmp_path / "audio" / "mtg-001.wav", 6)
+    data = embedded(
+        tmolus.report(REF, HYP, metric="cpcer", embed_audio="errors", audio_dir=tmp_path)
+    )
+    clips = data["sessions"][0]["audio"]
+    assert [(c["path"], c["start"], c["end"]) for c in clips] == [("audio/mtg-001.wav", 0.0, 2.0)]
+    with wave.open(io.BytesIO(base64.b64decode(clips[0]["data"]))) as w:
+        assert w.getframerate() == 16000
+        assert w.getnframes() == 32000
+    assert embedded(tmolus.report(REF, HYP, metric="cpcer"))["sessions"][0]["audio"] == []
+
+
+def test_report_embed_audio_errors(tmp_path: Path) -> None:
+    with pytest.raises(tmolus.FormatError, match=r"mtg-001\.wav"):
+        tmolus.report(REF, HYP, metric="cpcer", embed_audio="errors", audio_dir=tmp_path)
+    with pytest.raises(tmolus.ConfigError):
+        tmolus.report(REF, HYP, metric="cpcer", embed_audio="all")  # type: ignore[arg-type]

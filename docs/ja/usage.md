@@ -81,13 +81,19 @@ cpCER | tok=char | norm=none | tmolus 0.1.0
 $ tmolus report examples/ref.seglst.json examples/hyp.seglst.json --metric cpcer -o report.html
 ```
 
-`report` は、session 一覧、よく間違える組み合わせ、timeline、alignment を 1 つの HTML file に出します。timeline は話者ごとの行に発話を並べ、DER の miss・false alarm・confusion を帯で重ねます。話者と時刻がすべての発話にあるときだけ出し、DER の設定は `score` と同じ `--der-collar-width`、`--der-overlap`、`--uem` で渡します。file を開くだけで見られ、外部への通信はしません。segment に `audio_path` があれば、HTML の場所からの相対 path として発話の区間を再生します。`http://` などの URL の `audio_path` は、外部への通信になるので使いません。音声が開けないときは、画面に file を drop できます。画面の文言は英語で、`--language ja`（Python は `language="ja"`）で日本語になります。Python では `tmolus.report(ref, hyp, metric="cpcer")` が同じ HTML を文字列で返します。
+`report` は、session 一覧、よく間違える組み合わせ、timeline、alignment を 1 つの HTML file に出します。timeline は話者ごとの行に発話を並べ、DER の miss・false alarm・confusion を帯で重ねます。話者と時刻がすべての発話にあるときだけ出し、DER の設定は `score` と同じ `--der-collar-width`、`--der-overlap`、`--uem` で渡します。file を開くだけで見られ、外部への通信はしません。segment に `audio_path` があれば、HTML の場所からの相対 path として発話の区間を再生します。`http://` などの URL の `audio_path` は、外部への通信になるので使いません。音声が開けないときは、画面に file を drop できます。音声があれば、timeline の発話や帯を押すとそこから再生し、再生位置に縦線を引きます。画面の文言は英語で、`--language ja`（Python は `language="ja"`）で日本語になります。Python では `tmolus.report(ref, hyp, metric="cpcer")` が同じ HTML を文字列で返します。
 
 ```console
 $ tmolus report ref.seglst.json hyp_a.seglst.json hyp_b.seglst.json --metric cpcer -o compare.html
 ```
 
 hyp を 2 つ渡すと、2 つを比べる HTML になります。片方だけが間違えた箇所に絞り込め、誤り率の差（B − A）と信頼区間も出します。Python では `hyp_b=` に渡します。比べる HTML には timeline を出しません。
+
+```console
+$ tmolus report ref.seglst.json hyp.seglst.json --metric cpcer -o report.html --embed-audio errors
+```
+
+`--embed-audio errors`（Python は `embed_audio="errors"`）を付けると、誤りを含む発話と DER の誤りの区間だけを WAV から切り出して HTML に埋め込みます。HTML 1 つを渡せば、相手は音声 file なしで誤りを聞けます。`audio_path` は `-o` の folder からの相対 path として探します。Python では `audio_dir=` に基準の folder を渡します（省略すると今の作業 folder）。読めるのは PCM か float の WAV だけで、音声が読めないときは error になります。16 kHz mono なら、埋め込む区間 1 分ぶんで HTML が約 2.6 MB 増えます。
 
 ```console
 $ tmolus convert examples/ref.seglst.json ref.jsonl

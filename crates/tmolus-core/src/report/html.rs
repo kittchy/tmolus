@@ -4,10 +4,12 @@
 //! 外部への通信はしない。
 
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::Path;
 
 use serde_json::{Map, Value};
 
+use super::audio::{self, Clip};
 use super::{
     AlignReport, alignment_json, assignment_json, counts_json, der_json, interval_json,
     label_warnings,
@@ -68,6 +70,31 @@ impl std::str::FromStr for Language {
     }
 }
 
+/// HTML に埋め込む音声の範囲。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EmbedAudio {
+    /// 誤りを含む行の発話の区間だけを、WAV から切り出して埋め込む
+    Errors,
+}
+
+impl std::str::FromStr for EmbedAudio {
+    type Err = Error;
+
+    /// 名前（`errors`）から読む。
+    ///
+    /// # Errors
+    ///
+    /// 知らない名前なら [`Error::Config`] を返す。
+    fn from_str(name: &str) -> Result<Self> {
+        match name {
+            "errors" => Ok(Self::Errors),
+            _ => Err(Error::Config(format!(
+                "unknown embed_audio `{name}`: expected errors"
+            ))),
+        }
+    }
+}
+
 /// [`render`] と [`data`] の設定。
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Options<'a> {
@@ -77,21 +104,26 @@ pub struct Options<'a> {
     pub language: Language,
     /// timeline に重ねる DER の設定。`None`、または話者か時刻の無い segment があるときは timeline を出さない
     pub der: Option<&'a Der>,
+    /// 埋め込む音声。`None` なら埋め込まず、`audio_path` を HTML からの相対 path として参照する
+    pub embed_audio: Option<EmbedAudio>,
+    /// 音声を埋め込むとき、`audio_path` の相対 path の基準にする folder。`None` なら今の作業 folder
+    pub audio_dir: Option<&'a Path>,
 }
 
 /// alignment の結果から、1 つの file で開ける HTML を作る。
 ///
 /// # Errors
 ///
-/// DER の計算に失敗したとき（終わりが始まりより前の発話など）は、その [`Error`] を返す。
+/// - DER の計算に失敗したとき（終わりが始まりより前の発話など）は、その [`Error`] を返す
+/// - 音声を埋め込むとき、音声の file が読めないか WAV（PCM か float）でなければ [`Error::Format`] を返す
 pub fn render(report: &AlignReport, options: Options<'_>) -> Result<String> {
     Ok(embed(data(report, options)?))
 }
 
 /// 同じ ref に対する 2 つの hyp（A と B）の alignment から、比べる HTML を作る。
 ///
-/// `title` と `language` は [`Options`] と同じ。差の信頼区間は `bootstrap` の設定で求める。
-/// timeline（DER）は出さない。
+/// `options` は [`render`] と同じ。ただし timeline（DER）は出さず、`options.der` は使わない。
+/// 差の信頼区間は `bootstrap` の設定で求める。
 ///
 /// # Errors
 ///
@@ -100,10 +132,9 @@ pub fn render_comparison(
     a: &AlignReport,
     b: &AlignReport,
     bootstrap: &Bootstrap,
-    title: Option<&str>,
-    language: Language,
+    options: Options<'_>,
 ) -> Result<String> {
-    Ok(embed(comparison_data(a, b, bootstrap, title, language)?))
+    Ok(embed(comparison_data(a, b, bootstrap, options)?))
 }
 
 /// JSON を雛形に埋め込む。
@@ -124,19 +155,22 @@ fn embed(data: Map<String, Value>) -> String {
 /// - `title`、`metric`、`signature`
 /// - `separator`: token をつなぐ文字列。単語の指標は空白、文字の指標は空
 /// - `total`: 全 session の件数（[`counts_json`] の形）
-/// - `sessions`: session ごとの `session_id`、`counts`、`alignment`（DD 8 章の形）、`lines`、`segments`、`der`
+/// - `sessions`: session ごとの `session_id`、`counts`、`alignment`（DD 8 章の形）、`lines`、`segments`、`der`、
+///   `audio`（埋め込んだ音声の区間。`path`・`start`・`end`・base64 の WAV の `data`。埋め込まないときは空）
 /// - `confusions`: 置換の組（続く置換はまとめる）と回数。多い順
 /// - `der`: DER の `signature` と全 session の `total`（[`der_json`] の形）。timeline を出さないときは `null`
 /// - `warnings`: 警告の文言
 ///
 /// # Errors
 ///
-/// DER の計算に失敗したときは、その [`Error`] を返す。
+/// [`render`] と同じ。
 pub fn data(report: &AlignReport, options: Options<'_>) -> Result<Map<String, Value>> {
     let Options {
         title,
         language,
         der,
+        embed_audio,
+        audio_dir,
     } = options;
     let separator = report.token_separator();
     let mut total = Counts::default();
@@ -162,8 +196,24 @@ pub fn data(report: &AlignReport, options: Options<'_>) -> Result<Map<String, Va
         .sessions
         .iter()
         .zip(&timelines)
-        .map(|(a, t)| Value::Object(session_json(report, a, t.as_ref())))
-        .collect();
+        .map(|(a, t)| {
+            let mut session = session_json(report, a, t.as_ref());
+            let clips = match embed_audio {
+                Some(EmbedAudio::Errors) => {
+                    let regions: Vec<(f64, f64)> = t
+                        .iter()
+                        .flat_map(|t| &t.regions)
+                        .filter(|r| r.kind != RegionKind::Excluded)
+                        .map(|r| (r.span.start.as_secs_f64(), r.span.end.as_secs_f64()))
+                        .collect();
+                    error_clips(a, None, &regions, audio_dir)?
+                }
+                None => Vec::new(),
+            };
+            session.insert("audio".into(), clips_json(&clips).into());
+            Ok(Value::Object(session))
+        })
+        .collect::<Result<_>>()?;
     let confusions: Vec<Value> = confusions(&report.sessions, separator)
         .into_iter()
         .map(confusion_json)
@@ -271,13 +321,15 @@ fn der_timeline_json(t: &DerTimeline) -> Map<String, Value> {
 ///
 /// # Errors
 ///
-/// A と B で指標か session の並びが違うときは [`Error::Config`] を返す。
+/// - A と B で指標か session の並びが違うときは [`Error::Config`] を返す
+/// - 音声を埋め込むときは [`render`] と同じ
+///
+/// 音声を埋め込むときは、A と B のどちらかで誤りを含む行の区間を埋め込む。
 pub fn comparison_data(
     a: &AlignReport,
     b: &AlignReport,
     bootstrap: &Bootstrap,
-    title: Option<&str>,
-    language: Language,
+    options: Options<'_>,
 ) -> Result<Map<String, Value>> {
     if a.metric != b.metric {
         return Err(Error::Config(format!(
@@ -295,12 +347,14 @@ pub fn comparison_data(
             "cannot compare alignments of different sessions".into(),
         ));
     }
-    let options = Options {
-        title,
-        language,
-        der: None,
-    };
-    let mut map = data(a, options)?;
+    let mut map = data(
+        a,
+        Options {
+            der: None,
+            embed_audio: None,
+            ..options
+        },
+    )?;
     let separator = a.token_separator();
 
     let scores = |r: &AlignReport| -> Vec<SessionScore> {
@@ -357,6 +411,10 @@ pub fn comparison_data(
                 );
             }
             session.insert("b".into(), side_b.into());
+            if let Some(EmbedAudio::Errors) = options.embed_audio {
+                let clips = error_clips(x, Some(y), &[], options.audio_dir)?;
+                session.insert("audio".into(), clips_json(&clips).into());
+            }
             session.insert(
                 "rows".into(),
                 pair_rows(x, y)
@@ -558,6 +616,73 @@ fn confusion_json((reference, hypothesis, count): (String, String, u64)) -> Valu
     Value::Object(map)
 }
 
+/// 誤りを含む行の発話の区間と、`regions`（timeline の DER の誤りの区間）を、音声から切り出す。
+/// `b` を渡すと B の誤りの行も含める。
+///
+/// 行の音声は、持ち主の segment の `audio_path`、無ければ session の中で最初に見つかる `audio_path`
+/// （HTML の JS と同じ探し方）。`regions` は session の中で最初に見つかる `audio_path` を使う。
+/// 時刻の無い行と、使える `audio_path` が無い行は切り出さない。
+/// 同じ音声の重なるか接する区間は 1 つにまとめる。
+fn error_clips(
+    a: &SessionAlignment,
+    b: Option<&SessionAlignment>,
+    regions: &[(f64, f64)],
+    dir: Option<&Path>,
+) -> Result<Vec<Clip>> {
+    fn path_of(seg: &Segment) -> Option<&str> {
+        seg.extra
+            .get("audio_path")
+            .and_then(Value::as_str)
+            .filter(|p| audio::usable_path(p))
+    }
+    let fallback = a.reference.iter().chain(&a.hypothesis).find_map(path_of);
+    let mut spans: BTreeMap<&str, Vec<(f64, f64)>> = BTreeMap::new();
+    for x in std::iter::once(a).chain(b) {
+        for line in x.lines.iter().filter(|l| l.has_error()) {
+            let segments = match line.side {
+                Side::Reference => &x.reference,
+                Side::Hypothesis => &x.hypothesis,
+            };
+            let Some(owner) = segments.get(line.segment as usize) else {
+                continue;
+            };
+            let (Some(start), Some(end)) = (owner.start_time, owner.end_time) else {
+                continue;
+            };
+            let Some(path) = path_of(owner).or(fallback) else {
+                continue;
+            };
+            spans
+                .entry(path)
+                .or_default()
+                .push((start.as_secs_f64(), end.as_secs_f64()));
+        }
+    }
+    if let Some(path) = fallback {
+        spans.entry(path).or_default().extend_from_slice(regions);
+    }
+    let dir = dir.unwrap_or_else(|| Path::new(""));
+    let mut out = Vec::new();
+    for (path, spans) in spans {
+        out.extend(audio::clips(dir, path, spans)?);
+    }
+    Ok(out)
+}
+
+fn clips_json(clips: &[Clip]) -> Vec<Value> {
+    clips
+        .iter()
+        .map(|c| {
+            let mut map = Map::new();
+            map.insert("path".into(), c.path.clone().into());
+            map.insert("start".into(), c.start.into());
+            map.insert("end".into(), c.end.into());
+            map.insert("data".into(), audio::base64(&c.wav).into());
+            Value::Object(map)
+        })
+        .collect()
+}
+
 /// 1 session の JSON。`lines` の `start`・`end` は `alignment.ops` の添字の範囲（end は含まない）。
 /// `der` は timeline の DER（出さないときは `None`）。
 fn session_json(
@@ -704,7 +829,7 @@ mod tests {
         let options = Options {
             title: Some("t"),
             language: Language::Ja,
-            der: None,
+            ..Options::default()
         };
         let data = data(&cpcer_report(&reference, &hypothesis), options).unwrap();
         assert_eq!(data["schema"], 1);
@@ -752,6 +877,131 @@ mod tests {
         assert_eq!(m1["regions"][0]["kind"], "confusion");
         assert_eq!(m1["regions"][0]["start"], 2.0);
         assert_eq!(m1["regions"][0]["end"], 3.0);
+    }
+
+    /// test ごとに別の folder に、10 Hz・10 秒の WAV を `a.wav` として書く
+    fn audio_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("tmolus-audio-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.wav"), crate::report::audio::wav_bytes(10, 100)).unwrap();
+        dir
+    }
+
+    fn with_audio(mut s: Segment) -> Segment {
+        s.extra.insert("audio_path".into(), "a.wav".into());
+        s
+    }
+
+    #[test]
+    fn embed_audio_clips_only_lines_with_errors() {
+        let dir = audio_dir("errors");
+        let reference = [
+            with_audio(seg("m1", "A", 0.0, "はい")),
+            seg("m1", "A", 2.0, "共有"),
+            seg("m1", "A", 2.5, "今日"),
+            seg("m1", "A", 6.0, "明日"),
+        ];
+        let hypothesis = [
+            seg("m1", "x", 0.0, "はい"),
+            seg("m1", "x", 2.0, "強要"),
+            seg("m1", "x", 2.5, "今日"),
+            seg("m1", "x", 6.0, "あした"),
+        ];
+        let options = Options {
+            embed_audio: Some(EmbedAudio::Errors),
+            audio_dir: Some(&dir),
+            ..Options::default()
+        };
+        let data = data(&cpcer_report(&reference, &hypothesis), options).unwrap();
+        let clips = data["sessions"][0]["audio"].as_array().unwrap();
+        // 2〜3 秒の誤りの行と、正しい 2.5〜3.5 秒の行は別。誤りの行だけを切り出す
+        let spans: Vec<(f64, f64)> = clips
+            .iter()
+            .map(|c| (c["start"].as_f64().unwrap(), c["end"].as_f64().unwrap()))
+            .collect();
+        assert_eq!(spans, vec![(2.0, 3.0), (6.0, 7.0)]);
+        assert_eq!(clips[0]["path"], "a.wav");
+        assert!(clips[0]["data"].as_str().unwrap().starts_with("UklGR"));
+
+        let data = super::data(&cpcer_report(&reference, &hypothesis), Options::default()).unwrap();
+        assert!(data["sessions"][0]["audio"].as_array().unwrap().is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn embed_audio_clips_der_errors_too() {
+        let dir = audio_dir("der");
+        // 書き起こしは正しいが、2〜3 秒の B を x の発話にしている
+        let reference = [
+            with_audio(seg("m1", "A", 0.0, "はい")),
+            seg("m1", "B", 2.0, "いいえ"),
+        ];
+        let hypothesis = [seg("m1", "x", 0.0, "はい"), seg("m1", "x", 2.0, "いいえ")];
+        let der = Der::default();
+        let options = Options {
+            der: Some(&der),
+            embed_audio: Some(EmbedAudio::Errors),
+            audio_dir: Some(&dir),
+            ..Options::default()
+        };
+        let report = align(
+            &reference,
+            &hypothesis,
+            &ErrorRate::cer(Normalizer::NONE, CerSpace::Ignore),
+            None,
+        )
+        .unwrap();
+        let data = data(&report, options).unwrap();
+        let clips = data["sessions"][0]["audio"].as_array().unwrap();
+        assert_eq!(clips.len(), 1);
+        assert_eq!(clips[0]["start"], 2.0);
+        assert_eq!(clips[0]["end"], 3.0);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn embed_audio_reports_missing_file() {
+        let dir = audio_dir("missing");
+        let mut reference = seg("m1", "A", 0.0, "はい");
+        reference
+            .extra
+            .insert("audio_path".into(), "nothing.wav".into());
+        let hypothesis = [seg("m1", "x", 0.0, "いいえ")];
+        let options = Options {
+            embed_audio: Some(EmbedAudio::Errors),
+            audio_dir: Some(&dir),
+            ..Options::default()
+        };
+        let err = data(&cpcer_report(&[reference], &hypothesis), options).unwrap_err();
+        assert!(matches!(err, Error::Format(m) if m.contains("nothing.wav")));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn comparison_embeds_errors_of_both_hyps() {
+        let dir = audio_dir("comparison");
+        let reference = [
+            with_audio(seg("m1", "A", 0.0, "はい")),
+            seg("m1", "A", 4.0, "共有"),
+        ];
+        let hyp_a = [seg("m1", "x", 0.0, "はい"), seg("m1", "x", 4.0, "強要")];
+        let hyp_b = [seg("m1", "y", 0.0, "はえ"), seg("m1", "y", 4.0, "共有")];
+        let a = cpcer_report(&reference, &hyp_a);
+        let b = cpcer_report(&reference, &hyp_b);
+        let options = Options {
+            embed_audio: Some(EmbedAudio::Errors),
+            audio_dir: Some(&dir),
+            ..Options::default()
+        };
+        let data = comparison_data(&a, &b, &bootstrap(), options).unwrap();
+        let starts: Vec<f64> = data["sessions"][0]["audio"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["start"].as_f64().unwrap())
+            .collect();
+        assert_eq!(starts, vec![0.0, 4.0]);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -885,7 +1135,7 @@ mod tests {
         ];
         let a = cpcer_report(&reference, &hyp_a);
         let b = cpcer_report(&reference, &hyp_b);
-        let data = comparison_data(&a, &b, &bootstrap(), None, Language::En).unwrap();
+        let data = comparison_data(&a, &b, &bootstrap(), Options::default()).unwrap();
         assert_eq!(data["total"]["substitutions"], 1);
         let c = &data["comparison"];
         assert_eq!(c["total_b"]["errors"], 0);
@@ -907,7 +1157,7 @@ mod tests {
         let hyp_b: [Segment; 0] = [];
         let a = cpcer_report(&reference, &hyp_a);
         let b = cpcer_report(&reference, &hyp_b);
-        let data = comparison_data(&a, &b, &bootstrap(), None, Language::En).unwrap();
+        let data = comparison_data(&a, &b, &bootstrap(), Options::default()).unwrap();
         let warnings: Vec<&str> = data["warnings"]
             .as_array()
             .unwrap()
@@ -944,7 +1194,7 @@ mod tests {
         let metric = CpErrorRate::cpwer(Normalizer::NONE);
         let b = align(&reference, &reference, &metric, None).unwrap();
         assert!(matches!(
-            comparison_data(&a, &b, &bootstrap(), None, Language::En),
+            comparison_data(&a, &b, &bootstrap(), Options::default()),
             Err(Error::Config(_))
         ));
     }

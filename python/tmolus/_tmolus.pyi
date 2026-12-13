@@ -315,6 +315,8 @@ def report(
     der_collar_width: float = 0.0,
     der_overlap: _DerOverlap = "include",
     uem: _Uem | None = None,
+    embed_audio: Literal["errors"] | None = None,
+    audio_dir: str | os.PathLike[str] | None = None,
 ) -> str:
     """ref と hyp の alignment を、1 つの file で開ける HTML の文字列にして返す。
 
@@ -326,13 +328,19 @@ def report(
     重ねて出す。DER の設定 `der_collar_width`、`der_overlap`、`uem` は `evaluate` と同じ。
     `hyp_b` を渡したときは timeline を出さない。
 
+    `embed_audio="errors"` を渡すと、誤りを含む行の発話と DER の誤りの区間だけを
+    WAV (PCM か float) から切り出して HTML に埋め込む。`audio_path` は `audio_dir`
+    (省略すると今の作業 folder) からの相対 path として探す。HTML を書き出す folder を
+    `audio_dir` に渡すと、埋め込まなかった区間も同じ path で参照できる。
+
     `hyp_b` を渡すと、`hypothesis` を A として 2 つの hyp を比べる HTML にする。片方だけの誤りに
     絞り込め、誤り率の差 (B - A) と `compare` の既定と同じ設定の信頼区間を出す。
 
     Raises:
-        FormatError: 入力が読めない、形式が正しくない、または検証に通らない。
+        FormatError: 入力が読めない、形式が正しくない、または検証に通らない。音声を
+            埋め込むとき、音声の file が読めないか WAV (PCM か float) でないときもこれになる。
         MissingKeyError: 選んだ指標に必要な key が入力に無い。
-        ConfigError: 引数の値や組み合わせが不正。知らない `language` もこれになる。
+        ConfigError: 引数の値や組み合わせが不正。知らない `language` や `embed_audio` もこれになる。
     """
 
 def wer(

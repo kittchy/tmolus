@@ -81,13 +81,19 @@ cpCER | tok=char | norm=none | tmolus 0.1.0
 $ tmolus report examples/ref.seglst.json examples/hyp.seglst.json --metric cpcer -o report.html
 ```
 
-`report` writes the session list, the frequent substitutions, a timeline and the alignment into a single HTML file. The timeline puts the utterances on one lane per speaker and overlays the DER miss, false alarm and confusion as bands. It appears only when every utterance has a speaker and times. Pass the DER settings with the same `--der-collar-width`, `--der-overlap` and `--uem` as `score`. Open the file to view it; it makes no network requests. If a segment has `audio_path`, the report plays each utterance from that path, relative to the HTML file. An `audio_path` that is a URL such as `http://` is not used, because it would be a network request. If the audio cannot be opened, drop the file onto the page. The page is in English; `--language ja` (`language="ja"` in Python) switches it to Japanese. In Python, `tmolus.report(ref, hyp, metric="cpcer")` returns the same HTML as a string.
+`report` writes the session list, the frequent substitutions, a timeline and the alignment into a single HTML file. The timeline puts the utterances on one lane per speaker and overlays the DER miss, false alarm and confusion as bands. It appears only when every utterance has a speaker and times. Pass the DER settings with the same `--der-collar-width`, `--der-overlap` and `--uem` as `score`. Open the file to view it; it makes no network requests. If a segment has `audio_path`, the report plays each utterance from that path, relative to the HTML file. An `audio_path` that is a URL such as `http://` is not used, because it would be a network request. If the audio cannot be opened, drop the file onto the page. With audio, clicking an utterance or a band in the timeline plays from there, and a vertical line marks the playback position. The page is in English; `--language ja` (`language="ja"` in Python) switches it to Japanese. In Python, `tmolus.report(ref, hyp, metric="cpcer")` returns the same HTML as a string.
 
 ```console
 $ tmolus report ref.seglst.json hyp_a.seglst.json hyp_b.seglst.json --metric cpcer -o compare.html
 ```
 
 With two hyps, the HTML compares them. You can narrow it down to errors that only one hyp makes, and it shows the difference in error rate (B − A) with its confidence interval. In Python, pass the second hyp as `hyp_b=`. The comparison has no timeline.
+
+```console
+$ tmolus report ref.seglst.json hyp.seglst.json --metric cpcer -o report.html --embed-audio errors
+```
+
+`--embed-audio errors` (`embed_audio="errors"` in Python) cuts only the utterances with errors and the DER error regions out of the WAV files and embeds them in the HTML. Share the single HTML file and others can listen to the errors without the audio files. `audio_path` is resolved relative to the folder of `-o`. In Python, pass the base folder as `audio_dir=` (the current directory if omitted). Only PCM and float WAV files can be embedded; an unreadable audio file is an error. For 16 kHz mono, each minute of embedded audio adds about 2.6 MB to the HTML.
 
 ```console
 $ tmolus convert examples/ref.seglst.json ref.jsonl
