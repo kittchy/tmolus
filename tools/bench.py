@@ -38,9 +38,8 @@ TCP_COLLAR = 5.0
 GAP_SECONDS = 60.0
 
 
-def tile(segments: list[dict], scale: int) -> list[dict]:
-    """segments を scale 回、時刻をずらして 1 つの session に並べる。"""
-    span = max(s["end_time"] for s in segments) + GAP_SECONDS
+def tile(segments: list[dict], scale: int, span: float) -> list[dict]:
+    """segments を scale 回、span 秒ずつ時刻をずらして 1 つの session に並べる。"""
     tiled = []
     for k in range(scale):
         offset = k * span
@@ -53,14 +52,16 @@ def tile(segments: list[dict], scale: int) -> list[dict]:
 
 def write_inputs(dest: Path, scale: int) -> tuple[Path, Path, int]:
     """scale 倍の ref と hyp を dest に書き、path と ref の単語数を返す。"""
+    names = ("ref.seglst.json", "vibevoice.seglst.json")
+    inputs = [json.loads((AMI_DIR / name).read_text(encoding="utf-8")) for name in names]
+    # ref と hyp を同じ幅でずらし、複製どうしで両者の時刻の関係を保つ
+    span = max(s["end_time"] for segments in inputs for s in segments) + GAP_SECONDS
     paths = []
-    for name in ("ref.seglst.json", "vibevoice.seglst.json"):
-        segments = json.loads((AMI_DIR / name).read_text(encoding="utf-8"))
+    for name, segments in zip(names, inputs, strict=True):
         path = dest / f"x{scale}.{name}"
-        path.write_text(json.dumps(tile(segments, scale)), encoding="utf-8")
+        path.write_text(json.dumps(tile(segments, scale, span)), encoding="utf-8")
         paths.append(path)
-    ref = json.loads(paths[0].read_text(encoding="utf-8"))
-    words = sum(len(s["words"].split()) for s in ref)
+    words = sum(len(s["words"].split()) for s in inputs[0]) * scale
     return paths[0], paths[1], words
 
 
