@@ -41,7 +41,8 @@ CER 系の指標は、既定では空白を数えません（signature は `tok=
 結果に影響する設定は、既定値のままでも必ず出します。数字を比べるときは、signature が同じかを先に確かめてください。
 
 ```text
-cpCER | tok=char+space | norm=nfkc+lower | tmolus 0.1.0
+cpCER | tok=char+space | norm=nfkc+lower | tmolus 0.2.0
+tcpWER | tok=word | norm=none | collar=5.0s | timing=ref:segment,hyp:word | tmolus 0.2.0
 ```
 
 | 欄 | 意味 |
@@ -49,6 +50,10 @@ cpCER | tok=char+space | norm=nfkc+lower | tmolus 0.1.0
 | 1 つ目 | 指標の名前 |
 | `tok` | token の単位。`word`（空白で区切る）、`char`（空白を除いた文字）、`char+space`（空白も数える文字） |
 | `norm` | 正規化。`none`、`+` でつないだ名前、関数なら `custom` |
+| `collar` | tcp 系だけ。hyp の token の時刻を前後に広げる秒数 |
+| `timing` | tcp 系だけ。側ごとの token の時刻の求め方（[使い方](usage.md#時刻を見る指標tcpwer--tcpcer)） |
 | 最後 | tmolus の版 |
+
+DER と JER の signature の欄は [DER と JER](der.md) にあります。
 
 指標の定義は [DD 5 章](../dd.html#metrics) にあります。

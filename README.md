@@ -17,7 +17,7 @@
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
 [![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 
-WER / CER ・ cpWER / cpCER
+WER / CER ・ cpWER / cpCER ・ tcpWER / tcpCER ・ DER ・ JER
 
 </div>
 
@@ -38,9 +38,19 @@ tmolus puts these into one package.
 - **Conditions travel with the numbers.** Normalization and token units are attached to each result as a one-line signature.
 - **From numbers back to causes.** Errors are reported in a form that leads back to the original utterances.
 - **Japanese CER out of the box.** No space-segmentation preprocessing needed.
-- **Numbers match MeetEval 0.4.3.** No new definitions; the same numbers, faster.
+- **Numbers match MeetEval 0.4.3 and pyannote.metrics 4.3.0.** No new definitions; the same numbers, faster.
 
-0.1.0 measures WER, CER, cpWER and cpCER. Timing and diarization metrics are not in it yet.
+## Metrics
+
+| Metric | What it counts | Fields it needs |
+| --- | --- | --- |
+| WER, CER | Word / character errors | `words` |
+| cpWER, cpCER | Errors after mapping ref speakers to hyp speakers | `words`, `speaker` |
+| tcpWER, tcpCER | Same as cp, but tokens can match only if their times overlap | `words`, `speaker`, times |
+| DER | Diarization errors (miss, false alarm, confusion) in seconds | `speaker`, times |
+| JER | Diarization error per ref speaker (1 − overlap / union), averaged over speakers | `speaker`, times |
+
+Inputs can be SegLST, JSONL, STM, RTTM, CTM or Lhotse manifests. Any rate can come with a bootstrap confidence interval, and `compare` tells whether two models differ by more than chance. `report` writes the errors and a per-speaker timeline with DER bands into a single HTML file.
 
 ## Install
 
@@ -70,7 +80,7 @@ result = tmolus.evaluate(
     metrics=["cer", "cpcer"],
 )
 print(result["cpcer"].rate)  # 0.3114754098360656
-print(result["cpcer"].signature)  # cpCER | tok=char | norm=none | tmolus 0.1.0
+print(result["cpcer"].signature)  # cpCER | tok=char | norm=none | tmolus 0.2.0
 ```
 
 ```console
@@ -79,13 +89,13 @@ metric    rate  errors   n  sub  del  ins
 cer      8.20%       5  61    2    2    1
 cpcer   31.15%      19  61    2    9    8
 
-cer    CER | tok=char | norm=none | tmolus 0.1.0
-cpcer  cpCER | tok=char | norm=none | tmolus 0.1.0
+cer    CER | tok=char | norm=none | tmolus 0.2.0
+cpcer  cpCER | tok=char | norm=none | tmolus 0.2.0
 ```
 
 ## Speed
 
-On the same input, cpWER and tcpWER were compared with MeetEval 0.4.3, and DER with pyannote.metrics 4.3.0 (tmolus from main). How they were measured is in [Differences from other tools](docs/en/comparison.md#speed).
+On the same input, cpWER and tcpWER were compared with MeetEval 0.4.3, and DER with pyannote.metrics 4.3.0. How they were measured is in [Differences from other tools](docs/en/comparison.md#speed).
 
 | Input | Metric | MeetEval API | tmolus API | MeetEval CLI | tmolus CLI |
 | --- | --- | --: | --: | --: | --: |
@@ -108,11 +118,11 @@ Every row was checked to give the same values in both tools (error counts and re
 
 | Document | Contents |
 | --- | --- |
-| [Usage](docs/en/usage.md) | Python and CLI (`evaluate`, `align`, `score`, `compare`, `report`, `convert`), input types, confidence intervals and comparing two models |
+| [Usage](docs/en/usage.md) | Python and CLI (`evaluate`, `align`, `score`, `compare`, `report`, `convert`), input types, tcpWER / tcpCER, confidence intervals and comparing two models |
 | [Scoring settings](docs/en/scoring.md) | Normalization, word splitting, spaces in CER, reading the signature |
 | [DER and JER](docs/en/der.md) | Diarization metrics, collar, evaluation regions (UEM) |
-| [Input](docs/en/formats.md) | Supported formats and fields |
-| [Differences from other tools](docs/en/comparison.md) | How counting differs from jiwer, MeetEval and ESPnet; how speed was measured |
+| [Input](docs/en/formats.md) | Supported formats and fields, per-word timings |
+| [Differences from other tools](docs/en/comparison.md) | How counting differs from jiwer, MeetEval and ESPnet; which tools the numbers match; how speed was measured |
 | [Development](docs/en/development.md) | Architecture, development commands, release steps |
 | [PRD](docs/prd.html), [DD](docs/dd.html) | Requirements and design (Japanese) |
 

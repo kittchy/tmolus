@@ -567,6 +567,126 @@
       ]
     },
     {
+      "id": "voxconverse/uem=none/collar=0.0/include",
+      "sessions": [
+        {
+          "session_id": "aepyx",
+          "speaker_count": 4.0,
+          "speaker_error": 0.5418566303324136
+        },
+        {
+          "session_id": "aggyz",
+          "speaker_count": 13.0,
+          "speaker_error": 3.1105241253138893
+        },
+        {
+          "session_id": "aiqwk",
+          "speaker_count": 7.0,
+          "speaker_error": 4.71924439962079
+        },
+        {
+          "session_id": "aorju",
+          "speaker_count": 12.0,
+          "speaker_error": 4.886064628736576
+        },
+        {
+          "session_id": "auzru",
+          "speaker_count": 8.0,
+          "speaker_error": 0.5931303027887309
+        }
+      ]
+    },
+    {
+      "id": "voxconverse/uem=none/collar=0.0/exclude",
+      "sessions": [
+        {
+          "session_id": "aepyx",
+          "speaker_count": 4.0,
+          "speaker_error": 0.4395467231429875
+        },
+        {
+          "session_id": "aggyz",
+          "speaker_count": 13.0,
+          "speaker_error": 3.1502272163697262
+        },
+        {
+          "session_id": "aiqwk",
+          "speaker_count": 7.0,
+          "speaker_error": 4.8268666793490596
+        },
+        {
+          "session_id": "aorju",
+          "speaker_count": 12.0,
+          "speaker_error": 4.86782516358046
+        },
+        {
+          "session_id": "auzru",
+          "speaker_count": 8.0,
+          "speaker_error": 0.5736107055624523
+        }
+      ]
+    },
+    {
+      "id": "voxconverse/uem=none/collar=0.5/include",
+      "sessions": [
+        {
+          "session_id": "aepyx",
+          "speaker_count": 4.0,
+          "speaker_error": 0.3723762706723327
+        },
+        {
+          "session_id": "aggyz",
+          "speaker_count": 13.0,
+          "speaker_error": 2.6762195586313107
+        },
+        {
+          "session_id": "aiqwk",
+          "speaker_count": 7.0,
+          "speaker_error": 4.612386440517695
+        },
+        {
+          "session_id": "aorju",
+          "speaker_count": 12.0,
+          "speaker_error": 4.537745510750929
+        },
+        {
+          "session_id": "auzru",
+          "speaker_count": 8.0,
+          "speaker_error": 0.3155575287306556
+        }
+      ]
+    },
+    {
+      "id": "voxconverse/uem=none/collar=0.5/exclude",
+      "sessions": [
+        {
+          "session_id": "aepyx",
+          "speaker_count": 4.0,
+          "speaker_error": 0.2823631233927021
+        },
+        {
+          "session_id": "aggyz",
+          "speaker_count": 13.0,
+          "speaker_error": 2.711754157526732
+        },
+        {
+          "session_id": "aiqwk",
+          "speaker_count": 7.0,
+          "speaker_error": 4.666233919328349
+        },
+        {
+          "session_id": "aorju",
+          "speaker_count": 12.0,
+          "speaker_error": 4.540263079053431
+        },
+        {
+          "session_id": "auzru",
+          "speaker_count": 8.0,
+          "speaker_error": 0.31251691000384324
+        }
+      ]
+    },
+    {
       "id": "examples/uem=none/collar=0.0/include",
       "sessions": [
         {

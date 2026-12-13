@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use clap::ValueEnum;
 use tmolus::bootstrap::{Bootstrap, DEFAULT_CONFIDENCE, DEFAULT_RESAMPLES, DEFAULT_SEED};
-use tmolus::report::html::{self, Language, Options};
+use tmolus::report::html::{self, EmbedAudio, Language, Options};
 
 use crate::align::{AlignInput, load_and_align};
 use crate::score::DerOptions;
@@ -30,6 +30,16 @@ pub struct ReportArgs {
     /// hyp B を渡したときは timeline を出さない
     #[command(flatten)]
     der: DerOptions,
+    /// 音声を HTML に埋め込む。errors は誤りを含む行の発話と DER の誤りの区間だけを WAV から切り出す。
+    /// audio_path は出力の HTML の folder からの相対 path として探す。省略すると埋め込まず、相対 path で参照する
+    #[arg(long, value_enum)]
+    embed_audio: Option<EmbedAudioArg>,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum EmbedAudioArg {
+    /// 誤りの区間だけ
+    Errors,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -50,6 +60,11 @@ pub fn run(args: &ReportArgs) -> Result<(), Box<dyn std::error::Error>> {
         LanguageArg::Ja => Language::Ja,
     };
     let title = args.title.as_deref();
+    let embed_audio = args.embed_audio.map(|e| match e {
+        EmbedAudioArg::Errors => EmbedAudio::Errors,
+    });
+    // audio_path は HTML からの相対 path なので、出力の folder を基準にする
+    let audio_dir = args.output.parent();
     let a = load_and_align(&args.input, None)?;
     let page = match &args.hyp_b {
         None => {
@@ -61,6 +76,8 @@ pub fn run(args: &ReportArgs) -> Result<(), Box<dyn std::error::Error>> {
                 title,
                 language,
                 der: Some(&der),
+                embed_audio,
+                audio_dir,
             };
             html::render(&a, options)?
         }
@@ -79,7 +96,14 @@ pub fn run(args: &ReportArgs) -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             let bootstrap = Bootstrap::new(DEFAULT_RESAMPLES, DEFAULT_CONFIDENCE, DEFAULT_SEED)?;
-            html::render_comparison(&a, &b, &bootstrap, title, language)?
+            let options = Options {
+                title,
+                language,
+                der: None,
+                embed_audio,
+                audio_dir,
+            };
+            html::render_comparison(&a, &b, &bootstrap, options)?
         }
     };
     std::fs::write(&args.output, page)
