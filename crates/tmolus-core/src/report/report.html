@@ -101,6 +101,7 @@ button.play:disabled { opacity: .3; cursor: default; }
 .pair .line { border-bottom: none; grid-template-columns: 64px 170px 28px 1fr; }
 .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 8px 24px; }
 caption { text-align: left; font-weight: 600; }
+#signature { white-space: pre-line; }
 </style>
 </head>
 <body>
@@ -316,7 +317,9 @@ caption { text-align: left; font-weight: 600; }
   // 見出し
   document.title = data.title;
   document.getElementById("title").textContent = data.title;
-  document.getElementById("signature").textContent = data.signature;
+  // tcp 系の signature は hyp の時刻の単位を含むので、A と B で違えば両方を出す
+  document.getElementById("signature").textContent = cmp && cmp.signature_b !== data.signature
+    ? `A: ${data.signature}\nB: ${cmp.signature_b}` : data.signature;
   const t = data.total;
   const stat = (label, value, note) => el("div", {},
     el("div", { class: "muted" }, label), el("div", { class: "big" }, value),

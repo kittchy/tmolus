@@ -264,7 +264,7 @@ fn der_timeline_json(t: &DerTimeline) -> Map<String, Value> {
 ///
 /// A の結果を [`data`] の形で持ち、次の key を足す。`warnings` は両方の警告で、片方だけの警告には
 /// `hyp A: ` か `hyp B: ` を付ける。
-/// - `comparison`: B の全体の件数 `total_b`、B の置換の組 `confusions_b`、誤り率の差（B − A）
+/// - `comparison`: B の signature `signature_b`、B の全体の件数 `total_b`、B の置換の組 `confusions_b`、誤り率の差（B − A）
 ///   `difference`、差の信頼区間 `interval`（対応のある bootstrap、[`interval_json`] の形）
 /// - `sessions` の各要素の `b`: B の `counts`、`alignment`、`lines`、hyp の `segments`
 /// - `sessions` の各要素の `rows`: A と B の行の組（[`pair_rows`]）
@@ -329,6 +329,7 @@ pub fn comparison_data(
         _ => None,
     };
     let mut comparison = Map::new();
+    comparison.insert("signature_b".into(), b.signature.clone().into());
     comparison.insert("total_b".into(), counts_json(&total_b).into());
     comparison.insert(
         "confusions_b".into(),
@@ -462,7 +463,9 @@ fn spots(line: &Line) -> Vec<(Spot, usize)> {
 
 /// A と B の行を組にする。
 ///
-/// ref の行は同じ ref の segment どうしを組にし、ref の同じ token（token の間への挿入は同じ間の何個目か）
+/// ref の行は、同じ ref の segment で先頭の ref の token も同じ行どうしを組にする（tcp 系では 1 つの
+/// segment が時刻の順で複数の行に割れることがあるが、ref の並びは A と B で同じなので割れ方もそろう）。
+/// 組にした行では、ref の同じ token（token の間への挿入は同じ間の何個目か）
 /// を比べて片方だけの誤りを求める。どちらの ref の segment にも入らない挿入の行（hyp の行）は
 /// 相手と組にせず、その誤りをすべて片方だけの誤りとする。
 /// 並びは A の行の順を基に、B にしか無い行を B の中で直前にある行の後ろに入れる。
@@ -479,12 +482,18 @@ pub fn pair_rows(a: &SessionAlignment, b: &SessionAlignment) -> Vec<Row> {
             .collect()
     };
     let (offset_a, offset_b) = (offsets(a), offsets(b));
-    let ref_line = |l: &Line| (l.side == Side::Reference).then_some(l.segment);
-    let b_by_segment: HashMap<u32, usize> = b
+    // ref の行の key。segment の番号と、行の先頭の ref の token の番号
+    let ref_line = |l: &Line| {
+        (l.side == Side::Reference)
+            .then(|| l.ops.iter().find_map(AlignedOp::reference))
+            .flatten()
+            .map(|r| (l.segment, r.at.token))
+    };
+    let b_by_key: HashMap<(u32, u32), usize> = b
         .lines
         .iter()
         .enumerate()
-        .filter_map(|(i, l)| ref_line(l).map(|seg| (seg, i)))
+        .filter_map(|(i, l)| ref_line(l).map(|key| (key, i)))
         .collect();
 
     let mut rows: Vec<Row> = Vec::new();
@@ -506,7 +515,7 @@ pub fn pair_rows(a: &SessionAlignment, b: &SessionAlignment) -> Vec<Row> {
     };
     for (i, line) in a.lines.iter().enumerate() {
         let partner = ref_line(line)
-            .and_then(|seg| b_by_segment.get(&seg).copied())
+            .and_then(|key| b_by_key.get(&key).copied())
             .filter(|&j| !used_b[j]);
         let Some(j) = partner else {
             rows.push(Row {
@@ -669,8 +678,8 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
-    use crate::metric::{CpErrorRate, ErrorRate};
-    use crate::model::Time;
+    use crate::metric::{CpErrorRate, ErrorRate, TcpErrorRate};
+    use crate::model::{Span, Time, TimedWord, Words};
     use crate::report::align;
     use crate::text::{CerSpace, Normalizer};
 
@@ -848,6 +857,53 @@ mod tests {
     }
 
     #[test]
+    fn pair_rows_pairs_each_part_of_a_split_ref_segment() {
+        // 同じ話者の発話が時間で重なり、単語の時刻の順に並べるので、1 つ目の ref の segment が 2 行に割れる
+        let timed = |speaker: &str, words: &[(&str, f64)]| {
+            let words: Vec<TimedWord> = words
+                .iter()
+                .map(|&(word, start)| TimedWord {
+                    word: word.into(),
+                    span: Span {
+                        start: Time::from_secs_f64(start).unwrap(),
+                        end: Time::from_secs_f64(start + 0.5).unwrap(),
+                    },
+                })
+                .collect();
+            Segment {
+                start_time: words.iter().map(|w| w.span.start).min(),
+                end_time: words.iter().map(|w| w.span.end).max(),
+                words: Some(Words::Timed(words)),
+                ..seg("m1", speaker, 0.0, "")
+            }
+        };
+        let reference = [
+            timed("A", &[("a", 0.0), ("b", 1.0), ("c", 3.0), ("d", 4.0)]),
+            timed("A", &[("x", 2.0)]),
+        ];
+        // A も B も最後の単語を同じように誤る
+        let hyp = [timed(
+            "A",
+            &[("a", 0.0), ("b", 1.0), ("x", 2.0), ("c", 3.0), ("z", 4.0)],
+        )];
+        let metric = TcpErrorRate::tcpwer(Normalizer::NONE, Some(0.0)).unwrap();
+        let a = align(&reference, &hyp, &metric, None).unwrap();
+        let b = align(&reference, &hyp, &metric, None).unwrap();
+        let session = &a.sessions[0];
+        let ref0_lines = session
+            .lines
+            .iter()
+            .filter(|l| l.side == Side::Reference && l.segment == 0)
+            .count();
+        assert_eq!(ref0_lines, 2, "{:?}", session.lines);
+        for row in pair_rows(session, &b.sessions[0]) {
+            assert_eq!(row.a, row.b);
+            assert!(row.a_only.is_empty(), "{row:?}");
+            assert!(row.b_only.is_empty(), "{row:?}");
+        }
+    }
+
+    #[test]
     fn pair_rows_keeps_insertion_only_lines_unpaired() {
         let reference = [seg("m1", "A", 0.0, "はい"), seg("m1", "A", 4.0, "です")];
         let hyp_a = [seg("m1", "A", 0.0, "はい"), seg("m1", "A", 4.0, "です")];
@@ -888,6 +944,7 @@ mod tests {
         let data = comparison_data(&a, &b, &bootstrap(), None, Language::En).unwrap();
         assert_eq!(data["total"]["substitutions"], 1);
         let c = &data["comparison"];
+        assert_eq!(c["signature_b"], data["signature"]);
         assert_eq!(c["total_b"]["errors"], 0);
         assert!(c["confusions_b"].as_array().unwrap().is_empty());
         assert!(c["difference"].as_f64().unwrap() < 0.0);
