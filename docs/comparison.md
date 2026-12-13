@@ -45,7 +45,9 @@ README の速さの表は、次の条件で測りました。
 
 - 入力は AMI ES2004a の参照と VibeVoice-ASR の仮説（[`tests/parity/ami/ES2004a/`](../tests/parity/ami/ES2004a)）。xN は、この会議を時刻をずらして N 回並べた 1 session です。正規化はしていません。
 - tcpWER の collar は 5 秒。MeetEval の時刻の推定は既定のままです。
+- DER の入力は同じ会議の RTTM と UEM（`ref.rttm`、`vibevoice.rttm`、`ref.uem`）です。collar は全幅 0.5 秒（境界の前後 0.25 秒ずつ）、重なりは採点に含めます。pyannote.metrics には、file を読んで `Annotation` を作るところから測っています。
+- MeetEval の DER（md-eval-22.pl を呼ぶ）は測っていません。
 - API は file の path を渡してから結果が返るまで、CLI は process の起動から結果を読み取るまでの時間です。1 回空回ししてから 5 回測った中央値です。
-- machine: Intel Xeon @ 2.30GHz（cloud の VM、4 論理 core）、Linux、Python 3.13。tmolus は commit `6473f0a` を release build しました。
+- machine: Intel Xeon @ 2.30GHz（cloud の VM、4 論理 core）、Linux、Python 3.13。tmolus は commit `5740738` を release build しました。
 
 `uv run --reinstall-package tmolus tools/bench.py` で同じ表を作れます（手順は [`tools/README.md`](../tools/README.md)）。
