@@ -50,11 +50,11 @@ result = tmolus.evaluate(
 - md-eval は UEM が無いと ref の発話の範囲だけを採点するので、ref の範囲の外にある hyp の発話を false alarm に数えません。md-eval と比べるときは、両方に同じ UEM を渡してください。
 - UEM は DER と JER だけに効きます。どちらも選ばずに渡すと error です。
 
-signature には全幅と片側の両方と、評価区間の取り方（UEM を渡したら `uem=given`、無ければ `uem=extent`）を出します（例: `DER | collar=0.50s(±0.25s) | overlap=include | uem=extent | tmolus 0.2.0`）。
+signature には全幅と片側の両方と、評価区間の取り方（UEM を渡したら `uem=given`、無ければ `uem=extent`）を出します（例: `DER | collar=0.50s(±0.25s) | overlap=include | uem=extent | tmolus 0.3.0`）。
 
 ## JER
 
-main の版で使えます（0.2.0 には入っていません）。JER（Jaccard error rate）は ref の話者ごとの誤り率を平均するので、発話の少ない話者の誤りが、よく話す話者に埋もれません。pyannote.metrics 4.3.0 の `JaccardErrorRate` に合わせています。
+0.3.0 から使えます。JER（Jaccard error rate）は ref の話者ごとの誤り率を平均するので、発話の少ない話者の誤りが、よく話す話者に埋もれません。pyannote.metrics 4.3.0 の `JaccardErrorRate` に合わせています。
 
 ```python
 result = tmolus.evaluate(ref, hyp, metrics=["der", "jer"], der_collar_width=0.5)

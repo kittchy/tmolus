@@ -51,7 +51,7 @@ tmolus は、これを 1 つの package にまとめます。
 | DER | 話者分離の誤り（miss、false alarm、confusion）の秒数 | `speaker`、時刻 |
 | JER | ref の話者ごとの話者分離の誤り（1 − 重なり / 和）の、話者についての平均 | `speaker`、時刻 |
 
-入力は SegLST、JSONL、STM、RTTM、CTM、Lhotse の manifest を読めます。どの誤り率にも bootstrap の信頼区間を付けられ、`compare` で 2 つのモデルの差が偶然の範囲かを確かめられます。`report` は、誤りと、DER の帯を重ねた話者ごとの timeline を 1 つの HTML file に書き出します。
+入力は SegLST、JSONL、STM、RTTM、CTM、Lhotse の manifest を読めます。どの誤り率にも bootstrap の信頼区間を付けられ、`compare` で 2 つのモデルの差が偶然の範囲かを確かめられます。`report` は、誤りと、DER の帯を重ねた話者ごとの timeline を 1 つの HTML file に書き出します。`--embed-audio errors` を付けると誤りの区間の音声も埋め込み、HTML 1 つで再生できます。
 
 ## install
 
@@ -81,7 +81,7 @@ result = tmolus.evaluate(
     metrics=["cer", "cpcer"],
 )
 print(result["cpcer"].rate)  # 0.3114754098360656
-print(result["cpcer"].signature)  # cpCER | tok=char | norm=none | tmolus 0.2.0
+print(result["cpcer"].signature)  # cpCER | tok=char | norm=none | tmolus 0.3.0
 ```
 
 ```console
@@ -90,8 +90,8 @@ metric    rate  errors   n  sub  del  ins
 cer      8.20%       5  61    2    2    1
 cpcer   31.15%      19  61    2    9    8
 
-cer    CER | tok=char | norm=none | tmolus 0.2.0
-cpcer  cpCER | tok=char | norm=none | tmolus 0.2.0
+cer    CER | tok=char | norm=none | tmolus 0.3.0
+cpcer  cpCER | tok=char | norm=none | tmolus 0.3.0
 ```
 
 ## HTML レポート

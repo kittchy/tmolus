@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/tmolus-core", "crates/tmolus-cli", "crates/tmolus-py"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
@@ -11,7 +11,7 @@ repository = "https://github.com/kittchy/tmolus"
 
 [workspace.dependencies]
 # version は crates.io への公開に要る。[workspace.package] の version と揃えて上げる
-tmolus = { path = "crates/tmolus-core", version = "0.2.0" }
+tmolus = { path = "crates/tmolus-core", version = "0.3.0" }
 pyo3 = { version = "0.30.1", features = ["abi3-py312"] }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 clap = { version = "4.6.10", features = ["derive"] }

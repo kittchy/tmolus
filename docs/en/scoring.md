@@ -41,8 +41,8 @@ Spaces at both ends of an utterance are not counted, and consecutive spaces in b
 Every setting that affects the result is shown, even when it is the default. Before comparing numbers, check that their signatures match.
 
 ```text
-cpCER | tok=char+space | norm=nfkc+lower | tmolus 0.2.0
-tcpWER | tok=word | norm=none | collar=5.0s | timing=ref:segment,hyp:word | tmolus 0.2.0
+cpCER | tok=char+space | norm=nfkc+lower | tmolus 0.3.0
+tcpWER | tok=word | norm=none | collar=5.0s | timing=ref:segment,hyp:word | tmolus 0.3.0
 ```
 
 | Field | Meaning |

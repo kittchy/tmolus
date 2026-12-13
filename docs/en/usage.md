@@ -14,7 +14,7 @@ result = tmolus.evaluate(
     metrics=["cer", "cpcer"],
 )
 print(result["cpcer"].rate)  # 0.3114754098360656 (overall)
-print(result["cpcer"].signature)  # cpCER | tok=char | norm=none | tmolus 0.2.0
+print(result["cpcer"].signature)  # cpCER | tok=char | norm=none | tmolus 0.3.0
 for s in result.sessions:  # per-session breakdown
     print(s["session_id"], s["cpcer"]["rate"], s["cpcer"]["assignment"])
 print(result.warnings)  # things worth knowing that did not stop scoring (list of str)
@@ -55,8 +55,8 @@ metric    rate  errors   n  sub  del  ins
 cer      8.20%       5  61    2    2    1
 cpcer   31.15%      19  61    2    9    8
 
-cer    CER | tok=char | norm=none | tmolus 0.2.0
-cpcer  cpCER | tok=char | norm=none | tmolus 0.2.0
+cer    CER | tok=char | norm=none | tmolus 0.3.0
+cpcer  cpCER | tok=char | norm=none | tmolus 0.3.0
 ```
 
 `--per-session` adds a row per session. `--format json` prints JSON.
@@ -72,7 +72,7 @@ mtg-002   cpCER 9.4%   (S 1 / D 1 / I 1 / N 32)
  0.0s C  [t→T]hebudgetisready{+.+}
  2.6s D  great[-,-]sendittome
 
-cpCER | tok=char | norm=none | tmolus 0.2.0
+cpCER | tok=char | norm=none | tmolus 0.3.0
 ```
 
 `[a→b]` is a substitution, `[-a-]` a deletion and `{+a+}` an insertion. `--session` shows one session, and `--format json` prints JSON.
@@ -111,8 +111,8 @@ metric    rate  errors   n  sub  del  ins
 cpcer   31.15%      19  61    2    9    8
 tcpcer  31.15%      19  61    2    9    8
 
-cpcer   cpCER | tok=char | norm=none | tmolus 0.2.0
-tcpcer  tcpCER | tok=char | norm=none | collar=5.0s | timing=ref:segment,hyp:segment | tmolus 0.2.0
+cpcer   cpCER | tok=char | norm=none | tmolus 0.3.0
+tcpcer  tcpCER | tok=char | norm=none | collar=5.0s | timing=ref:segment,hyp:segment | tmolus 0.3.0
 ```
 
 Token times are estimated as in MeetEval's default. Segments with [per-word timings](formats.md#per-word-timings) use those instead.
@@ -137,9 +137,9 @@ cpcer          31.15%      19  61    2    9    8
 orccer          8.20%       5  61    2    2    1
 greedy-orccer   8.20%       5  61    2    2    1
 
-cpcer          cpCER | tok=char | norm=none | tmolus 0.2.0
-orccer         orcCER | tok=char | norm=none | tmolus 0.2.0
-greedy-orccer  greedy-orcCER | tok=char | norm=none | tmolus 0.2.0
+cpcer          cpCER | tok=char | norm=none | tmolus 0.3.0
+orccer         orcCER | tok=char | norm=none | tmolus 0.3.0
+greedy-orccer  greedy-orcCER | tok=char | norm=none | tmolus 0.3.0
 ```
 
 | Metric | Assignment | Cost |
@@ -165,7 +165,7 @@ $ tmolus score examples/ref.seglst.json examples/hyp.seglst.json --metrics cpcer
 metric    rate               ci  errors   n  sub  del  ins
 cpcer   31.15%  [9.38%, 55.17%]      19  61    2    9    8
 
-cpcer  cpCER | tok=char | norm=none | tmolus 0.2.0
+cpcer  cpCER | tok=char | norm=none | tmolus 0.3.0
 ci: percentile bootstrap over sessions, confidence=0.95, resamples=1000, seed=12345
 ```
 
@@ -176,7 +176,7 @@ $ tmolus compare examples/ref.seglst.json examples/hyp.seglst.json examples/ref.
 metric   hyp A  hyp B     B - A           ci (B - A)
 cpcer   31.15%  0.00%  -31.15pt  [-55.17pt, -9.38pt]
 
-cpcer  cpCER | tok=char | norm=none | tmolus 0.2.0
+cpcer  cpCER | tok=char | norm=none | tmolus 0.3.0
 ci: paired percentile bootstrap over sessions, confidence=0.95, resamples=1000, seed=12345
 ```
 
