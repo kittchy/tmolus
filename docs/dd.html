@@ -657,7 +657,7 @@ def cer(ref, hyp, *, normalizer="none", cer_space="ignore") -&gt; Score</code></
     <li><code>segments</code> は session の segment を入力の順に並べたものです。<code>extra</code> は入力の未知の key をそのまま持ちます。</li>
     <li><code>confusions</code> は置換の組と回数で、多い順に並べます。同じ行で続く置換は 1 つの組にまとめます（例: 文字の指標の <code>共→強</code>、<code>有→要</code> は <code>共有→強要</code>）。</li>
     <li><code>der</code> は timeline に重ねる DER です。すべての session のすべての segment に話者と時刻があるときだけ求め、無ければ上の階層も session ごとも <code>null</code> にします。設定は <code>score</code> の DER と同じ引数で渡し、値も同じになります。</li>
-    <li><code>der.score</code> と <code>der.total</code> は score の JSON の DER と同じ形です。<code>assignment</code>、<code>unmatched_ref</code>、<code>unmatched_hyp</code> は DER の話者の対応で、text の指標の対応とは別に求めます。</li>
+    <li><code>der.score</code> と <code>der.total</code> は score の JSON の DER と同じ形です。<code>assignment</code>、<code>unmatched_ref</code>、<code>unmatched_hyp</code> は DER の話者の対応で、text の指標の対応とは別に求めます。重なりの無い組は対応に入れず、対応なしに入れます。UEM に無い session などの DER の警告は <code>warnings</code> に足し、CLI は標準 error にも出します。</li>
     <li><code>regions</code> は誤りが起きた時間の区間です。時刻の各点で ref の発話の数を R、hyp を H、対応した話者の組ごとの min(ref の発話の数, hyp の発話の数) の合計を C とし、<code>miss</code> は R − H、<code>false_alarm</code> は H − R、<code>confusion</code> は min(R, H) − C が正の時間です。<code>count</code> はその値です。<code>excluded</code> は発話があるのに collar・重なり・UEM で採点から外した時間で、<code>count</code> は 1 です。種類と <code>count</code> が同じで隣り合う区間はつなぎます。種類ごとの「長さ × <code>count</code>」の合計は <code>score</code> の時間に等しくなります。</li>
     <li>JSON の中の <code>&lt;</code> は <code>\u003c</code> にし、発話の文字列で script 要素が閉じないようにします。</li>
   </ul>

@@ -38,14 +38,14 @@ enum LanguageArg {
 /// file を読んで alignment を求め、HTML に書き出す。警告は標準 error にも出す。
 pub fn run(args: &ReportArgs) -> Result<(), Box<dyn std::error::Error>> {
     let report = load_and_align(&args.input, None)?;
-    for w in &report.warnings {
-        eprintln!("tmolus: warning: {}", warning_message(w, true));
-    }
     let language = match args.language {
         LanguageArg::En => Language::En,
         LanguageArg::Ja => Language::Ja,
     };
     let der = args.der.build()?;
+    for w in &html::warnings(&report, Some(&der)) {
+        eprintln!("tmolus: warning: {}", warning_message(w, true));
+    }
     let options = Options {
         title: args.title.as_deref(),
         language,

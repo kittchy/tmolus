@@ -8,12 +8,15 @@ use crate::timeline::{self, Exclusion, Region};
 use crate::uem::Uem;
 use crate::{Error, Result};
 
+/// 対応した（ref の話者, hyp の話者, 正しく検出された時間）。
+type MatchedPair = (String, String, Time);
+
 /// [`Der::timeline`] の結果。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DerTimeline {
     /// session の DER
     pub score: DerScore,
-    /// 話者の対応。重なった時間の合計が最大になる 1 対 1 の対応
+    /// 話者の対応。重なった時間の合計が最大になる 1 対 1 の対応。重なりの無い組は除き、対応なしに入れる
     pub assignment: Assignment,
     /// miss・false alarm・confusion と、採点から外した時間の区間（[`timeline::error_regions`]）
     pub regions: Vec<Region>,
@@ -111,7 +114,13 @@ impl Der {
     /// 話者か時刻の無い segment があれば [`Error::MissingKey`]、終わりが始まりより前の発話があれば
     /// [`Error::Format`] を返す。
     pub fn timeline(&self, ctx: &SessionContext<'_>) -> Result<DerTimeline> {
-        let (score, pairs) = self.evaluate(ctx)?;
+        let (score, matched) = self.evaluate(ctx)?;
+        // 重なりの無い組は対応として見せない
+        let pairs: Vec<(String, String)> = matched
+            .into_iter()
+            .filter(|(_, _, t)| t.as_micros() > 0)
+            .map(|(r, h, _)| (r, h))
+            .collect();
         let reference = spans(ctx.reference, self.name())?;
         let hypothesis = spans(ctx.hypothesis, self.name())?;
         let pair_names: Vec<(&str, &str)> = pairs
@@ -152,8 +161,8 @@ impl Der {
         }
     }
 
-    /// DER と、話者の対応（ref の話者, hyp の話者）の組を求める。
-    fn evaluate(&self, ctx: &SessionContext<'_>) -> Result<(DerScore, Vec<(String, String)>)> {
+    /// DER と、話者の対応（ref の話者, hyp の話者, 正しく検出された時間）の組を求める。
+    fn evaluate(&self, ctx: &SessionContext<'_>) -> Result<(DerScore, Vec<MatchedPair>)> {
         let reference = spans(ctx.reference, self.name())?;
         let hypothesis = spans(ctx.hypothesis, self.name())?;
         let o = timeline::class_overlap(&reference, &hypothesis, self.exclusion(ctx))?;
@@ -181,7 +190,7 @@ impl Der {
             matched = matched.saturating_add(t.as_micros());
             let names = o.reference.get(r).zip(o.hypothesis.get(h));
             let (rn, hn) = names.ok_or_else(out_of_range)?;
-            pairs.push((rn.clone(), hn.clone()));
+            pairs.push((rn.clone(), hn.clone(), *t));
         }
         // 各時点の confusion は min(R, H) − C。C の積分は対応した組の common の合計に等しい
         let confusion = o.paired.as_micros().saturating_sub(matched);
@@ -350,6 +359,21 @@ mod tests {
             sum(timeline::RegionKind::Confusion),
             t.score.confusion.as_micros()
         );
+    }
+
+    #[test]
+    fn timeline_hides_pairs_without_overlap() {
+        let r = vec![seg("A", 0.0, 1.0), seg("B", 5.0, 6.0)];
+        let h = vec![seg("X", 0.0, 1.0), seg("Y", 2.0, 3.0)];
+        let ctx = SessionContext {
+            session_id: "s",
+            reference: &r,
+            hypothesis: &h,
+        };
+        let t = Der::default().timeline(&ctx).unwrap();
+        assert_eq!(t.assignment.pairs, [("A".to_owned(), "X".to_owned())]);
+        assert_eq!(t.assignment.unmatched_ref, ["B"]);
+        assert_eq!(t.assignment.unmatched_hyp, ["Y"]);
     }
 
     #[test]

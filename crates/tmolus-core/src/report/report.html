@@ -459,6 +459,16 @@ button.play:disabled { opacity: .3; cursor: default; }
   let shownPxPerSec = 1;
   const timelineBox = document.getElementById("timeline");
 
+  /** 文字列を code point の順に比べる。core（Rust の文字列の順）と同じ順にするため */
+  function byCodePoint(a, b) {
+    const x = [...a], y = [...b];
+    for (let i = 0; i < Math.min(x.length, y.length); i++) {
+      const d = x[i].codePointAt(0) - y[i].codePointAt(0);
+      if (d !== 0) return d;
+    }
+    return x.length - y.length;
+  }
+
   /** 時刻を m:ss か h:mm:ss で書く */
   function clock(t) {
     const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = Math.floor(t % 60);
@@ -530,7 +540,8 @@ button.play:disabled { opacity: .3; cursor: default; }
     const scroll = el("div", { class: "tl-scroll" });
     timelineBox.replaceChildren(el("div", { class: "tl-labels" }), scroll);
     const fit = Math.max(1, timelineBox.clientWidth - 152) / duration;
-    const px = pxPerSec === null ? fit : pxPerSec;
+    // 幅に合わせた値より小さくせず、track が大きくなりすぎないよう 1 秒 1000px で止める
+    const px = pxPerSec === null ? fit : Math.min(Math.max(pxPerSec, fit), Math.max(fit, 1000));
     shownPxPerSec = px;
     const x = (t) => (t * px).toFixed(1) + "px";
     const w = (a, b) => Math.max(2, (b - a) * px).toFixed(1) + "px";
@@ -562,7 +573,7 @@ button.play:disabled { opacity: .3; cursor: default; }
     }
 
     // 話者の行。ref の話者の下に、DER で対応した hyp の話者を置く
-    const speakers = (side) => [...new Set(s.segments[side].map((seg) => seg.speaker))].sort();
+    const speakers = (side) => [...new Set(s.segments[side].map((seg) => seg.speaker))].sort(byCodePoint);
     const lanes = [];
     const hypLeft = new Set(speakers("hyp"));
     for (const r of speakers("ref")) {
@@ -596,6 +607,12 @@ button.play:disabled { opacity: .3; cursor: default; }
     pxPerSec = factor === null ? null : shownPxPerSec * factor;
     renderTimeline();
   }
+  let resizeTimer = null;
+  window.addEventListener("resize", () => {
+    if (pxPerSec !== null) return;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(renderTimeline, 150);
+  });
   document.getElementById("zoom-in").addEventListener("click", () => zoom(2));
   document.getElementById("zoom-out").addEventListener("click", () => zoom(0.5));
   document.getElementById("zoom-fit").addEventListener("click", () => zoom(null));

@@ -119,3 +119,19 @@ fn negative_der_collar_is_an_argument_error() {
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     assert!(!out.exists());
 }
+
+#[test]
+fn der_uem_warnings_go_to_stderr() {
+    let dir = std::env::temp_dir().join(format!("tmolus-report-uem-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let uem = dir.join("only-001.uem");
+    fs::write(&uem, "mtg-001 1 0.0 100.0\n").unwrap();
+    let out = dir.join("report.html");
+    let output = report(&out, &["--metric", "cpcer", "--uem", uem.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("mtg-002"), "{stderr}");
+    let data = embedded(&fs::read_to_string(&out).unwrap());
+    assert_eq!(data["warnings"].as_array().unwrap().len(), 1);
+    fs::remove_dir_all(&dir).unwrap();
+}

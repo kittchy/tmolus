@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use super::{AlignReport, alignment_json, assignment_json, counts_json, der_json};
 use crate::align::{AlignedOp, SessionAlignment};
-use crate::io::validate::Side;
+use crate::io::validate::{Side, Warning};
 use crate::metric::{Der, DerScore, DerTimeline, Metric, SessionContext};
 use crate::model::{Counts, Segment};
 use crate::timeline::RegionKind;
@@ -113,14 +113,7 @@ pub fn data(report: &AlignReport, options: Options<'_>) -> Result<Map<String, Va
     for a in &report.sessions {
         total += a.counts;
     }
-    // 話者と時刻がすべての segment にあるときだけ DER を求める
-    let der = der.filter(|_| {
-        report.sessions.iter().all(|a| {
-            a.reference.iter().chain(&a.hypothesis).all(|seg| {
-                seg.speaker.is_some() && seg.start_time.is_some() && seg.end_time.is_some()
-            })
-        })
-    });
+    let der = timeline_der(report, der);
     let timelines: Vec<Option<DerTimeline>> = report
         .sessions
         .iter()
@@ -151,19 +144,9 @@ pub fn data(report: &AlignReport, options: Options<'_>) -> Result<Map<String, Va
             Value::Object(map)
         })
         .collect();
-    let mut warnings = report.warnings.clone();
+    let warnings = warnings(report, der);
     let der_summary = match der {
         Some(d) => {
-            let ids: Vec<&str> = report
-                .sessions
-                .iter()
-                .map(|a| a.session_id.as_str())
-                .collect();
-            for w in d.session_warnings(&ids) {
-                if !warnings.contains(&w) {
-                    warnings.push(w);
-                }
-            }
             let mut total = DerScore::default();
             for t in timelines.iter().flatten() {
                 total += t.score;
@@ -194,6 +177,36 @@ pub fn data(report: &AlignReport, options: Options<'_>) -> Result<Map<String, Va
     map.insert("der".into(), der_summary);
     map.insert("warnings".into(), warnings.into());
     Ok(map)
+}
+
+/// timeline に使う DER。話者と時刻がすべての segment にあるときだけ `der` を返す。
+fn timeline_der<'a>(report: &AlignReport, der: Option<&'a Der>) -> Option<&'a Der> {
+    der.filter(|_| {
+        report.sessions.iter().all(|a| {
+            a.reference.iter().chain(&a.hypothesis).all(|seg| {
+                seg.speaker.is_some() && seg.start_time.is_some() && seg.end_time.is_some()
+            })
+        })
+    })
+}
+
+/// HTML に出す警告。alignment の警告に、timeline の DER の警告（UEM に無い session など）を足す。
+/// CLI が標準 error に出す警告と HTML の警告をそろえるために公開する。
+pub fn warnings(report: &AlignReport, der: Option<&Der>) -> Vec<Warning> {
+    let mut warnings = report.warnings.clone();
+    if let Some(d) = timeline_der(report, der) {
+        let ids: Vec<&str> = report
+            .sessions
+            .iter()
+            .map(|a| a.session_id.as_str())
+            .collect();
+        for w in d.session_warnings(&ids) {
+            if !warnings.contains(&w) {
+                warnings.push(w);
+            }
+        }
+    }
+    warnings
 }
 
 /// 1 session の DER の JSON。`score`（[`der_json`] の形）、話者の対応（[`assignment_json`] の形）、
