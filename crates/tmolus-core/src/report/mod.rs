@@ -13,7 +13,7 @@ use crate::assign::Assignment;
 use crate::bootstrap::{Bootstrap, ConfidenceInterval};
 use crate::io::validate::{self, Side, Warning};
 use crate::metric::{DerScore, Metric, SessionContext, SessionScore};
-use crate::model::{Counts, Segment, Time};
+use crate::model::{Counts, Segment};
 use crate::{Error, Result};
 
 /// 全 session を合算した結果。件数を足してから率を求める。
@@ -602,12 +602,7 @@ fn total<'a>(scores: impl Iterator<Item = &'a SessionScore>) -> Total {
             SessionScore::Text(t) => counts += t.counts,
             SessionScore::Der(d) => {
                 is_der = true;
-                der = DerScore {
-                    miss: add(der.miss, d.miss),
-                    false_alarm: add(der.false_alarm, d.false_alarm),
-                    confusion: add(der.confusion, d.confusion),
-                    total: add(der.total, d.total),
-                };
+                der += *d;
             }
         }
     }
@@ -618,14 +613,11 @@ fn total<'a>(scores: impl Iterator<Item = &'a SessionScore>) -> Total {
     }
 }
 
-fn add(a: Time, b: Time) -> Time {
-    Time::from_micros(a.as_micros().saturating_add(b.as_micros()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::metric::{CpErrorRate, ErrorRate};
+    use crate::model::Time;
     use crate::text::{CerSpace, Normalizer};
 
     fn seg(session: &str, words: &str) -> Segment {

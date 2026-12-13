@@ -5,9 +5,10 @@ use std::path::PathBuf;
 
 use clap::ValueEnum;
 use tmolus::bootstrap::{Bootstrap, DEFAULT_CONFIDENCE, DEFAULT_RESAMPLES, DEFAULT_SEED};
-use tmolus::report::html::{self, Language};
+use tmolus::report::html::{self, Language, Options};
 
 use crate::align::{AlignInput, load_and_align};
+use crate::score::DerOptions;
 use crate::warning_message;
 
 #[derive(Debug, clap::Args)]
@@ -25,6 +26,10 @@ pub struct ReportArgs {
     /// 画面の文言の言語
     #[arg(long, value_enum, default_value = "en")]
     language: LanguageArg,
+    /// timeline に重ねる DER の設定。話者と時刻がすべての発話にあるときだけ timeline を出す。
+    /// hyp B を渡したときは timeline を出さない
+    #[command(flatten)]
+    der: DerOptions,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -48,10 +53,16 @@ pub fn run(args: &ReportArgs) -> Result<(), Box<dyn std::error::Error>> {
     let a = load_and_align(&args.input, None)?;
     let page = match &args.hyp_b {
         None => {
-            for w in &a.warnings {
+            let der = args.der.build()?;
+            for w in &html::warnings(&a, Some(&der)) {
                 eprintln!("tmolus: warning: {}", warning_message(w, true));
             }
-            html::render(&a, title, language)
+            let options = Options {
+                title,
+                language,
+                der: Some(&der),
+            };
+            html::render(&a, options)?
         }
         Some(hyp_b) => {
             let mut input = args.input.clone();

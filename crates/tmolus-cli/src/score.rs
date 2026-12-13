@@ -68,6 +68,13 @@ pub(crate) struct MetricOptions {
     /// tcp 系で hyp の token の時刻を前後に広げる秒数。tcp 系を選んだときは必須。DER には効かない（DER は --der-collar-width）
     #[arg(long)]
     collar: Option<f64>,
+    #[command(flatten)]
+    der: DerOptions,
+}
+
+/// DER の設定の引数。`score`・`compare` と `report` で共有する。
+#[derive(Debug, clap::Args)]
+pub(crate) struct DerOptions {
     /// DER の collar の全幅（秒）。ref の発話の境界の前後に半分ずつを採点から外す
     #[arg(long, default_value_t = 0.0)]
     der_collar_width: f64,
@@ -76,7 +83,29 @@ pub(crate) struct MetricOptions {
     der_overlap: DerOverlapArg,
     /// DER の評価区間（UEM）の file。無ければ、session ごとに ref と hyp の発話がある範囲の全体を採点する
     #[arg(long, value_name = "FILE")]
-    uem: Option<PathBuf>,
+    pub(crate) uem: Option<PathBuf>,
+}
+
+impl DerOptions {
+    /// DER を作る。collar の幅が不正なら、引数の誤りとして 2 で終了する。UEM の file が読めなければ error を返す。
+    pub(crate) fn build(&self) -> Result<Der, Box<dyn std::error::Error>> {
+        let overlap = match self.der_overlap {
+            DerOverlapArg::Include => DerOverlap::Include,
+            DerOverlapArg::Exclude => DerOverlap::Exclude,
+        };
+        let der = Der::new(self.der_collar_width, overlap).unwrap_or_else(|e| {
+            Cli::command()
+                .error(
+                    ErrorKind::ValueValidation,
+                    format!("--der-collar-width: {e}"),
+                )
+                .exit()
+        });
+        Ok(match &self.uem {
+            Some(path) => der.with_uem(Uem::read(path)?),
+            None => der,
+        })
+    }
 }
 
 /// `--metrics` で選べる指標。core に実装があるものだけを並べる。
@@ -226,7 +255,7 @@ impl MetricOptions {
     pub(crate) fn build(&self) -> Result<Vec<Box<dyn Metric>>, Box<dyn std::error::Error>> {
         let args = self;
         let normalizer = parse_normalizer(&args.normalizer);
-        if args.uem.is_some() && !args.metrics.contains(&MetricArg::Der) {
+        if args.der.uem.is_some() && !args.metrics.contains(&MetricArg::Der) {
             Cli::command()
                 .error(
                     ErrorKind::ArgumentConflict,
@@ -234,15 +263,9 @@ impl MetricOptions {
                 )
                 .exit()
         }
-        let uem = args.uem.as_ref().map(Uem::read).transpose()?;
-
         let cer_space = match args.cer_space {
             CerSpaceArg::Ignore => CerSpace::Ignore,
             CerSpaceArg::Count => CerSpace::Count,
-        };
-        let der_overlap = match args.der_overlap {
-            DerOverlapArg::Include => DerOverlap::Include,
-            DerOverlapArg::Exclude => DerOverlap::Exclude,
         };
         let mut selected: Vec<MetricArg> = Vec::new();
         for m in &args.metrics {
@@ -250,6 +273,12 @@ impl MetricOptions {
                 selected.push(*m);
             }
         }
+        // DER の引数は、DER を選んだときだけ検証する
+        let der = if selected.contains(&MetricArg::Der) {
+            Some(args.der.build()?)
+        } else {
+            None
+        };
         let metrics: Vec<Box<dyn Metric>> = selected
             .iter()
             .map(|m| -> Box<dyn Metric> {
@@ -260,22 +289,7 @@ impl MetricOptions {
                     MetricArg::Cpcer => Box::new(CpErrorRate::cpcer(normalizer, cer_space)),
                     MetricArg::Tcpwer => tcp_metric(true, normalizer, cer_space, args.collar),
                     MetricArg::Tcpcer => tcp_metric(false, normalizer, cer_space, args.collar),
-                    // DER の引数は、DER を選んだときだけ検証する
-                    MetricArg::Der => {
-                        let der =
-                            Der::new(args.der_collar_width, der_overlap).unwrap_or_else(|e| {
-                                Cli::command()
-                                    .error(
-                                        ErrorKind::ValueValidation,
-                                        format!("--der-collar-width: {e}"),
-                                    )
-                                    .exit()
-                            });
-                        Box::new(match &uem {
-                            Some(u) => der.with_uem(u.clone()),
-                            None => der,
-                        })
-                    }
+                    MetricArg::Der => Box::new(der.clone().unwrap_or_default()),
                 }
             })
             .collect();
