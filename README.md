@@ -41,9 +41,12 @@ tmolus は、これを 1 つの package にまとめます。
 | --- | --- |
 | Python | `uv add tmolus`（または `pip install tmolus`） |
 | CLI | `cargo install tmolus-cli`（binary 名は `tmolus`） |
+| CLI（cargo なし） | [GitHub Releases](https://github.com/kittchy/tmolus/releases) から platform の file を落として展開する |
 | Rust の library | `cargo add tmolus` |
 
 Python の wheel には CLI は入っていません。
+
+GitHub Releases の binary は Linux（x86_64、aarch64。musl で静的 link）、macOS（arm64、x86_64）、Windows（x86_64）向けです。0.1.0 より後の版から置いています。
 
 crate 名と directory 名は違います。計算の crate `tmolus` は `crates/tmolus-core` に、CLI の crate `tmolus-cli` は `crates/tmolus-cli` にあります。
 
