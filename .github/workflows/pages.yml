@@ -37,7 +37,16 @@ jobs:
           fi
       - run: uv run tools/report_samples.py html --out _site/reports --audio data/ami/ES2004a/ES2004a.Mix-Headset.wav
       # サイトの入口ができるまでは、/ から /reports/ へ移す
-      - run: printf '<!DOCTYPE html><meta http-equiv="refresh" content="0; url=reports/">\n' > _site/index.html
+      - run: |
+          cat > _site/index.html <<'EOF'
+          <!DOCTYPE html>
+          <html lang="en">
+          <meta charset="utf-8">
+          <title>tmolus</title>
+          <meta http-equiv="refresh" content="0; url=reports/">
+          <p><a href="reports/">tmolus report samples</a></p>
+          </html>
+          EOF
       - uses: actions/upload-pages-artifact@v5
 
   deploy:
