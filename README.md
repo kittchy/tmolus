@@ -93,6 +93,21 @@ cer    CER | tok=char | norm=none | tmolus 0.2.0
 cpcer  cpCER | tok=char | norm=none | tmolus 0.2.0
 ```
 
+## HTML report
+
+`tmolus report` writes the scores, the errors and a per-speaker timeline into one HTML file. Below is the report for the AMI meeting ES2004a transcribed by VibeVoice-ASR.
+
+```console
+$ tmolus report tests/parity/ami/ES2004a/ref.seglst.json tests/parity/ami/ES2004a/vibevoice.seglst.json \
+    --metric cpwer --normalizer lower,punct --uem tests/parity/ami/ES2004a/ref.uem -o report.html
+```
+
+![Scores and frequent substitutions in the report](docs/assets/report/summary-en.png)
+
+![Timeline with DER bands and the alignment in the report](docs/assets/report/timeline-en.png)
+
+In the [sample reports](https://kittchy.github.io/tmolus/reports/), you can follow the alignment and play the meeting audio.
+
 ## Speed
 
 On the same input, cpWER and tcpWER were compared with MeetEval 0.4.3, and DER with pyannote.metrics 4.3.0. How they were measured is in [Differences from other tools](docs/en/comparison.md#speed).

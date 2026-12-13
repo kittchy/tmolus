@@ -1,0 +1,64 @@
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build report samples
+    # private の repo では Pages が使えないので、public になるまで走らせない
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: astral-sh/setup-uv@v7
+      - run: cargo build --release --locked -p tmolus-cli
+      - uses: actions/cache@v6
+        with:
+          path: data/ami/ES2004a/ES2004a.Mix-Headset.wav
+          key: ami-ES2004a-Mix-Headset
+      - name: Fetch AMI ES2004a audio
+        run: |
+          wav=data/ami/ES2004a/ES2004a.Mix-Headset.wav
+          if [ ! -f "$wav" ]; then
+            mkdir -p "$(dirname "$wav")"
+            curl -fsSL -o "$wav" https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/ES2004a/audio/ES2004a.Mix-Headset.wav
+          fi
+      - run: uv run tools/report_samples.py html --out _site/reports --audio data/ami/ES2004a/ES2004a.Mix-Headset.wav
+      # サイトの入口ができるまでは、/ から /reports/ へ移す
+      - run: |
+          cat > _site/index.html <<'EOF'
+          <!DOCTYPE html>
+          <html lang="en">
+          <meta charset="utf-8">
+          <title>tmolus</title>
+          <meta http-equiv="refresh" content="0; url=reports/">
+          <p><a href="reports/">tmolus report samples</a></p>
+          </html>
+          EOF
+      - uses: actions/upload-pages-artifact@v5
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
