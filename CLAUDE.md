@@ -27,7 +27,7 @@
 
 ## 守ること
 
-- 利用者向けの文書は英語と日本語の 2 つある（`README.md` と `README.ja.md`、`docs/en/` と `docs/ja/`）。片方を変えたら同じ PR でもう片方も直す
+- 文書の規約は [.claude/rules/docs.md](.claude/rules/docs.md)。利用者向けの文書は英語と日本語の 2 つあり、片方を変えたら同じ PR でもう片方も直す
 - Rust の規約は [.claude/rules/rust.md](.claude/rules/rust.md)。panic しない、CLI と Python で同じ処理は core に置く、などが入っている
 - 突き合わせの data（`tests/parity/`）は `tools/gen_parity.py` で作る。相手ツールの版は script 先頭の PEP 723 inline metadata で固定する。この script は CI では回さない
 - `tools/` の script の依存は tmolus 本体の依存に入れない
