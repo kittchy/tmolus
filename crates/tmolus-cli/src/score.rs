@@ -175,7 +175,7 @@ pub fn run(args: &ScoreArgs) -> Result<(), Box<dyn std::error::Error>> {
     let bootstrap = Bootstrap::from_options(args.bootstrap, args.confidence, args.seed)
         .unwrap_or_else(|e| {
             Cli::command()
-                .error(ErrorKind::ArgumentConflict, format!("--bootstrap: {e}"))
+                .error(ErrorKind::ArgumentConflict, e.to_string())
                 .exit()
         });
     let metrics = args.metric.build()?;

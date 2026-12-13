@@ -54,7 +54,7 @@ pub fn run(args: &CompareArgs) -> Result<(), Box<dyn std::error::Error>> {
     )
     .unwrap_or_else(|e| {
         Cli::command()
-            .error(ErrorKind::ValueValidation, format!("--bootstrap: {e}"))
+            .error(ErrorKind::ValueValidation, e.to_string())
             .exit()
     });
     let metrics = args.metric.build()?;
