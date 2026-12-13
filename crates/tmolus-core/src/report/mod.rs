@@ -257,6 +257,17 @@ pub struct AlignReport {
     pub warnings: Vec<Warning>,
 }
 
+impl AlignReport {
+    /// token をつないで表示するときの区切り。単語の指標（wer、cpwer、tcpwer）は空白、文字の指標は空。
+    pub fn token_separator(&self) -> &'static str {
+        if self.metric.ends_with("wer") {
+            " "
+        } else {
+            ""
+        }
+    }
+}
+
 /// ref と hyp の alignment を、session ごとに元の segment の位置に戻して返す。
 ///
 /// 検証と session の扱いは [`evaluate`] と同じ。`session` を渡すと、その session だけを返し、

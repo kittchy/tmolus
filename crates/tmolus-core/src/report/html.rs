@@ -84,11 +84,7 @@ pub fn render(report: &AlignReport, title: Option<&str>, language: Language) -> 
 /// - `confusions`: 置換の組（続く置換はまとめる）と回数。多い順
 /// - `warnings`: 警告の文言
 pub fn data(report: &AlignReport, title: Option<&str>, language: Language) -> Map<String, Value> {
-    let separator = if report.metric.ends_with("wer") {
-        " "
-    } else {
-        ""
-    };
+    let separator = report.token_separator();
     let mut total = Counts::default();
     for a in &report.sessions {
         total += a.counts;
