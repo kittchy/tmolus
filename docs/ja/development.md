@@ -21,7 +21,7 @@ tmolus/
 ├── tests/python/      # Python の test
 ├── tests/parity/      # 他のツールとの突き合わせの data
 ├── examples/          # README の例の入力
-└── docs/              # PRD と DD
+└── docs/              # 利用者向けの文書（en/、ja/）、PRD と DD
 ```
 
 1 session の処理は次の順に流れます。
@@ -31,10 +31,11 @@ flowchart LR
     io[読み込みと検証] --> text[正規化と tokenize] --> assign[話者の対応] --> align[alignment] --> report[集計と signature]
 ```
 
-設計の詳細は [PRD](prd.html) と [DD](dd.html) にあります。
+設計の詳細は [PRD](../prd.html) と [DD](../dd.html) にあります。
 
+## コマンド
 
-Rust（stable）と [uv](https://docs.astral.sh/uv/) を使います。Rust の規約は [.claude/rules/rust.md](../.claude/rules/rust.md) にあります。
+Rust（stable）と [uv](https://docs.astral.sh/uv/) を使います。Rust の規約は [.claude/rules/rust.md](../../.claude/rules/rust.md) にあります。
 
 ```console
 $ cargo fmt --all --check
@@ -48,10 +49,14 @@ $ uv run --no-sync ruff check
 $ uv run --no-sync ruff format --check
 ```
 
+## 文書
+
+利用者向けの文書は英語（`docs/en/`）と日本語（`docs/ja/`）の両方があります。`README.md` と `README.ja.md` も同じです。片方の言語を変えたら、同じ PR でもう片方も直してください。
+
 ## リリース
 
 `Cargo.toml` の `[workspace.package]` の version と、workspace 依存 `tmolus` の version を上げる PR を main に merge します。
-[Release workflow](../.github/workflows/release.yml) が build と install の確認をしてから `v<version>` の tag を作り、PyPI と crates.io に公開します。tag を手で打つ必要はありません。
+[Release workflow](../../.github/workflows/release.yml) が build と install の確認をしてから `v<version>` の tag を作り、PyPI と crates.io に公開します。tag を手で打つ必要はありません。
 build か install の確認で失敗したときは tag を作らないので、修正を main に入れたあと、main で Release workflow を手動実行（workflow_dispatch）すると同じ版で公開をやり直せます。
 tag を作った後の公開で失敗したときは、その run の失敗した job を再実行します（公開済みの file と crate は飛ばします）。
 tag が誤った commit を指しているときは、tag を消してから main で Release workflow を手動実行（workflow_dispatch）します。tag の ruleset が削除を禁止しているので、tag を消せるのは repo の admin だけです。

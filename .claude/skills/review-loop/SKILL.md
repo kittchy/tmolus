@@ -28,7 +28,7 @@ description: 自分の PR に Claude PR Review（GitHub Actions）の指摘が�
    - `gh api repos/{owner}/{repo}/pulls/<PR>/comments` から、`user.login` が `claude[bot]` で、`commit_id` が今回の SHA の行コメントを取る
    - 全体コメントに書かれた指摘も拾う
 4. **直す**
-   - 指摘ごとに直す。直したら、lint・format・test を実行する（コマンドは docs/development.md を見る）
+   - 指摘ごとに直す。直したら、lint・format・test を実行する（コマンドは docs/ja/development.md を見る）
    - 次のどれかに当たる指摘は直さない。その周の終わりに止めて、ユーザーに相談する
      - 設計書（`docs/prd.html`, `docs/dd.html`）と食い違う
      - 好みが分かれる、または設計の変更が要る
