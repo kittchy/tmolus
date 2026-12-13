@@ -1,0 +1,506 @@
+{
+  "tool": "meeteval",
+  "version": "0.4.3",
+  "cases": [
+    {
+      "id": "meeteval_example/collar=0",
+      "sessions": [
+        {
+          "session_id": "recordingA",
+          "n": 62,
+          "errors": 47,
+          "substitutions": 3,
+          "deletions": 22,
+          "insertions": 22,
+          "assignment": [
+            [
+              "Alice",
+              "Alice"
+            ],
+            [
+              "Bob",
+              "Bob"
+            ]
+          ],
+          "unmatched_ref": [],
+          "unmatched_hyp": []
+        },
+        {
+          "session_id": "recordingB",
+          "n": 30,
+          "errors": 41,
+          "substitutions": 12,
+          "deletions": 18,
+          "insertions": 11,
+          "assignment": [
+            [
+              "Alice",
+              "Bob"
+            ]
+          ],
+          "unmatched_ref": [],
+          "unmatched_hyp": [
+            "Alice"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "meeteval_example/collar=0.5",
+      "sessions": [
+        {
+          "session_id": "recordingA",
+          "n": 62,
+          "errors": 17,
+          "substitutions": 1,
+          "deletions": 8,
+          "insertions": 8,
+          "assignment": [
+            [
+              "Alice",
+              "Alice"
+            ],
+            [
+              "Bob",
+              "Bob"
+            ]
+          ],
+          "unmatched_ref": [],
+          "unmatched_hyp": []
+        },
+        {
+          "session_id": "recordingB",
+          "n": 30,
+          "errors": 23,
+          "substitutions": 0,
+          "deletions": 15,
+          "insertions": 8,
+          "assignment": [
+            [
+              "Alice",
+              "Bob"
+            ]
+          ],
+          "unmatched_ref": [],
+          "unmatched_hyp": [
+            "Alice"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "meeteval_example/collar=1",
+      "sessions": [
+        {
+          "session_id": "recordingA",
+          "n": 62,
+          "errors": 2,
+          "substitutions": 2,
+          "deletions": 0,
+          "insertions": 0,
+          "assignment": [
+            [
+              "Alice",
+              "Alice"
+            ],
+            [
+              "Bob",
+              "Bob"
+            ]
+          ],
+          "unmatched_ref": [],
+          "unmatched_hyp": []
+        },
+        {
+          "session_id": "recordingB",
+          "n": 30,
+          "errors": 23,
+          "substitutions": 0,
+          "deletions": 15,
+          "insertions": 8,
+          "assignment": [
+            [
+              "Alice",
+              "Bob"
+            ]
+          ],
+          "unmatched_ref": [],
+          "unmatched_hyp": [
+            "Alice"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "meeteval_example/collar=5",
+      "sessions": [
+        {
+          "session_id": "recordingA",
+          "n": 62,
+          "errors": 2,
+          "substitutions": 2,
+          "deletions": 0,
+          "insertions": 0,
+          "assignment": [
+            [
+              "Alice",
+              "Alice"
+            ],
+            [
+              "Bob",
+              "Bob"
+            ]
+          ],
+          "unmatched_ref": [],
+          "unmatched_hyp": []
+        },
+        {
+          "session_id": "recordingB",
+          "n": 30,
+          "errors": 23,
+          "substitutions": 0,
+          "deletions": 15,
+          "insertions": 8,
+          "assignment": [
+            [
+              "Alice",
+              "Bob"
+            ]
+          ],
+          "unmatched_ref": [],
+          "unmatched_hyp": [
+            "Alice"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ami_ES2004a_vibevoice/collar=0",
+      "sessions": [
+        {
+          "session_id": "ES2004a",
+          "n": 2615,
+          "errors": 3071,
+          "substitutions": 1445,
+          "deletions": 969,
+          "insertions": 657,
+          "assignment": [
+            [
+              "FEE013",
+              "spk0"
+            ],
+            [
+              "FEE016",
+              "spk2"
+            ],
+            [
+              "MEE014",
+              "spk3"
+            ],
+            [
+              "MEO015",
+              "spk1"
+            ]
+          ],
+          "unmatched_ref": [],
+          "unmatched_hyp": []
+        }
+      ]
+    },
+    {
+      "id": "ami_ES2004a_vibevoice/collar=0.5",
+      "sessions": [
+        {
+          "session_id": "ES2004a",
+          "n": 2615,
+          "errors": 1853,
+          "substitutions": 1077,
+          "deletions": 544,
+          "insertions": 232,
+          "assignment": [
+            [
+              "FEE013",
+              "spk0"
+            ],
+            [
+              "FEE016",
+              "spk2"
+            ],
+            [
+              "MEE014",
+              "spk3"
+            ],
+            [
+              "MEO015",
+              "spk1"
+            ]
+          ],
+          "unmatched_ref": [],
+          "unmatched_hyp": []
+        }
+      ]
+    },
+    {
+      "id": "ami_ES2004a_vibevoice/collar=1",
+      "sessions": [
+        {
+          "session_id": "ES2004a",
+          "n": 2615,
+          "errors": 1277,
+          "substitutions": 731,
+          "deletions": 429,
+          "insertions": 117,
+          "assignment": [
+            [
+              "FEE013",
+              "spk0"
+            ],
+            [
+              "FEE016",
+              "spk2"
+            ],
+            [
+              "MEE014",
+              "spk3"
+            ],
+            [
+              "MEO015",
+              "spk1"
+            ]
+          ],
+          "unmatched_ref": [],
+          "unmatched_hyp": []
+        }
+      ]
+    },
+    {
+      "id": "ami_ES2004a_vibevoice/collar=5",
+      "sessions": [
+        {
+          "session_id": "ES2004a",
+          "n": 2615,
+          "errors": 960,
+          "substitutions": 572,
+          "deletions": 350,
+          "insertions": 38,
+          "assignment": [
+            [
+              "FEE013",
+              "spk0"
+            ],
+            [
+              "FEE016",
+              "spk2"
+            ],
+            [
+              "MEE014",
+              "spk3"
+            ],
+            [
+              "MEO015",
+              "spk1"
+            ]
+          ],
+          "unmatched_ref": [],
+          "unmatched_hyp": []
+        }
+      ]
+    },
+    {
+      "id": "word_random/collar=0",
+      "sessions": [
+        {
+          "session_id": "s1",
+          "n": 53,
+          "errors": 62,
+          "substitutions": 17,
+          "deletions": 22,
+          "insertions": 23,
+          "assignment": [
+            [
+              "A",
+              "spk2"
+            ],
+            [
+              "B",
+              "spk1"
+            ]
+          ],
+          "unmatched_ref": [],
+          "unmatched_hyp": []
+        },
+        {
+          "session_id": "s2",
+          "n": 66,
+          "errors": 76,
+          "substitutions": 17,
+          "deletions": 18,
+          "insertions": 41,
+          "assignment": [
+            [
+              "A",
+              "spk2"
+            ],
+            [
+              "B",
+              "spk1"
+            ],
+            [
+              "C",
+              "spk3"
+            ]
+          ],
+          "unmatched_ref": [],
+          "unmatched_hyp": []
+        }
+      ]
+    },
+    {
+      "id": "word_random/collar=0.5",
+      "sessions": [
+        {
+          "session_id": "s1",
+          "n": 53,
+          "errors": 34,
+          "substitutions": 11,
+          "deletions": 11,
+          "insertions": 12,
+          "assignment": [
+            [
+              "A",
+              "spk2"
+            ],
+            [
+              "B",
+              "spk1"
+            ]
+          ],
+          "unmatched_ref": [],
+          "unmatched_hyp": []
+        },
+        {
+          "session_id": "s2",
+          "n": 66,
+          "errors": 45,
+          "substitutions": 14,
+          "deletions": 4,
+          "insertions": 27,
+          "assignment": [
+            [
+              "A",
+              "spk2"
+            ],
+            [
+              "B",
+              "spk1"
+            ],
+            [
+              "C",
+              "spk3"
+            ]
+          ],
+          "unmatched_ref": [],
+          "unmatched_hyp": []
+        }
+      ]
+    },
+    {
+      "id": "word_random/collar=1",
+      "sessions": [
+        {
+          "session_id": "s1",
+          "n": 53,
+          "errors": 32,
+          "substitutions": 11,
+          "deletions": 10,
+          "insertions": 11,
+          "assignment": [
+            [
+              "A",
+              "spk2"
+            ],
+            [
+              "B",
+              "spk1"
+            ]
+          ],
+          "unmatched_ref": [],
+          "unmatched_hyp": []
+        },
+        {
+          "session_id": "s2",
+          "n": 66,
+          "errors": 40,
+          "substitutions": 15,
+          "deletions": 1,
+          "insertions": 24,
+          "assignment": [
+            [
+              "A",
+              "spk2"
+            ],
+            [
+              "B",
+              "spk1"
+            ],
+            [
+              "C",
+              "spk3"
+            ]
+          ],
+          "unmatched_ref": [],
+          "unmatched_hyp": []
+        }
+      ]
+    },
+    {
+      "id": "word_random/collar=5",
+      "sessions": [
+        {
+          "session_id": "s1",
+          "n": 53,
+          "errors": 30,
+          "substitutions": 13,
+          "deletions": 8,
+          "insertions": 9,
+          "assignment": [
+            [
+              "A",
+              "spk2"
+            ],
+            [
+              "B",
+              "spk1"
+            ]
+          ],
+          "unmatched_ref": [],
+          "unmatched_hyp": []
+        },
+        {
+          "session_id": "s2",
+          "n": 66,
+          "errors": 40,
+          "substitutions": 15,
+          "deletions": 1,
+          "insertions": 24,
+          "assignment": [
+            [
+              "A",
+              "spk2"
+            ],
+            [
+              "B",
+              "spk1"
+            ],
+            [
+              "C",
+              "spk3"
+            ]
+          ],
+          "unmatched_ref": [],
+          "unmatched_hyp": []
+        }
+      ]
+    }
+  ]
+}

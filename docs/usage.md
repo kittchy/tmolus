@@ -1,0 +1,85 @@
+# 使い方
+
+
+下の例は、repo の [`examples/`](../examples) にある 2 session の入力で動きます。
+`mtg-001` は、hyp が 3 つ目の発話（A の「資料は送ります」）を別の話者 `spk1` にしている例です。文字はほぼ合っているので CER は低く、話者の取り違えで cpCER が上がります。
+
+## Python
+
+```python
+import tmolus
+
+result = tmolus.evaluate(
+    "examples/ref.seglst.json",
+    "examples/hyp.seglst.json",
+    metrics=["cer", "cpcer"],
+)
+print(result["cpcer"].rate)  # 0.3114754098360656（全体の値）
+print(result["cpcer"].signature)  # cpCER | tok=char | norm=none | tmolus 0.1.0
+for s in result.sessions:  # session ごとの内訳
+    print(s["session_id"], s["cpcer"]["rate"], s["cpcer"]["assignment"])
+print(result.warnings)  # 採点は続けたが知らせたい事柄（str の list）
+
+tmolus.cer("きょうはいい天気", "きょうはいい天気だ")
+# Score(rate=0.125, errors=1, n=8, substitutions=0, deletions=0, insertions=1)
+```
+
+- `evaluate` の `metrics` に選べるのは `"wer"`、`"cer"`、`"cpwer"`、`"cpcer"` です。
+- 全体の値（`result["cpcer"]`）は、全 session の件数を足してから割った率です。
+- 話者の対応（ref の話者 → hyp の話者）は、`sessions` の cp 系の内訳にだけ載ります。`unmatched_ref`、`unmatched_hyp` は相手のいない話者です。
+- `result.to_dict()` は `{"metrics", "sessions", "warnings"}` の `dict` を、`result.to_json()` は同じ中身の JSON を返します。
+- ref の token 数が 0 のとき、`rate` は `None` です（件数は返します）。
+
+入力には、file の path のほかに、`tmolus.load()` で読んだ `Segments`、SegLST と同じ形の `list[dict]`、session の id と文字列の `dict` も渡せます。
+
+```python
+tmolus.evaluate({"s1": "a b c"}, {"s1": "a x c"}, metrics=["wer"])["wer"].rate  # 0.333…
+```
+
+誤りの位置は `align()` で取り出せます。
+
+```python
+alignments = tmolus.align("examples/ref.seglst.json", "examples/hyp.seglst.json", metric="cpcer")
+a = alignments[0]
+print(a.session_id, a.assignment)  # mtg-001 {'A': 'spk0', 'B': 'spk1'}
+print(next(op for op in a.ops if op["op"] != "match"))  # 最初の誤り
+# {'op': 'sub', 'ref': [0, 14], 'hyp': [0, 14], 'ref_token': 'っ', 'hyp_token': 'か'}
+```
+
+`ref` と `hyp` の組は、session の中での segment の番号（入力の順）と、その segment の中での token の番号です。形式の詳細は [DD 8 章](dd.html#align-json) にあります。
+
+## CLI
+
+```console
+$ tmolus score examples/ref.seglst.json examples/hyp.seglst.json --metrics cer,cpcer
+metric    rate  errors   n  sub  del  ins
+cer      8.20%       5  61    2    2    1
+cpcer   31.15%      19  61    2    9    8
+
+cer    CER | tok=char | norm=none | tmolus 0.1.0
+cpcer  cpCER | tok=char | norm=none | tmolus 0.1.0
+```
+
+`--per-session` で session ごとの行も出ます。`--format json` で JSON になります。
+
+```console
+$ tmolus align examples/ref.seglst.json examples/hyp.seglst.json --metric cpcer --only-errors
+mtg-001   cpCER 55.2%   (S 1 / D 8 / I 7 / N 29)
+ 0.0s A     来週の定例って何時からでした[っ→か][-け-]
+ 5.3s A     [-資料は送ります-]
+ 5.4s spk1  {+資料は送ります+}
+
+mtg-002   cpCER 9.4%   (S 1 / D 1 / I 1 / N 32)
+ 0.0s C  [t→T]hebudgetisready{+.+}
+ 2.6s D  great[-,-]sendittome
+
+cpCER | tok=char | norm=none | tmolus 0.1.0
+```
+
+`[a→b]` は置換、`[-a-]` は削除、`{+a+}` は挿入です。`--session` で 1 session だけ、`--format json` で JSON を出します。
+
+```console
+$ tmolus convert examples/ref.seglst.json ref.jsonl
+```
+
+`convert` は SegLST と JSONL を相互に変換します。読み込み時と同じ検証を通します。

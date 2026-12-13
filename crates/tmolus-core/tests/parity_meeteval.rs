@@ -1,7 +1,7 @@
-//! MeetEval 0.4.3 の出力と、cpWER の件数と話者の対応を突き合わせる。
+//! MeetEval 0.4.3 の出力と、cpWER・tcpWER の件数と話者の対応を突き合わせる。
 //!
-//! 期待値は `tools/gen_parity.py meeteval-cpwer` で作った
-//! `tests/parity/meeteval-cpwer/expected.json`。
+//! 期待値は `tools/gen_parity.py meeteval-cpwer`・`meeteval-tcpwer` で作った
+//! `tests/parity/meeteval-cpwer/expected.json`・`tests/parity/meeteval-tcpwer/expected.json`。
 //! 誤りの総数、ref の token 数、置換・削除・挿入の内訳、話者の対応を比べる。
 
 #![allow(
@@ -16,7 +16,7 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 use tmolus::io;
-use tmolus::metric::{CpErrorRate, SessionScore};
+use tmolus::metric::{CpErrorRate, Metric, SessionScore, TcpErrorRate};
 use tmolus::report;
 use tmolus::text::Normalizer;
 
@@ -27,8 +27,8 @@ fn parity_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/parity")
 }
 
-fn load(name: &str) -> Value {
-    let path = parity_dir().join("meeteval-cpwer").join(name);
+fn load(dir: &str, name: &str) -> Value {
+    let path = parity_dir().join(dir).join(name);
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
@@ -58,8 +58,22 @@ struct Summary {
 
 #[test]
 fn cpwer_matches_meeteval() {
-    let cases = load("cases.json");
-    let expected = load("expected.json");
+    let metric = CpErrorRate::cpwer(Normalizer::NONE);
+    check("meeteval-cpwer", |_| Box::new(metric));
+}
+
+#[test]
+fn tcpwer_matches_meeteval() {
+    check("meeteval-tcpwer", |case| {
+        let collar: f64 = case["collar"].as_str().unwrap().parse().unwrap();
+        Box::new(TcpErrorRate::tcpwer(Normalizer::NONE, Some(collar)).unwrap())
+    });
+}
+
+/// `dir` の case を `metric_for` が返す指標で採点し、期待値と比べる。
+fn check(dir: &str, metric_for: impl Fn(&Value) -> Box<dyn Metric>) {
+    let cases = load(dir, "cases.json");
+    let expected = load(dir, "expected.json");
     assert_eq!(expected["tool"], "meeteval");
     assert_eq!(
         expected["version"], MEETEVAL_VERSION,
@@ -78,13 +92,13 @@ fn cpwer_matches_meeteval() {
         "cases.json と expected.json の case が違います。tools/gen_parity.py で作り直してください"
     );
 
-    let metric = CpErrorRate::cpwer(Normalizer::NONE);
     let mut mismatches = Vec::new();
     for case in cases {
         let id = case["id"].as_str().unwrap();
+        let metric = metric_for(case);
         let reference = io::read(parity_dir().join(case["ref"].as_str().unwrap())).unwrap();
         let hypothesis = io::read(parity_dir().join(case["hyp"].as_str().unwrap())).unwrap();
-        let report = report::evaluate(&reference, &hypothesis, &[&metric]).unwrap();
+        let report = report::evaluate(&reference, &hypothesis, &[metric.as_ref()]).unwrap();
         let actual: BTreeMap<&str, Summary> = report.metrics[0]
             .sessions
             .iter()
