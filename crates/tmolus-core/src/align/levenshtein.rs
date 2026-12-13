@@ -1,7 +1,8 @@
 //! cost が S、D、I とも 1 の Levenshtein。
 //!
 //! 誤りの総数（編集距離）は、列の差分を bit で持つ方法（Myers 1999、Hyyrö 2003 の block 版）で求める。
-//! 内訳と編集操作は、その総数で幅を決めた対角線の近くの帯だけを計算する（Ukkonen）。
+//! 内訳と編集操作は、対角線の近くの帯だけを計算する（Ukkonen）。帯は小さく始め、足りなければ倍にする。
+//! 総数が先に分かっている組（cp 系で選ばれた話者の組）は、その総数で幅を決めるので 1 回で済む。
 //!
 //! 内訳の選び方は kaldialign 0.12.0 の `LevenshteinEditDistance` と同じにする。
 //! 各マスで、置換（一致）の cost が削除と挿入の両方より小さければ置換、
@@ -29,18 +30,17 @@ pub fn distance(reference: &[u32], hypothesis: &[u32]) -> u64 {
         return hypothesis.len() as u64;
     }
     let blocks = m.div_ceil(BLOCK);
-    // ref に出る token ごとに、その token がある位置の bit を立てた block の列を、blocks 個ずつ並べる
-    let mut slots: HashMap<u32, usize> = HashMap::new();
-    let mut peq: Vec<u64> = Vec::new();
+    // ref に出る token ごとに、その token がある block の番号と、block の中の位置の bit を、
+    // block の順に並べる。token が無い block は持たないので、全体で ref の長さ以下に収まる
+    let mut positions: HashMap<u32, Vec<(usize, u64)>> = HashMap::new();
     for (i, &token) in reference.iter().enumerate() {
-        let slot = *slots.entry(token).or_insert_with(|| {
-            peq.resize(peq.len() + blocks, 0);
-            peq.len() / blocks - 1
-        });
-        // slot < peq.len() / blocks、i / BLOCK < blocks なので範囲内
-        peq[slot * blocks + i / BLOCK] |= 1 << (i % BLOCK);
+        let list = positions.entry(token).or_default();
+        let (block, bit) = (i / BLOCK, 1 << (i % BLOCK));
+        match list.last_mut() {
+            Some((b, mask)) if *b == block => *mask |= bit,
+            _ => list.push((block, bit)),
+        }
     }
-    let absent = vec![0; blocks];
     // 縦の差分。pv が +1、mv が -1 の位置。0 列目は上から 1 ずつ増えるので、すべて +1
     let mut pv = vec![u64::MAX; blocks];
     let mut mv = vec![0; blocks];
@@ -49,12 +49,18 @@ pub fn distance(reference: &[u32], hypothesis: &[u32]) -> u64 {
     // 最後の行（ref をすべて使った行）の、今の列の値
     let mut score = m as i64;
     for token in hypothesis {
-        let eqs = slots
-            .get(token)
-            .map_or(&absent[..], |&s| &peq[s * blocks..(s + 1) * blocks]);
+        let mut matches = positions.get(token).map_or(&[][..], Vec::as_slice).iter();
+        let mut next = matches.next();
         // 0 行目は左から 1 ずつ増えるので、最初の block に入る横の差分は +1
         let mut hin: i64 = 1;
-        for (b, ((pv, mv), &eq)) in pv.iter_mut().zip(mv.iter_mut()).zip(eqs).enumerate() {
+        for (b, (pv, mv)) in pv.iter_mut().zip(mv.iter_mut()).enumerate() {
+            let eq = match next {
+                Some(&(block, mask)) if block == b => {
+                    next = matches.next();
+                    mask
+                }
+                _ => 0,
+            };
             let row = if b + 1 == blocks { last } else { BLOCK - 1 };
             hin = advance_block(pv, mv, eq, hin, row);
         }
@@ -81,12 +87,16 @@ fn advance_block(pv: &mut u64, mv: &mut u64, eq: u64, hin: i64, row: usize) -> i
     hout
 }
 
+/// 帯を小さく始めるときの、総数の想定。誤りの少ない組はこの幅の帯で済む。
+const SMALL_BAND: u64 = 8;
+
 /// 誤りの件数を求める。表は帯の 2 行ぶんだけ持つ。
 pub fn counts(reference: &[u32], hypothesis: &[u32]) -> Counts {
-    counts_with_distance(reference, hypothesis, distance(reference, hypothesis))
+    counts_with_distance(reference, hypothesis, SMALL_BAND)
 }
 
 /// 総数が `distance`（[`distance`] で求めたもの）と分かっている組の、誤りの件数を求める。
+/// `distance` が総数より小さいと、帯を倍に広げてやり直すので遅くなるが、結果は変わらない。
 pub(crate) fn counts_with_distance(reference: &[u32], hypothesis: &[u32], distance: u64) -> Counts {
     let cell = with_growing_band(reference, hypothesis, distance, |band| {
         forward_counts(reference, hypothesis, band)
@@ -101,8 +111,7 @@ pub(crate) fn counts_with_distance(reference: &[u32], hypothesis: &[u32], distan
 
 /// 編集操作の列まで求める。帯の中だけ、各マスでどこから来たかを記録する。
 pub fn align(reference: &[u32], hypothesis: &[u32]) -> Alignment {
-    let start = distance(reference, hypothesis);
-    let (band, dirs) = with_growing_band(reference, hypothesis, start, |band| {
+    let (band, dirs) = with_growing_band(reference, hypothesis, SMALL_BAND, |band| {
         let (cost, dirs) = forward_dirs(reference, hypothesis, band);
         (cost, (band, dirs))
     });
