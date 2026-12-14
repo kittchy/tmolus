@@ -14,7 +14,8 @@ concurrency:
 jobs:
   review:
     # Draft の間はサブスクの使用量を使わないよう skip し、ready_for_review で初めてレビューする。
-    if: github.event.pull_request.draft == false
+    # Dependabot の PR は Actions の secret を読めず、claude-code-action も bot 起動を拒むので skip する。
+    if: github.event.pull_request.draft == false && github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     permissions:
       contents: read
