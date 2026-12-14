@@ -47,7 +47,7 @@ HTML 本体は GitHub Pages（`https://kittchy.github.io/tmolus/reports/`）に�
 
 5. README を確かめる
    - README.md と README.ja.md の report の節の文と command が、今の report の画面と option に合っているか見る。直すなら両方を同じ PR で直す（`.claude/rules/docs.md`）
-   - 画像の file 名を変えたときは、両方の README の link も直す
+   - 画像の file 名を変えたときは、両方の README の link も直す。README は PyPI にも出るので、画像は `https://raw.githubusercontent.com/kittchy/tmolus/main/` から始まる絶対 URL で貼る
 
 6. 差分を commit する。PNG だけが変わったなら、commit の題は `docs: README の report の screenshot を撮り直す` とする
 
