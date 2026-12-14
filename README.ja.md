@@ -142,6 +142,25 @@ $ tmolus report tests/parity/ami/ES2004a/ref.seglst.json tests/parity/ami/ES2004
 | [開発](docs/ja/development.md) | 構成、開発の command、リリース手順 |
 | [PRD](docs/prd.html)・[DD](docs/dd.html) | 要件と設計 |
 
+## 謝辞
+
+tmolus は、次のツールと論文が定めた指標を実装し、数字がそれらと一致することを確かめています。
+厳密版と greedy 版の ORC-WER の code は MeetEval を翻訳したものです。著作権表示は [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) にあります。
+
+| ツール | tmolus が合わせているもの |
+| --- | --- |
+| [MeetEval](https://github.com/fgnt/meeteval) | cpWER、tcpWER、ORC-WER と、同点のときの選び方。ORC-WER の code はここから翻訳した |
+| [pyannote.metrics](https://github.com/pyannote/pyannote-metrics) | DER と JER |
+| [md-eval](https://github.com/nryant/dscore)（NIST） | DER |
+| [jiwer](https://github.com/jitsi/jiwer) | WER と CER、句読点の除去 |
+| [kaldialign](https://github.com/pzelasko/kaldialign) | alignment が同点のときに、置換・削除・挿入のどれとして数えるか |
+
+- T. von Neumann, C. Boeddeker, M. Delcroix, R. Haeb-Umbach. "MeetEval: A Toolkit for Computation of Word Error Rates for Meeting Transcription Systems." CHiME 2023. [doi:10.21437/CHiME.2023-6](https://doi.org/10.21437/CHiME.2023-6)
+- T. von Neumann, C. Boeddeker, K. Kinoshita, M. Delcroix, R. Haeb-Umbach. "On Word Error Rate Definitions and their Efficient Computation for Multi-Speaker Speech Recognition Systems." ICASSP 2023. [doi:10.1109/ICASSP49357.2023.10094784](https://doi.org/10.1109/ICASSP49357.2023.10094784)
+- H. Bredin. "pyannote.metrics: a toolkit for reproducible evaluation, diagnostic, and error analysis of speaker diarization systems." Interspeech 2017. [ISCA Archive](https://www.isca-archive.org/interspeech_2017/bredin17_interspeech.html)
+
+tmolus 自体を引用するときは [CITATION.cff](CITATION.cff) を使ってください。
+
 ## License
 
 [MIT](LICENSE-MIT) と [Apache-2.0](LICENSE-APACHE) のどちらかを選べます。

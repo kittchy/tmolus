@@ -142,6 +142,25 @@ Every row was checked to give the same values in both tools (error counts and re
 | [Development](docs/en/development.md) | Architecture, development commands, release steps |
 | [PRD](docs/prd.html), [DD](docs/dd.html) | Requirements and design (Japanese) |
 
+## Acknowledgements
+
+tmolus implements metrics defined by the tools and papers below, and its numbers are checked against theirs.
+The exact and greedy ORC-WER code is translated from MeetEval. Its copyright notice is in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+| Tool | What tmolus follows |
+| --- | --- |
+| [MeetEval](https://github.com/fgnt/meeteval) | cpWER, tcpWER and ORC-WER, including how ties are broken. The ORC-WER code is translated from it |
+| [pyannote.metrics](https://github.com/pyannote/pyannote-metrics) | DER and JER |
+| [md-eval](https://github.com/nryant/dscore) (NIST) | DER |
+| [jiwer](https://github.com/jitsi/jiwer) | WER and CER, punctuation removal |
+| [kaldialign](https://github.com/pzelasko/kaldialign) | Which substitutions, deletions and insertions are counted when several alignments tie |
+
+- T. von Neumann, C. Boeddeker, M. Delcroix, R. Haeb-Umbach. "MeetEval: A Toolkit for Computation of Word Error Rates for Meeting Transcription Systems." CHiME 2023. [doi:10.21437/CHiME.2023-6](https://doi.org/10.21437/CHiME.2023-6)
+- T. von Neumann, C. Boeddeker, K. Kinoshita, M. Delcroix, R. Haeb-Umbach. "On Word Error Rate Definitions and their Efficient Computation for Multi-Speaker Speech Recognition Systems." ICASSP 2023. [doi:10.1109/ICASSP49357.2023.10094784](https://doi.org/10.1109/ICASSP49357.2023.10094784)
+- H. Bredin. "pyannote.metrics: a toolkit for reproducible evaluation, diagnostic, and error analysis of speaker diarization systems." Interspeech 2017. [ISCA Archive](https://www.isca-archive.org/interspeech_2017/bredin17_interspeech.html)
+
+To cite tmolus itself, use [CITATION.cff](CITATION.cff).
+
 ## License
 
 Licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.

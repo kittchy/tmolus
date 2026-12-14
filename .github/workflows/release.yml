@@ -232,7 +232,7 @@ jobs:
           "$bin" score --metrics wer,cpwer examples/ref.seglst.json examples/hyp.seglst.json
           name="tmolus-v$VERSION-$TARGET"
           mkdir -p "dist/$name"
-          cp "$bin" README.md LICENSE-MIT LICENSE-APACHE "dist/$name/"
+          cp "$bin" README.md LICENSE-MIT LICENSE-APACHE THIRD-PARTY-NOTICES.md "dist/$name/"
           cd dist
           if [ -n "$exe" ]; then
             7z a "$name.zip" "$name" > /dev/null
