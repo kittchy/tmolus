@@ -2,8 +2,8 @@
 
 <h1>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/tmolus-logo-dark.png">
-    <img alt="tmolus" src="docs/assets/tmolus-logo-light.png" width="360">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/kittchy/tmolus/main/docs/assets/tmolus-logo-dark.png">
+    <img alt="tmolus" src="https://raw.githubusercontent.com/kittchy/tmolus/main/docs/assets/tmolus-logo-light.png" width="360">
   </picture>
 </h1>
 
@@ -103,9 +103,9 @@ $ tmolus report tests/parity/ami/ES2004a/ref.seglst.json tests/parity/ami/ES2004
     --metric cpwer --normalizer lower,punct --uem tests/parity/ami/ES2004a/ref.uem -o report.html
 ```
 
-![Scores and frequent substitutions in the report](docs/assets/report/summary-en.png)
+![Scores and frequent substitutions in the report](https://raw.githubusercontent.com/kittchy/tmolus/main/docs/assets/report/summary-en.png)
 
-![Timeline with DER bands and the alignment in the report](docs/assets/report/timeline-en.png)
+![Timeline with DER bands and the alignment in the report](https://raw.githubusercontent.com/kittchy/tmolus/main/docs/assets/report/timeline-en.png)
 
 In the [sample reports](https://kittchy.github.io/tmolus/reports/), you can follow the alignment and play the meeting audio.
 

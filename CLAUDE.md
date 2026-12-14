@@ -36,4 +36,4 @@
 
 - PR 本文に `Closes #N` を書く。本文は短くする（要点・Closes・確認方法）
 - CI の job 名（`.github/workflows/ci.yml` の `name:`）を変えるときは、必須チェックを決めている kittchy/infrastructure の `rulesets.tf` も直す
-- PR のレビューは Claude PR Review workflow が [tmolus-review](.claude/skills/tmolus-review/SKILL.md) skill で行う。指摘への対応を回すときは [review-loop](.claude/skills/review-loop/SKILL.md) skill を使う
+- PR のレビューは Claude PR Review workflow が [tmolus-review](.claude/skills/tmolus-review/SKILL.md) skill で行う。指摘への対応を回すときは [review-loop](.claude/skills/review-loop/SKILL.md) skill を使う。public 化に合わせて、この workflow は GitHub の設定で disable にしている
