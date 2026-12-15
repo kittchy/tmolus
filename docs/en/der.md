@@ -50,7 +50,7 @@ result = tmolus.evaluate(
 - Without a UEM, md-eval scores only the extent of the ref utterances, so hyp utterances outside it are not counted as false alarms. When comparing with md-eval, pass the same UEM to both.
 - The UEM only affects DER and JER. Passing it without selecting either is an error.
 
-The signature shows the collar as both full width and per side, and how the evaluation region was chosen (`uem=given` with a UEM, `uem=extent` without), e.g. `DER | collar=0.50s(±0.25s) | overlap=include | uem=extent | tmolus 0.3.0`.
+The signature shows the collar as both full width and per side, and how the evaluation region was chosen (`uem=given` with a UEM, `uem=extent` without), e.g. `DER | collar=0.50s(±0.25s) | overlap=include | uem=extent | tmolus 0.3.1`.
 
 ## JER
 

@@ -2,7 +2,7 @@
 
 Tools count differently even on the same input. The table below lists differences checked against each tool's official source code and documentation.
 
-| | tmolus 0.3.0 | jiwer 4.0.0 | MeetEval 0.4.3 | ESPnet (`asr.sh` in v.202612) |
+| | tmolus 0.3.1 | jiwer 4.0.0 | MeetEval 0.4.3 | ESPnet (`asr.sh` in v.202612) |
 | --- | --- | --- | --- | --- |
 | Metrics | WER, CER, cpWER, cpCER, tcpWER, tcpCER, DER | WER, CER (also MER, WIL, WIP) | WER, cpWER, ORC WER, MIMO WER, tcpWER and more. No CER | WER, CER, TER (BPE tokens) |
 | Speakers | cp and tcp metrics map speakers one-to-one per session (Hungarian method) | Not handled | cp metrics map speakers one-to-one per session (tmolus follows this) | Not handled. For multi-speaker separation models, picks the best permutation of outputs and refs per utterance |

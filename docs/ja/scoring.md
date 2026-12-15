@@ -41,8 +41,8 @@ CER 系の指標は、既定では空白を数えません（signature は `tok=
 結果に影響する設定は、既定値のままでも必ず出します。数字を比べるときは、signature が同じかを先に確かめてください。
 
 ```text
-cpCER | tok=char+space | norm=nfkc+lower | tmolus 0.3.0
-tcpWER | tok=word | norm=none | collar=5.0s | timing=ref:segment,hyp:word | tmolus 0.3.0
+cpCER | tok=char+space | norm=nfkc+lower | tmolus 0.3.1
+tcpWER | tok=word | norm=none | collar=5.0s | timing=ref:segment,hyp:word | tmolus 0.3.1
 ```
 
 | 欄 | 意味 |
