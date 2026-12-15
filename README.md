@@ -81,7 +81,7 @@ result = tmolus.evaluate(
     metrics=["cer", "cpcer"],
 )
 print(result["cpcer"].rate)  # 0.3114754098360656
-print(result["cpcer"].signature)  # cpCER | tok=char | norm=none | tmolus 0.3.0
+print(result["cpcer"].signature)  # cpCER | tok=char | norm=none | tmolus 0.3.1
 ```
 
 ```console
@@ -90,8 +90,8 @@ metric    rate  errors   n  sub  del  ins
 cer      8.20%       5  61    2    2    1
 cpcer   31.15%      19  61    2    9    8
 
-cer    CER | tok=char | norm=none | tmolus 0.3.0
-cpcer  cpCER | tok=char | norm=none | tmolus 0.3.0
+cer    CER | tok=char | norm=none | tmolus 0.3.1
+cpcer  cpCER | tok=char | norm=none | tmolus 0.3.1
 ```
 
 ## HTML report
